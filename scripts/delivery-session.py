@@ -14,7 +14,7 @@ from typing import Any
 
 from delivery_cleanup import cleanup
 from delivery_closure import recorded_changes, verify_staged
-from delivery_controller import Checkpoints
+from delivery_controller import Checkpoints, RecoveryStop, recovery_part
 from delivery_git import Pull
 from delivery_locks import LockRefused, exclusive_gate, held_locks
 from delivery_numbers import KINDS, allocate
@@ -42,7 +42,9 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
     if recovering and request["action"] not in RECOVERY_ACTIONS:
         raise Blocked("this action is not available in a recovery session")
     record = controller.lease.read()
-    if (not recovering and isinstance(record.get("testing_policy"), dict)
+    # The controller stops a guarded request beside a pending effect itself and names the operation.
+    guarded = request["action"] == "begin-publication" and request.get("recovery") is not None
+    if (not recovering and not guarded and isinstance(record.get("testing_policy"), dict)
             and record.get("pending_provider_effects")
             and request["action"] not in {"status", "report", "blockers", "reconcile-publication",
                                           "confirm-unapplied", "schedule-poll", "poll-pending"}):
@@ -120,17 +122,20 @@ def dispatch(controller: Checkpoints, request: dict[str, Any]) -> Any:
         case "replan-merge":
             return asdict(controller.replan_merge(request["target_tip"], request["verified_tree"]))
         case "begin-publication":
-            return controller.begin_publication(Pull(**request["pull"]), request["target_tip"], request["policy"])
+            return controller.begin_publication(Pull(**request["pull"]), request["target_tip"], request["policy"],
+                                                **recovery_part(request))
         case "schedule-poll":
             return controller.schedule_poll(request.get("retry_after", 0))
         case "poll-pending":
             return controller.poll_pending()
         case "reconcile-publication":
-            return controller.reconcile_publication(Pull(**request["pull"]), request["target_tip"])
+            return controller.reconcile_publication(Pull(**request["pull"]), request["target_tip"],
+                                                    **recovery_part(request))
         case "confirm-unapplied":
             return controller.confirm_unapplied(request["intent"], Pull(**request["pull"]),
                                                 request["target_tip"], request["provider_outcome"],
-                                                retry_after=request.get("retry_after", 0))
+                                                retry_after=request.get("retry_after", 0),
+                                                **recovery_part(request))
         case "begin-finalization":
             return controller.begin_finalization()
         case "accept-finalization":
@@ -164,7 +169,9 @@ def reply(**fields: Any) -> None:
 
 def refuse(error: Exception) -> int:
     """Report a refusal with its code, and with the holder when a lock is busy."""
-    if isinstance(error, LockRefused):
+    if isinstance(error, RecoveryStop):
+        reply(ok=False, error=str(error), code=error.decision["reason"], recovery=error.decision)
+    elif isinstance(error, LockRefused):
         reply(ok=False, error=str(error), code=error.code, holder=error.holder)
     elif isinstance(error, WorkspaceRefused):
         reply(ok=False, error=str(error), code=error.code)

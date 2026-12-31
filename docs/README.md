@@ -24,6 +24,7 @@ Everything here is *about* the system; the system itself is `workflows/`, `rules
 - [Context requests](CONTEXT-REQUESTS.md) — optional commands for one more section, checks at a boundary and repeated reads, with limits and rollback
 - [Workflow economics](WORKFLOW-ECONOMICS.md) — optional offline command for the register, sample size and savings report of a frozen plan: inputs, example, formulas, outcomes, limits, approvals and rollback
 - [Finalization events](FINALIZATION-EVENTS.md) — optional private record of each verified finish: policy, start, leases, triage, repair, limits and rollback
+- [Verified recovery](VERIFIED-RECOVERY.md) — optional command for interrupted `/spec-run` tasks, pin, workers, checks, resume, grants, limits and rollback
 - [Worker reasoning effort](EFFORT-POLICY.md) — policy rules, qualification, offline examples and rollback
 - [MODEL-CATALOG.md](MODEL-CATALOG.md) — optional cached selection, explicit refresh/rollback, provider-column compatibility and offline helper examples
 - [Offline review comparison](offline-review/README.md) — operator procedure, synthetic rehearsal and paired decision checks

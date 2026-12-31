@@ -7,12 +7,13 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from functools import partial
 import hashlib
 import importlib.util
 import inspect
-from itertools import combinations, product
+from itertools import combinations, count, product
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,8 @@ from delivery_workspace import save_workspace
 from finalization_archive import identity, journal_path
 from finalization_record import build_record, record_path, write_record
 from finalization_support import Refusal, digest, edit_current_state, encoded, normalized_state
+import recovery_decision
+import recovery_runtime
 
 MODULE = SCRIPTS / "retro_closure.py"
 READ_LIMIT = 8 * 1024 * 1024
@@ -991,6 +994,7 @@ class ManagedDeliveryTests(ClosureCase):
                 record = {"stage": "finalization", "intent": {"task": "task"}, "receipts": []}
                 lease = SimpleNamespace(read=lambda: record, write=lambda value: None,
                                         binding=SimpleNamespace(root=self.project.root, spec=SPEC))
+                lease.merge_recovery = partial(Lease.merge_recovery, lease)
                 accept = partial(Lease.accept, lease, "finalization", {"status": "complete"},
                                  current_spec=self.project.root / place)
                 if place in (SPEC, ARCHIVED_SPEC):
@@ -2646,7 +2650,26 @@ UNCOMPARED = {
         HISTORY, f"{CONTROLLER}.publication_intent", "the plan of that time repeats it", only=("retargeted",)),
     "recovered_errors.#.outcome": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
     "recovered_errors.#.retry_not_before": Uncompared(REPORT, f"{LEASE}.provider_pending", "",
-                                                      only=("retargeted",))}
+                                                      only=("retargeted",)),
+    # A guarded attempt decides whether a request may be sent. The controller reads its identity, its operation and
+    # its outcome again. The receipts alone show what the provider did, so nothing needs these values.
+    **{f"recovery_operations.#.{name}*": Uncompared(kind, f"{CONTROLLER}.{writer}", why, only=("retargeted",))
+       for name, (kind, writer, why) in {
+        "expected_effect": (HISTORY, "prepare_attempt", "the digest of the operation, which the attempt holds too"),
+        "pin.value.digest": (HISTORY, "prepare_attempt", "the snapshot repeats it as the measured runtime"),
+        "snapshot.runtime": (HISTORY, "prepare_attempt", "the pin repeats the digest of the measured runtime"),
+        "prepared_at": (ONCE, "prepare_attempt", "the time of the call"),
+        "reason": (ONCE, "prepare_attempt", "always empty for a request of the controller"),
+        "revision": (HISTORY, "settled_attempt", "the state shows too that the attempt was settled"),
+        "evidence.digest": (HISTORY, "settled_attempt", "an applied attempt repeats it as its effect"),
+        "evidence.reference": (HISTORY, "settled_attempt", "the target of the operation names the pull request too"),
+        **dict.fromkeys(("evidence.source", "observed_effect.reason"),
+                        (ONCE, "settled_attempt", "a fixed text of the writer")),
+        **dict.fromkeys((
+            "pin.value.release", "grant", "artifact", "obligations", "repair_budget", "review", "cost_reference",
+            "measurements", "policy_generation", "snapshot.inputs", "snapshot.dependencies", "snapshot.requirements",
+            "snapshot.policy", "snapshot.command", "snapshot.environment"),
+            (ONCE, "prepare_attempt", "the caller of the request gives it, and only its attempts keep it"))}.items()}}
 
 
 # Every row, field or value whose absence or empty value leaves a real record complete, beyond the places above.
@@ -2697,7 +2720,11 @@ MISSING = {
     "decisions.#": Uncompared(REPORT, f"{CONTROLLER}.record_decision", "", only=("retargeted", "advanced")),
     "recovered_errors": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
     "recovered_errors.#": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
-    "recovered_errors.#.operation": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",))}
+    "recovered_errors.#.operation": Uncompared(REPORT, f"{LEASE}.provider_pending", "", only=("retargeted",)),
+    "recovery_operations": Uncompared(ONCE, f"{LEASE}.merge_recovery", "a delivery without guarded requests has none",
+                                      only=("retargeted",)),
+    "recovery_operations.#": Uncompared(HISTORY, f"{LEASE}.merge_recovery", "one request without a later attempt",
+                                        only=("retargeted",))}
 
 
 def names_in(table: dict[str, Uncompared], delivery: str) -> dict[str, Uncompared]:
@@ -2896,14 +2923,60 @@ def land(work: Any, controller: Checkpoints, opened: Pull, tip: str, *, advance:
     return merged
 
 
+def known(value: Any) -> Json:
+    return {"value": value, "reason": None}
+
+
+def guard_requests(work: Any, controller: Checkpoints) -> None:
+    """Give every request of the controller a recovery part, as a caller does that guards its requests."""
+    kinds = ("helper", "rules", "profile", "tool", "harness")
+    runtime = work.root / ".git/runtime"
+    runtime.mkdir()
+    for kind in kinds[1:]:
+        (runtime / kind).write_text(kind)
+    pin = recovery_runtime.create_pin(
+        [{"component_id": kind, "kind": kind, "location": str(runtime / kind if index else MODULE.with_name(
+            "delivery_controller.py"))} for index, kind in enumerate(kinds)],
+        release="release-1", now="2026-01-05T00:00:00Z", probe=lambda component: known("version 1"))
+    # Every step has its own later time, and all of them are before the present, which a later session uses.
+    seconds, numbers = count(datetime(2026, 1, 5, 2, tzinfo=timezone.utc).timestamp()), count(1)
+    controller.wall_clock = lambda: next(seconds)
+    begin = controller.begin_publication
+
+    def guarded(opened: Pull, tip: str, policy: Json) -> Json:
+        number = next(numbers)
+        names = ("inputs", "dependencies", "requirements", "policy", "command", "environment")
+        return begin(opened, tip, policy, {
+            "schema_version": 1, "kind": "recovery_part", "project_id": "sample", "task_id": TASK,
+            "policy_generation": known(3), "pin": pin, "purpose": "ordinary", "remaining_reservation": known("10.5"),
+            "grant": {"schema_version": 1, "kind": "recovery_grant", "grant_id": f"submit-{number}",
+                      "operation": "submit", "project_id": "sample",
+                      "target": f"{opened.repository}#{opened.number}:dev", "policy_generation": 3,
+                      "issued_at": "2026-01-05T01:59:00Z", "expires_at": "2026-01-05T09:00:00Z", "revoked": False,
+                      "authority": {"reference": "approvals/1", "digest": digest(b"approval")}},
+            "snapshot": {**{name: known(digest(name.encode())) for name in names},
+                         "runtime": {"value": None, "reason": "measured by the controller"}},
+            "artifact": known({"reference": "artifacts/1", "digest": digest(b"artifact")}),
+            "obligations": [{"obligation_id": "review-change", "role": "reviewer"}],
+            "repair_budget": known({"local": {"used": 1, "limit": 2}, "escalated": {"used": 0, "limit": 0}}),
+            "review": known("reviews/1"),
+            "cost_reference": known({"reference": "costs/1", "amount": "0.25", "unit": "USD", "basis": "reserved"}),
+            "measurements": {"coverage": known("complete"), "duration": known(12),
+                             "expense_references": ["expenses/1"]}})
+    controller.begin_publication = guarded
+
+
 def drive_merges(work: Any, *, retargeted: bool) -> Json:
     """Deliver through the real controller and return the retained files.
 
-    One delivery merges a stack of two pull requests, so the second one gets a new base. In the other one
-    the base advances before each merge lands, so that the controller binds the confirmed merge again.
+    One delivery merges a stack of two pull requests, so the second one gets a new base, and it guards all its
+    requests against a second effect. In the other one the base advances before each merge lands, so that the
+    controller binds the confirmed merge again.
     """
     with Lease(work.binding) as lease:
         controller = Checkpoints(work.binding, lease)
+        if retargeted:
+            guard_requests(work, controller)
         accept_stack = controller.ready_stack
 
         def ready_stack(*arguments: Any) -> Any:
@@ -2930,6 +3003,20 @@ def drive_merges(work: Any, *, retargeted: bool) -> Json:
         land(work, controller, final, tip, advance=not retargeted)
         controller.report()
     return retained(work)
+
+
+def drive_guarded(work: Any, *, refused: bool) -> Json:
+    """Guard one merge request that the provider refused or never answered. The owner then merges by hand."""
+    with Lease(work.binding) as lease:
+        controller = Checkpoints(work.binding, lease)
+        guard_requests(work, controller)
+        opened, = work.develop(controller, 1)
+        controller.begin_merge(controller.next_merge(work.start), work.git("rev-parse", f"{opened.head}^{{tree}}"))
+        sent = work.begin_publication(controller, opened, work.start)
+        if refused:
+            controller.confirm_unapplied(sent["intent"], opened, work.start, "transient-no-effect")
+    return merged_by_the_owner(work, opened,
+                               lambda controller, _: finish_delivery(work, controller, shared=False))
 
 
 def drive_outside(work: Any) -> Json:
@@ -3097,6 +3184,10 @@ def drive_answers() -> dict[str, Json]:
 
 # Deliveries in which the owner changed the specification. The tables of values do not cover them.
 OWNER_DELIVERIES = {"edited": drive_edited, "archived": drive_archived}
+# Deliveries with a guarded request that did not lead to the merge. The tables of values do not cover them.
+GUARDED_DELIVERIES: dict[str, Callable[[Any], Json]] = {
+    "refused": lambda work: drive_guarded(work, refused=True),
+    "unanswered": lambda work: drive_guarded(work, refused=False)}
 DELIVERIES: dict[str, Callable[[Any], Json]] = {
     "retargeted": lambda work: drive_merges(work, retargeted=True),
     "advanced": lambda work: drive_merges(work, retargeted=False),
@@ -3160,6 +3251,8 @@ def named_place(record: Json, place: Place) -> str:
         names[:2] = [record["receipts"][place[1]]["stage"]]
     if place[0] == "closure_attempts" and len(place) > 1:
         names[:2] = ["current_attempt" if place[1] == len(record["closure_attempts"]) - 1 else "earlier_attempts"]
+    if place[0] == "recovery_operations" and len(place) > 1:
+        names[1] = "#"
     return ".".join(names)
 
 
@@ -3177,6 +3270,7 @@ class RealDeliveryTests(unittest.TestCase):
 
     deliveries: dict[str, Json]
     owner_deliveries: dict[str, Json]
+    guarded_deliveries: dict[str, Json]
     answers: dict[str, Json]
 
     @classmethod
@@ -3188,16 +3282,22 @@ class RealDeliveryTests(unittest.TestCase):
         first = handoffs.ExternalIntegrationTests()
         cls.addClassCleanup(first.doCleanups)
         first.setUp()
-        works = [copied_work(first, Path(temporary.name).resolve() / name) for name in (*DELIVERIES, *OWNER_DELIVERIES)]
-        for name, work in zip((*DELIVERIES, *OWNER_DELIVERIES), works):
+        names = (*DELIVERIES, *OWNER_DELIVERIES, *GUARDED_DELIVERIES)
+        works = [copied_work(first, Path(temporary.name).resolve() / name) for name in names]
+        for name, work in zip(names, works):
             cls.addClassCleanup(work.doCleanups)
             if name in ("outside", "rebuilt", "unchanged"):
                 share_knowledge(handoffs, work, tracked=name != "unchanged")
-        with ThreadPoolExecutor(len(works) + 1) as pool:
+        # All guarded deliveries pin the same runtime, whose version nobody has to ask for.
+        probe = mock.patch.object(recovery_runtime, "probe_version", lambda component: known("version 1"))
+        with probe, ThreadPoolExecutor(len(works) + 1) as pool:
             answers = pool.submit(drive_answers)
             owned = pool.map(lambda drive, work: drive(handoffs, work), OWNER_DELIVERIES.values(),
                              works[len(DELIVERIES):])
             driven = pool.map(lambda drive, work: drive(work), DELIVERIES.values(), works)
+            guarded = pool.map(lambda drive, work: drive(work), GUARDED_DELIVERIES.values(),
+                               works[len(DELIVERIES) + len(OWNER_DELIVERIES):])
+            cls.guarded_deliveries = dict(zip(GUARDED_DELIVERIES, guarded))
             cls.deliveries = dict(zip(DELIVERIES, driven))
             cls.owner_deliveries = dict(zip(OWNER_DELIVERIES, owned))
             cls.answers = answers.result()
@@ -3328,6 +3428,15 @@ class RealDeliveryTests(unittest.TestCase):
         self.assertIn("merged", merges["advanced"][0])
         self.assertIn("merged", self.deliveries["advanced"]["record"]["receipts"][-1]["intent"])
         self.assertEqual([row["external"] for row in merges["outside"]], [True, True])
+        guarded = self.deliveries["retargeted"]["record"]["recovery_operations"]
+        for key, row in guarded.items():
+            recovery_decision.validate_record(row)
+            self.assertEqual(recovery_decision.operation_key(row["identity"]), key)
+        attempts = sorted(guarded.values(), key=lambda row: row["prepared_at"])
+        self.assertEqual([(row["operation"]["external_reference"]["value"].split(":")[0], row["state"])
+                          for row in attempts], [("merge", "applied"), ("retarget", "applied"),
+                                                 ("merge", "verified-unapplied"), ("merge", "applied"),
+                                                 ("merge", "applied")])
         outside, rebuilt = (self.deliveries[name]["record"] for name in ("outside", "rebuilt"))
         self.assertIn("workspace", outside)
         self.assertEqual([len(record["closure_attempts"]) for record in (outside, rebuilt)], [1, 2])
@@ -3338,6 +3447,75 @@ class RealDeliveryTests(unittest.TestCase):
             finish = record["receipts"][-2]["evidence"]
             for name in ("knowledge_baseline", "knowledge_delta_replacements", "finalization_record"):
                 self.assertTrue(finish[name], name)
+
+    def attempts_of(self, record: Json) -> list[tuple[str, Json]]:
+        """Return the guarded attempts of a record with their keys, the first one first."""
+        return sorted(copy.deepcopy(record["recovery_operations"]).items(), key=lambda item: item[1]["prepared_at"])
+
+    def outcome_with(self, delivery: Json, attempts: Any) -> str:
+        return self.outcome(delivery, self.renewed({**delivery["record"], "recovery_operations": attempts}))
+
+    def test_open_attempt_leaves_the_delivery_open(self) -> None:
+        delivery = self.deliveries["retargeted"]
+        attempts = self.attempts_of(delivery["record"])
+        for number, (key, row) in enumerate(attempts):
+            if row["state"] != "applied":
+                continue  # A later attempt follows this one, so an open one breaks the series.
+            for state, revision in (("prepared", 1), ("uncertain", 2)):
+                with self.subTest(number=number, state=state):
+                    waiting = {**row, "state": state, "revision": revision, "evidence": None,
+                               "updated_at": row["prepared_at"],
+                               "observed_effect": {"value": None, "reason": "not_observed"}}
+                    recovery_decision.validate_record(waiting)
+                    self.assertEqual(self.outcome_with(delivery, {**dict(attempts), key: waiting}), "stage_open")
+
+    def test_damaged_attempts_leave_the_delivery_unproven(self) -> None:
+        delivery = self.deliveries["retargeted"]
+        attempts = self.attempts_of(delivery["record"])
+        rows, (key, row) = dict(attempts), attempts[-1]
+        first, second = attempts[2], attempts[3]
+        self.assertEqual((first[1]["state"], second[1]["lineage"]), ("verified-unapplied", first[0]))
+
+        def foreign(**changes: str) -> Json:
+            other = {**row, "identity": {**row["identity"], **changes}}
+            recovery_decision.validate_record(other)
+            kept = {name: value for name, value in rows.items() if name != key}
+            return {**kept, recovery_decision.operation_key(other["identity"]): other}
+        cases: dict[str, Any] = {
+            "another delivery": foreign(assignment_id="9" * 64), "another role": foreign(role="checker"),
+            "another key": {("9" * 64 if name == key else name): value for name, value in rows.items()},
+            "missing earlier attempt": {name: value for name, value in rows.items() if name != first[0]},
+            "later attempt without proof": {**rows, first[0]: {
+                **first[1], "state": "applied",
+                "observed_effect": {"value": first[1]["evidence"]["digest"], "reason": None}}},
+            "applied without evidence": {**rows, key: {**row, "evidence": None}},
+            "no attempt": {**rows, key: None}, "unknown field": {**rows, key: {**row, "added": 1}},
+            "text": "rows", "list": [row], "empty list": [], "nothing": None, "number": 0}
+        for name, value in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.outcome_with(delivery, value), "receipt_missing")
+
+    def test_delivery_without_attempts_needs_no_recovery_module(self) -> None:
+        absent = mock.Mock(side_effect=Blocked("a guarded provider request needs the recovery modules"))
+        guarded, ordinary = self.deliveries["retargeted"], self.deliveries["advanced"]
+        self.assertNotIn("recovery_operations", ordinary["record"])
+        with mock.patch("delivery_controller.recovery_modules", absent):
+            self.assertEqual(self.outcome(ordinary, ordinary["record"]), "complete")
+            self.assertEqual(self.outcome_with(ordinary, {}), "complete")
+            absent.assert_not_called()
+            self.assertEqual(self.outcome(guarded, guarded["record"]), "receipt_missing")
+            absent.assert_called()
+
+    def test_merge_of_the_owner_after_a_guarded_request_is_complete(self) -> None:
+        """The controller settles a request without an answer, and it leaves a refused one as it is."""
+        for name, state in (("refused", "verified-unapplied"), ("unanswered", "applied")):
+            with self.subTest(name):
+                delivery = self.guarded_deliveries[name]
+                record = delivery["record"]
+                self.assertEqual([row["state"] for _, row in self.attempts_of(record)], [state])
+                merge, = (row for row in record["receipts"] if row["stage"] == "integration")
+                self.assertIs(merge["evidence"]["external"], True)
+                self.assertEqual(self.outcome(delivery, record), "complete")
 
     def journal_of(self, delivery: Json) -> Json:
         return json.loads(delivery["files"][delivery["paths"][1]])

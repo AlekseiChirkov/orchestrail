@@ -21,6 +21,7 @@ from finalization_support import Refusal, field, safe_path, text
 STAGES = ("draft", "development", "integration", "finalization", "closure", "complete")
 STARTING_STAGES = ("draft", "development")
 RECORD_LIMIT = 4 * 1024 * 1024
+SETTLEMENT_BYTES = 32 * 1024
 REASON_LIMIT = 1000
 RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
@@ -426,6 +427,25 @@ def load_record(path: Path) -> dict[str, Any]:
         except (Blocked, TypeError, ValueError) as error:
             raise Blocked(f"invalid delivery record: {path.name}") from error
     return value
+
+
+def settlement_room(record: dict[str, Any]) -> int:
+    """Return how many bytes the writes that settle an open guarded request can still add.
+
+    They add values of a fixed length and copies of what is measured here: the intent once, and every
+    other value a few times. A record without an open guarded request needs no room.
+    """
+    operations, effects = record.get("recovery_operations"), record.get("pending_provider_effects")
+    if not effects or not isinstance(operations, dict):
+        return 0
+    waiting = [row.get("operation") for row in operations.values()
+               if isinstance(row, dict) and row.get("evidence") is None]
+    if not waiting:
+        return 0
+    pulls = [entry["pull"] for row in record["receipts"] if row.get("stage") == "development"
+             for entry in row["evidence"].get("stack", ())]
+    return (SETTLEMENT_BYTES + 2 * len(json.dumps(record["intent"]))
+            + 8 * len(json.dumps([record["identity"], effects, waiting, pulls])))
 
 
 def record_digest(record: dict[str, Any]) -> str:
@@ -1010,12 +1030,16 @@ class Lease(SessionLease):
             raise Blocked("delivery identity or checkout changed")
         return value
 
-    def write(self, value: dict[str, Any]) -> None:
+    def write(self, value: dict[str, Any], *, settling: bool = False) -> None:
+        """Replace the record. Only a write that settles a guarded request may use the room kept for it."""
         if self.descriptor is None:
             raise Blocked("delivery lease is not active")
         if self.path.exists() and "abandonment" in load_record(self.path):
             raise Blocked("an abandoned delivery is terminal and cannot be overwritten")
         data = (json.dumps(value, allow_nan=False, sort_keys=True) + "\n").encode()
+        room = 0 if settling else settlement_room(value)
+        if room and len(data) + room > RECORD_LIMIT:
+            raise Blocked("the delivery record has no room left to settle a guarded provider request")
         if len(data) > RECORD_LIMIT:
             raise Blocked("delivery record exceeds byte limit")
         replace_durably(self.path, data)
@@ -1044,7 +1068,7 @@ class Lease(SessionLease):
         if current["stage"] != stage or current["intent"] != verified or verified.keys() & additions.keys():
             raise Blocked("intent changed before the verified checkpoint extension")
         current["intent"] = {**verified, **additions}
-        self.write(current)
+        self.write(current, settling=True)
 
     @staticmethod
     def provider_key(operation: dict[str, Any]) -> str:
@@ -1055,9 +1079,40 @@ class Lease(SessionLease):
         deadlines = self.read().get("provider_retry_deadlines", {})
         return deadlines.get(self.provider_key(operation), 0.0)
 
+    def merge_recovery(self, current: dict[str, Any], records: list[dict[str, Any]] | None, *, settled: bool) -> None:
+        """Put finished recovery records of pending effects into the value that is written next.
+
+        Each one is the first or the next revision of its operation, and it is settled exactly when
+        the same write clears the effect.
+        """
+        if not records and (records is None or isinstance(records, list)):
+            return
+        saved = current.get("recovery_operations", {})
+        if not isinstance(records, list) or not isinstance(saved, dict):
+            raise Blocked("recovery records need a list and readable saved operations")
+        merged = dict(saved)
+        for record in records:
+            try:
+                json.dumps(record, allow_nan=False)
+                identity = json.dumps(record["identity"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                key = hashlib.sha256(identity.encode()).hexdigest()
+                payload, revision = record["operation"]["payload_digest"], record["revision"]
+                following = saved[key]["revision"] + 1 if key in saved else 1
+                pending = payload in current["pending_provider_effects"]
+                changed = (record["evidence"] is not None) == settled
+            except (TypeError, ValueError, KeyError, RecursionError) as error:
+                raise Blocked("a recovery record is unreadable") from error
+            if not pending or not changed:
+                raise Blocked("a recovery record does not fit the provider effect")
+            if merged.get(key) is not saved.get(key) or type(revision) is not int or (
+                    revision != following and record != saved.get(key)):
+                raise Blocked("a recovery record does not follow the saved revision")
+            merged[key] = record
+        current["recovery_operations"] = merged
+
     def provider_pending(
         self, operation: dict[str, Any], pending: bool | None = None, *, retry_not_before: float | None = None,
-        confirmed_transient: bool = False,
+        confirmed_transient: bool = False, recovery: list[dict[str, Any]] | None = None,
     ) -> bool:
         """Bind unresolved effects and confirmed provider delays across process loss."""
         current = self.read()
@@ -1066,12 +1121,16 @@ class Lease(SessionLease):
         if pending is None:
             return key in effects
         deadlines = current.setdefault("provider_retry_deadlines", {})
+        repeated = False
         if pending:
-            if current["stage"] != operation.get("stage") or current["intent"] is None or effects:
+            repeated = bool(recovery) and list(effects) == [key]
+            if current["stage"] != operation.get("stage") or current["intent"] is None or effects and not repeated:
                 raise Blocked("provider effect has no unique current stage intent")
             effects[key] = operation
             deadlines.pop(key, None)
+            self.merge_recovery(current, recovery, settled=False)
         else:
+            self.merge_recovery(current, recovery, settled=True)
             if confirmed_transient:
                 current.setdefault("recovered_errors", []).append({
                     "operation": operation, "outcome": "transient-no-effect", "retry_not_before": retry_not_before,
@@ -1081,14 +1140,15 @@ class Lease(SessionLease):
                     raise Blocked("the confirmed provider delay lacks a pending operation")
                 deadlines[key] = retry_not_before
             effects.pop(key, None)
-        self.write(current)
+        self.write(current, settling=repeated)
         return pending
 
     def accept(
         self, stage: str, receipt: dict[str, Any], *,
-        advance: bool = True, current_spec: Path | None = None,
+        advance: bool = True, current_spec: Path | None = None, recovery: list[dict[str, Any]] | None = None,
     ) -> None:
         current = self.read()
+        self.merge_recovery(current, recovery, settled=True)
         if current["stage"] != stage or current["intent"] is None or not receipt:
             raise Blocked("no matching stage intent to accept")
         if current_spec is not None:

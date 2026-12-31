@@ -1,10 +1,20 @@
-"""Verify child handoffs and retain delivery evidence without mutating Git refs."""
+"""Verify child handoffs and retain delivery evidence without mutating Git refs.
+
+A request with a recovery part is guarded over sessions: every attempt is saved with its effect
+before the request is returned, and the next one needs proof of nonapplication, an unused grant
+and the pinned runtime. The recovery modules are loaded only for such a delivery.
+
+The runtime is measured directly before the first write, inside the short lock that all deliveries
+of the repository share for provider effects. While a version probe is slow, another delivery can
+therefore be refused because this lock is busy. It sends nothing and can ask again.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import json
 from math import ceil, isfinite
 import os
@@ -27,7 +37,7 @@ from delivery_git import (
 from delivery_locks import LockRefused
 from delivery_numbers import refuse_collisions
 from delivery_state import (
-    RECORD_LIMIT, STARTING_STAGES, Binding, Blocked, Lease, OID, Work, active_delivery_task, bind,
+    RECORD_LIMIT, STAGES, STARTING_STAGES, Binding, Blocked, Lease, OID, Work, active_delivery_task, bind,
     check_authorization, check_starting_tip, file_digest, git, load_record, overlap, refuse_credentials,
     refuse_overlap, reserved_branches, reviewed_draft, spec_selector, specification, unresolved_deliveries,
     upstream_tip,
@@ -43,6 +53,66 @@ INTEGRATION_RETRY_SECONDS = 5
 MOVED_CHECKS = 3
 REBUILDS = 3
 MERGING_STAGES = ("integration", "closure")
+INTENT_FIELDS = {"stage", "action", "repository", "number", "branch", "head", "original_base", "target",
+                 "target_tip", "tree"}
+REQUEST_FIELDS = ("stage", "action", "repository", "number", "branch", "head", "target")
+UNNUMBERED_ACTIONS = ("push", "create")
+PART_FIELDS = {"schema_version", "kind", "project_id", "task_id", "policy_generation", "pin", "grant", "purpose",
+               "remaining_reservation", "snapshot", "artifact", "obligations", "repair_budget", "review",
+               "cost_reference", "measurements"}
+PART_BYTES = 64 * 1024  # In canonical JSON. A part names facts by reference and digest, so it stays small.
+COPIED_FIELDS = ("policy_generation", "artifact", "obligations", "repair_budget", "review", "cost_reference",
+                 "measurements")
+
+
+def recovery_modules() -> tuple[Any, Any]:
+    """Load the recovery modules only for a delivery that uses them."""
+    try:
+        import recovery_decision
+        import recovery_runtime
+    except ImportError as error:
+        raise Blocked("a guarded provider request needs the recovery modules") from error
+    return recovery_decision, recovery_runtime
+
+
+def program_paths(pin: dict[str, Any]) -> dict[str, Any]:
+    """Tell for every pinned helper which path this process uses for it.
+
+    A helper file beside this module that is not loaded is measured as the file that would run. That
+    is no proof that it ran. Any other helper that is not loaded stays unknown.
+    """
+    own = os.path.dirname(os.path.realpath(__file__))
+    files = (getattr(module, "__file__", None) for module in list(sys.modules.values()))
+    loaded = {os.path.basename(path): os.path.realpath(path) for path in files if isinstance(path, str)}
+    paths = {}
+    for row in (row for row in pin["components"] if row["kind"] == "helper"):
+        name = os.path.basename(row["location"])
+        beside = os.path.join(own, name)
+        path = loaded.get(name)
+        if path is None and os.path.isdir(row["location"]):
+            path = own
+        elif path is None and os.path.isfile(beside):
+            path = os.path.realpath(beside)
+        paths[row["component_id"]] = {"value": path, "reason": None if path else "not loaded by this program"}
+    return paths
+
+
+def recovery_part(request: dict[str, Any]) -> dict[str, Any]:
+    """Return the keyword for the recovery part exactly when a request has one; null is no part."""
+    if "recovery" not in request:
+        return {}
+    Checkpoints.check_part(request["recovery"])
+    return {"recovery": request["recovery"]}
+
+
+class RecoveryStop(Blocked):
+    """A provider request that the saved attempts and the supplied facts do not allow."""
+
+    def __init__(self, decision: dict[str, Any]) -> None:
+        key = decision["operation_key"]
+        super().__init__(f"recovery stopped the provider request: {decision['reason']}; next: "
+                         f"{decision['next_action']}" + (f"; operation {key}" if key else ""))
+        self.decision = decision
 
 
 @dataclass
@@ -431,7 +501,8 @@ class Checkpoints:
         """Plan the merge of the current stage on another tip of the base."""
         return self.next_merge(target_tip) if stage == "integration" else self.closure_plan(target_tip)
 
-    def replace_plan(self, plan: Merge, merged: Pull | None = None) -> None:
+    def replace_plan(self, plan: Merge, merged: Pull | None = None,
+                     recovery: list[dict[str, Any]] | None = None) -> None:
         """Bind the intent to another tip and keep the earlier intent, in one write.
 
         With the facts of a confirmed merge the same write settles its provider effect.
@@ -450,6 +521,7 @@ class Checkpoints:
             record["intent"]["merged"] = asdict(merged)
             if stage == "integration" and isinstance(record.get("testing_policy"), dict):
                 record["intent"]["state"] = "awaiting-candidate"
+            self.lease.merge_recovery(record, recovery, settled=True)
             record.update(pending_provider_effects={}, provider_retry_deadlines={})
         # The request stays the same one for the provider, so its waits and attempts still count.
         deadlines = record.get("provider_retry_deadlines") or {}
@@ -489,7 +561,8 @@ class Checkpoints:
             return
         self.lease.extend("integration", current, {"retarget": retarget})
 
-    def accept_merge(self, plan: Merge, authoritative: Pull, live_tip: str) -> str:
+    def accept_merge(self, plan: Merge, authoritative: Pull, live_tip: str,
+                     recovery: list[dict[str, Any]] | None = None) -> str:
         before = dict(self.lease.read()["intent"] or {})
         retarget = before.pop("retarget", None)
         before.pop("merged", None)
@@ -509,7 +582,7 @@ class Checkpoints:
             "integration", {**asdict(authoritative), "accepted_target": merge,
                             "observed_target": live_tip, "retarget": retarget,
                             **({"candidate_digest": acceptance} if acceptance else {})},
-            advance=final,
+            advance=final, recovery=recovery,
         )
         self.candidate_tips.clear()
         return merge
@@ -1046,6 +1119,240 @@ class Checkpoints:
             "target_tip": plan.target_tip, "tree": plan.tree,
         }
 
+    @staticmethod
+    def check_intent(intent: Any) -> None:
+        """Accept exactly the ten recorded fields of one of the four requests, or raise ValueError."""
+        decision, _ = recovery_modules()
+        decision._fields(intent, INTENT_FIELDS)
+        decision._choice(intent["stage"], tuple(STAGES))
+        decision._choice(intent["action"], ("retarget", "merge", *UNNUMBERED_ACTIONS))
+        for name in ("repository", "branch", "original_base", "target"):
+            decision._text(intent[name])
+            intent[name].encode()
+        for name in ("head", "target_tip", "tree"):
+            if not isinstance(intent[name], str) or not OID.fullmatch(intent[name]):
+                raise ValueError(f"expected a full object ID as {name}")
+        if intent["action"] in UNNUMBERED_ACTIONS:
+            if intent["number"] is not None:
+                raise ValueError("a push or creation has no pull request number")
+        else:
+            decision._positive(intent["number"])
+        if re.search("[#@:]", intent["repository"]) or ":" in intent["branch"] + intent["target"]:
+            raise ValueError("a separator inside a name makes the target ambiguous")
+        if intent["action"] == "push" and intent["branch"] != intent["target"]:
+            raise ValueError("a push has its own branch as target")
+
+    def request_identity(self, intent: dict[str, Any]) -> dict[str, str]:
+        """Name a request of the provider so that a new plan of it keeps the name."""
+        self.check_intent(intent)
+        _, runtime = recovery_modules()
+        place = f"@{intent['branch']}" if intent["number"] is None else f"#{intent['number']}"
+        target = f"{intent['repository']}{place}:{intent['target']}"
+        return {"operation_id": runtime._canonical_digest({name: intent[name] for name in REQUEST_FIELDS}),
+                "target": target, "external_reference": f"{intent['action']}:{target}:{intent['head']}"}
+
+    def saved_attempts(self) -> dict[str, list[dict[str, Any]]]:
+        """Read all guarded attempts by request, and refuse a table that cannot be trusted."""
+        operations = self.lease.read().get("recovery_operations", {})
+        if operations == {}:
+            return {}
+        if not isinstance(operations, dict):
+            raise Blocked("the saved recovery operations are unreadable")
+        numbered: dict[str, dict[int, dict[str, Any]]] = {}
+        for key, row in operations.items():
+            ordinal = self.saved_ordinal(key, row)
+            rows = numbered.setdefault(row["identity"]["operation_id"], {})
+            if ordinal in rows:
+                raise Blocked("two saved recovery operations are the same attempt")
+            rows[ordinal] = row
+        return {name: self.check_series(rows) for name, rows in numbered.items()}
+
+    def saved_ordinal(self, key: str, row: Any) -> int:
+        """Return the number of one saved attempt of this delivery."""
+        decision, _ = recovery_modules()
+        try:
+            decision.validate_record(row)
+            if decision.operation_key(row["identity"]) != key:
+                raise ValueError("filed under another key")
+        except ValueError as error:
+            raise Blocked("a saved recovery operation is unreadable") from error
+        identity = row["identity"]
+        operation, _, ordinal = identity["attempt_id"].rpartition(".")
+        if (operation != identity["operation_id"] or re.fullmatch("[1-9][0-9]*", ordinal) is None
+                or (identity["assignment_id"], identity["role"], row["operation"]["type"]) != (
+                    self.binding.key, "provider", "provider")):
+            raise Blocked("a saved recovery operation belongs to another delivery")
+        return int(ordinal)
+
+    @staticmethod
+    def check_series(rows: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+        """Return the attempts of one request in order. Only the last one can be anything but unapplied."""
+        decision, _ = recovery_modules()
+        ordered = [rows[number] for number in sorted(rows)]
+        if sorted(rows) != list(range(1, len(rows) + 1)):
+            raise Blocked("an earlier attempt of a saved recovery operation is missing")
+        for earlier, row in zip(ordered, ordered[1:]):
+            if earlier["state"] != "verified-unapplied":
+                raise Blocked("a saved recovery operation has a later attempt without proof for the earlier one")
+            if row["lineage"] not in (None, decision.operation_key(earlier["identity"])):
+                raise Blocked("a saved recovery operation names another earlier attempt")
+        return ordered
+
+    def attempts_of(self, intent: dict[str, Any]) -> list[dict[str, Any]]:
+        saved = self.saved_attempts()
+        if not saved:
+            return []
+        identity = self.request_identity(intent)
+        rows = saved.get(identity["operation_id"], [])
+        for row in rows:
+            if (row["operation"]["target"], row["operation"]["external_reference"]["value"]) != (
+                    identity["target"], identity["external_reference"]):
+                raise Blocked("a saved recovery operation names another target")
+        return rows
+
+    def recovery_attempts(self, intent: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the saved attempts of a request, the first one first."""
+        self.check_intent(intent)
+        return self.attempts_of(intent)
+
+    @staticmethod
+    def check_part(part: Any) -> None:
+        """Accept exactly one recovery part, or raise ValueError."""
+        decision, runtime = recovery_modules()
+        decision._version(part, "recovery_part")
+        decision._fields(part, PART_FIELDS)
+        decision._text(part["project_id"])
+        decision._text(part["task_id"])
+        if part["pin"] is not None:
+            runtime._validate_pin(part["pin"])
+        decision._validate_grant(part["grant"])
+        decision._choice(part["purpose"], decision.PURPOSES)
+        decision._snapshot(part["snapshot"])
+        for name, validate in (("policy_generation", decision._positive),
+                               ("remaining_reservation", decision._amount), ("artifact", decision._reference),
+                               ("repair_budget", decision._repair_budget), ("review", decision._text),
+                               ("cost_reference", decision._cost)):
+            decision._observation(part[name], validate)
+        decision._unique((row["obligation_id"], row["role"])
+                         for row in decision._list(part["obligations"], decision._obligation))
+        decision._measurements(part["measurements"])
+        # Encoding also refuses text that the record could not hold.
+        if len(json.dumps(part, ensure_ascii=False, separators=(",", ":")).encode()) > PART_BYTES:
+            raise ValueError(f"a recovery part has at most {PART_BYTES} bytes in canonical JSON")
+
+    def recovery_time(self) -> str:
+        return datetime.fromtimestamp(self.wall_clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def authorize_attempt(self, intent: dict[str, Any], recovery: dict[str, Any]) -> dict[str, Any]:
+        """Decide without a write whether the request may be sent now."""
+        self.check_intent(intent)
+        self.check_part(recovery)
+        return self.decide_attempt(intent, recovery)[0]
+
+    def decide_attempt(self, intent: dict[str, Any], part: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return the decision and the snapshot with the runtime that was measured for it."""
+        decision, runtime = recovery_modules()
+        identity, attempts = self.request_identity(intent), self.attempts_of(intent)
+        latest = attempts[-1] if attempts else None
+        if latest and any(latest["identity"][name] != part[name] for name in ("project_id", "task_id")):
+            raise ValueError("the recovery part belongs to another project or task")
+        measured = None  # A read-back must stay possible with every runtime.
+        if part["pin"] is not None and (latest is None or latest["state"] in decision.SETTLED_STATES):
+            measured = runtime.measure(part["pin"], runtime.probe_version, program_paths(part["pin"]))
+        proven = measured is not None and measured["state"] == "unchanged"
+        snapshot = {**part["snapshot"], "runtime": {
+            "value": measured["pin_digest"] if proven else None,
+            "reason": None if proven else "the runtime does not match its pin"}}
+        used = [row["grant"]["grant_id"] for rows in self.saved_attempts().values() for row in rows if row["grant"]]
+        return decision.decide({
+            "schema_version": 1, "kind": "recovery_request", "project_id": part["project_id"],
+            "operation": self.saved_operation(intent, identity), "record": latest, "used_grant_ids": used,
+            "snapshot": snapshot, "policy_generation": part["policy_generation"], "runtime": measured,
+            "receipt": None, "grants": {"submit": part["grant"], "read_back": part["grant"]},
+            "counters": {"launches": 0, "input_changes": 0, "attempts": len(attempts)},
+            "purpose": part["purpose"], "remaining_reservation": part["remaining_reservation"],
+            "new_risk": False, "now": self.recovery_time()}), snapshot
+
+    def saved_operation(self, intent: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
+        return {"type": "provider", "target": identity["target"], "payload_digest": self.lease.provider_key(intent),
+                "external_reference": {"value": identity["external_reference"], "reason": None}}
+
+    def prepare_attempt(self, intent: dict[str, Any], part: dict[str, Any]) -> dict[str, Any]:
+        """Return the record of the next attempt, or stop with the decision."""
+        decision, runtime = recovery_modules()
+        allowed, snapshot = self.decide_attempt(intent, part)
+        if not allowed["submission_allowed"]:
+            raise RecoveryStop(allowed)
+        identity, attempts, grant = self.request_identity(intent), self.attempts_of(intent), part["grant"]
+        operation = self.saved_operation(intent, identity)
+        return decision.prepare({
+            **{name: part[name] for name in COPIED_FIELDS}, "snapshot": snapshot,
+            "identity": {"project_id": part["project_id"], "task_id": part["task_id"],
+                         "assignment_id": self.binding.key, "role": "provider",
+                         "attempt_id": f"{identity['operation_id']}.{len(attempts) + 1}",
+                         "operation_id": identity["operation_id"]},
+            "operation": operation,
+            "grant": {name: grant[name] for name in ("grant_id", "expires_at", "authority")},
+            "expected_effect": {"value": runtime._canonical_digest(operation), "reason": None},
+            "pin": {"value": {"digest": snapshot["runtime"]["value"], "release": part["pin"]["release"]},
+                    "reason": None},
+            "lineage": decision.operation_key(attempts[-1]["identity"]) if attempts else None,
+            "reason": None, "prepared_at": self.recovery_time()})
+
+    def stop_open_attempt(self, part: dict[str, Any]) -> None:
+        """Answer a further request with the key of the operation whose outcome is unknown."""
+        effects = self.lease.read().get("pending_provider_effects") or {}
+        if not isinstance(effects, dict) or len(effects) != 1:
+            return
+        intent, = effects.values()
+        attempts = self.attempts_of(intent)
+        if attempts and attempts[-1]["state"] in ("prepared", "uncertain"):
+            raise RecoveryStop(self.decide_attempt(intent, part)[0])
+
+    def refuse_unproven(self, intent: dict[str, Any]) -> None:
+        """Refuse a request without the part while a saved attempt of it has not been applied."""
+        attempts = self.attempts_of(intent)
+        if attempts and attempts[-1]["state"] != "applied":
+            decision, _ = recovery_modules()
+            raise Blocked("the request has a guarded attempt that was not applied; continue it with the recovery "
+                          f"part, operation {decision.operation_key(attempts[-1]['identity'])}")
+
+    def settled_attempt(self, intent: dict[str, Any], observed: Pull, applied: bool,
+                        part: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """Return the settled record of a pending effect, or nothing when no guard was used."""
+        attempts = self.attempts_of(intent)
+        if not attempts:
+            if part is not None:
+                raise Blocked("the pending provider effect has no recovery record; settle it without the part")
+            return []
+        decision, runtime = recovery_modules()
+        latest = attempts[-1]
+        if latest["state"] not in decision.OPEN_STATES or (
+                latest["operation"]["payload_digest"] != self.lease.provider_key(intent)):
+            raise Blocked("the recovery record contradicts the pending provider effect")
+        if part is not None:
+            allowed, _ = self.decide_attempt(intent, part)
+            if not allowed["read_back_allowed"]:
+                raise RecoveryStop(allowed)
+        now = self.recovery_time()
+        evidence = {"source": "provider observation", "reference": f"{observed.repository}#{observed.number}",
+                    "digest": runtime._canonical_digest({"applied": applied, "observed": asdict(observed)}),
+                    "authoritative": True, "observed_at": now,
+                    **{name: latest["operation"][name]
+                       for name in ("target", "payload_digest", "external_reference")}}
+        try:
+            return [decision.transition(latest, latest["revision"], "applied" if applied else "verified-unapplied",
+                                        evidence, now)]
+        except ValueError as error:
+            raise Blocked("the observation is not later than the saved step; observe again") from error
+
+    def settled_effects(self, record: dict[str, Any], observed: Pull,
+                        part: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """Return the settled records of all effects that an external integration proves."""
+        effects = record.get("pending_provider_effects")
+        return [row for effect in (effects.values() if isinstance(effects, dict) else ())
+                for row in self.settled_attempt(effect, observed, True, part)]
+
     def checked_publication(self, observed: Pull, target_tip: str, *, reconciling: bool = False) -> dict[str, Any]:
         record = self.lease.read()
         stage = record["stage"]
@@ -1082,7 +1389,9 @@ class Checkpoints:
 
     def publication_command(self, observed: Pull, target_tip: str) -> tuple[str, ...]:
         """Preview the exact GitHub CLI command without recording an attempt."""
-        return self.publication_argv(self.checked_publication(observed, target_tip))
+        intent = self.checked_publication(observed, target_tip)
+        self.refuse_unproven(intent)
+        return self.publication_argv(intent)
 
     def require_policy(self, policy: dict[str, Any], target_tip: str, *, head: str | None = None,
                        stack_count: int = 0, source_refs_needed: bool = True) -> None:
@@ -1131,9 +1440,15 @@ class Checkpoints:
             point, = (entry.point for entry in self.frozen_stack() if entry.pull.number == intent["number"])
             refuse_collisions(root, point, intent["head"], tip)
 
-    def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any]) -> dict[str, Any]:
+    def begin_publication(self, observed: Pull, target_tip: str, policy: dict[str, Any],
+                          recovery: dict[str, Any] | None = None) -> dict[str, Any]:
         """Record the unresolved effect before handing it to the active GitHub transport."""
+        if recovery is not None:
+            self.check_part(recovery)
+            self.stop_open_attempt(recovery)
         intent = self.checked_publication(observed, target_tip)
+        if recovery is None:
+            self.refuse_unproven(intent)
         integration, merging = intent["stage"] == "integration", intent["action"] == "merge"
         self.require_policy(policy, target_tip, head=observed.head,
                             stack_count=len(self.frozen_stack()) if integration else 1,
@@ -1162,16 +1477,34 @@ class Checkpoints:
             raise Blocked("provider attempt limit reached for this operation")
         with self.exclusive_publication("merge" if merging else "publish",
                                         number=intent["number"], branch=intent["branch"]):
-            self.lease.provider_pending(intent, True)
+            if recovery is None:
+                self.lease.provider_pending(intent, True)
+            guard = {} if recovery is None else self.save_attempt(intent, recovery)
         self.publication_attempts[key] = attempts + 1
         return {"action": intent["action"], "intent": intent,
-                "argv": self.publication_argv(intent), "github": github}
+                "argv": self.publication_argv(intent), "github": github, **guard}
+
+    def save_attempt(self, intent: dict[str, Any], part: dict[str, Any]) -> dict[str, Any]:
+        """Save the attempt with its effect, then mark it as sent before anybody can send it."""
+        decision, _ = recovery_modules()
+        row = self.prepare_attempt(intent, part)
+        self.lease.provider_pending(intent, True, recovery=[row])
+        try:
+            sent = decision.transition(row, 1, "uncertain", None, self.recovery_time())
+        except ValueError as error:
+            raise Blocked("the clock went back while the attempt was saved; nothing was sent, so read back the "
+                          f"operation {decision.operation_key(row['identity'])}") from error
+        self.lease.provider_pending(intent, True, recovery=[sent])
+        return {"operation_key": decision.operation_key(row["identity"]),
+                "attempt": int(row["identity"]["attempt_id"].rsplit(".", 1)[1])}
 
     def confirm_unapplied(
         self, intent: dict[str, Any], observed: Pull, target_tip: str, provider_outcome: str,
-        *, retry_after: int | float = 0,
+        *, retry_after: int | float = 0, recovery: dict[str, Any] | None = None,
     ) -> None:
         """Allow a bounded retry only after an explicit provider refusal and unchanged facts."""
+        if recovery is not None:
+            self.check_part(recovery)
         if provider_outcome != "transient-no-effect":
             raise Blocked("retry requires an authoritative refusal without effect")
         current = self.checked_publication(observed, target_tip, reconciling=True)
@@ -1180,19 +1513,25 @@ class Checkpoints:
         self.validate_retry_delay(retry_after)
         if retry_after >= RECONCILIATION_SECONDS:
             raise Blocked("provider retry delay exceeds the reconciliation budget")
+        settled = self.settled_attempt(current, observed, False, recovery)
         key = self.publication_key(current, current["action"])
         self.retry_times[key] = self.clock() + retry_after
         deadline = self.wall_clock() + retry_after if retry_after else None
-        self.lease.provider_pending(current, False, retry_not_before=deadline, confirmed_transient=True)
+        self.lease.provider_pending(current, False, retry_not_before=deadline, confirmed_transient=True,
+                                    recovery=settled)
         self.leave_integration()
 
-    def reconcile_publication(self, observed: Pull, live_tip: str) -> str | None:
+    def reconcile_publication(self, observed: Pull, live_tip: str, *,
+                              recovery: dict[str, Any] | None = None) -> str | None:
         """Accept one authoritative effect and retain the intent on every mismatch."""
-        merge = self.accept_observation(observed, live_tip)
+        if recovery is not None:
+            self.check_part(recovery)
+        merge = self.accept_observation(observed, live_tip, recovery)
         self.leave_integration()
         return merge
 
-    def accept_observation(self, observed: Pull, live_tip: str) -> str | None:
+    def accept_observation(self, observed: Pull, live_tip: str,
+                           recovery: dict[str, Any] | None = None) -> str | None:
         record = self.lease.read()
         stage = record["stage"]
         accept = self.accept_merge if stage == "integration" else self.accept_closure
@@ -1209,9 +1548,10 @@ class Checkpoints:
         plan = self.publication_plan(stage)
         if action not in {"merge", "retarget"} or intent != self.publication_intent(stage, plan, action):
             raise Blocked("pending provider effect differs from the verified publication plan")
+        settled = self.settled_attempt(intent, observed, True, recovery)
         if stage == "integration" and action == "retarget":
             self.accept_retarget(plan, observed, live_tip)
-            self.lease.provider_pending(intent, False)
+            self.lease.provider_pending(intent, False, recovery=settled)
             self.poll_windows.pop(self.publication_key(intent, "checks"), None)
             return None
         if action != "merge":
@@ -1219,10 +1559,11 @@ class Checkpoints:
         actual = self.plan_on_parent(stage, plan, observed)
         if actual != plan:
             verify_merge(self.binding.root, actual, observed, live_tip)
-            self.replace_plan(actual, observed)
+            self.replace_plan(actual, observed, settled)
+            settled = []
             if "state" in self.lease.read()["intent"]:
                 return None
-        return accept(actual, observed, live_tip)
+        return accept(actual, observed, live_tip, settled)
 
     def plan_on_parent(self, stage: str, plan: Merge, observed: Pull) -> Merge:
         """Plan again for the first parent of a merge that landed on a later tip than planned."""
@@ -1232,7 +1573,8 @@ class Checkpoints:
             return self.plan_at(stage, parents[0])
         return plan
 
-    def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str) -> str:
+    def accept_closure(self, plan: Merge, receipt: Pull, live_tip: str,
+                       recovery: list[dict[str, Any]] | None = None) -> str:
         intent = self.lease.read()["intent"]
         if not intent or intent.get("merge") != self.closure_merge(plan):
             raise Blocked("closure receipt differs from the approved intent")
@@ -1241,7 +1583,8 @@ class Checkpoints:
         merged = commit_tree(self.binding.root, merge)
         if changes_between(original, merged) != plan.entry.changes:
             raise Blocked("integrated closure delta differs from the approved PR")
-        self.lease.accept("closure", {"outcome": "published", **asdict(receipt), "live_tip": live_tip})
+        self.lease.accept("closure", {"outcome": "published", **asdict(receipt), "live_tip": live_tip},
+                          recovery=recovery)
         return merge
 
     def recovery_report(self) -> dict[str, Any]:
@@ -1310,9 +1653,11 @@ class Checkpoints:
 
     def reconcile_recovered(
         self, observed: Pull | None, live_tip: str | None, *, outcome: str | None = None,
-        retry_after: int | float = 0,
+        retry_after: int | float = 0, recovery: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Reconcile a recovered record fail-closed; unknown evidence changes nothing."""
+        if recovery is not None:
+            self.check_part(recovery)
         record = self.lease.read()
         effects = record.get("pending_provider_effects") or {}
         if observed is None or live_tip is None:
@@ -1330,9 +1675,11 @@ class Checkpoints:
                 if outcome != "transient-no-effect":
                     return self.blocked_recovery("the provider outcome is unknown")
                 intent = next(iter(effects.values()), {})
-                self.confirm_unapplied(intent, observed, live_tip, outcome, retry_after=retry_after)
+                self.confirm_unapplied(intent, observed, live_tip, outcome, retry_after=retry_after, recovery=recovery)
                 return {**self.recovery_report(), "status": "unapplied", "replayed": False}
-            self.reconcile_publication(observed, live_tip)
+            self.reconcile_publication(observed, live_tip, recovery=recovery)
+        except RecoveryStop:
+            raise
         except Blocked as error:
             return self.blocked_recovery(str(error))
         return {**self.recovery_report(), "status": "resolved", "replayed": False}
@@ -1349,12 +1696,15 @@ class Checkpoints:
 
     def reconcile_external_integration(
         self, observations: Iterable[Pull] | None, live_tip: str, *, spec_current: str | None = None,
+        recovery: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Accept pull requests integrated outside the controller, oldest first and fail closed.
 
         Only caller-supplied authoritative observations and reachable Git objects are used; a
         missing, contradictory or unverifiable fact changes nothing and names the gap.
         """
+        if recovery is not None:
+            self.check_part(recovery)
         try:
             entries = self.frozen_stack()
         except Blocked as error:
@@ -1399,6 +1749,9 @@ class Checkpoints:
                     restored = self.pending_merge()
                     verify_merge(root, restored, pull, live_tip)
                     acceptance = testing_candidate.check(self.lease, restored, observed=True)
+                settled = [] if index else self.settled_effects(record, pull, recovery)
+            except RecoveryStop:
+                raise
             except Blocked as error:
                 gap = f"pull request #{entry.pull.number}: {error}"
                 break
@@ -1414,6 +1767,7 @@ class Checkpoints:
                 **asdict(pull), "accepted_target": merge, "observed_target": live_tip,
                 "retarget": intent.get("retarget"), "external": True,
                 **({"candidate_digest": acceptance} if acceptance else {})}})
+            self.lease.merge_recovery(updated, settled, settled=True)
             updated.update(intent=None, pending_provider_effects={}, provider_retry_deadlines={})
             if final:
                 updated["stage"] = "finalization"
@@ -1480,19 +1834,21 @@ class Checkpoints:
         if "observations" in request and "observed" in request:
             raise Blocked("supply either one observation or a list of observations, not both")
         live_tip = request.get("live_tip")
+        part = recovery_part(request)
         if "observations" in request:
             if not isinstance(request["observations"], list) or not all(
                     isinstance(row, dict) for row in request["observations"]):
                 raise ValueError("observations must be a list of structured pull requests")
             report = self.reconcile_external_integration(
-                [Pull(**row) for row in request["observations"]], live_tip, spec_current=request.get("spec_current"))
+                [Pull(**row) for row in request["observations"]], live_tip, spec_current=request.get("spec_current"),
+                **part)
         else:
             observed = request.get("observed")
             if observed is not None and not isinstance(observed, dict):
                 raise ValueError("observed must be structured")
             report = self.reconcile_recovered(
                 None if observed is None else Pull(**observed), live_tip, outcome=request.get("outcome"),
-                retry_after=request.get("retry_after", 0))
+                retry_after=request.get("retry_after", 0), **part)
         if report["status"] in {"resolved", "integrated"}:
             report["continuation"] = self.continuation()
         return report

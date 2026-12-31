@@ -21,7 +21,7 @@ Provide one recoverable local observation per successful finalization without de
 
 First implement idempotent registration and reconciliation. Then add optional notifications outside the critical path in workflows/finalization.md and workflows/deliver-spec.md.
 
-Start with the binding from [050](completed/050-delivery-cost-report.md). Publish verified events for [055](055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
+Start with the binding from [050](050-delivery-cost-report.md). Publish verified events for [055](../055-independent-retrospective-review.md). Recheck worktree cleanup and stacked-merge regressions before enabling notifications.
 
 Delivery order — Verify closure proofs, implement durable registration, exercise leased consumption, then add optional signals and recovery after workspace cleanup.
 
@@ -77,7 +77,7 @@ Proposed register(proof) returns the canonical event and version under a unique 
 
 Add a separate sweep in scripts/delivery_closure.py over authorized assignment metadata only. On an idle wake compare durable producer watermarks with expected phases. Advance the local cursor only after persisting the review key (result_id, attempt, signal revision, kind). Scope the key by project. Use (writer epoch, sequence) for signal revision and phase plus outcome code for kind. For absent heartbeat signals use the reserved synthetic revision (timeout, assignment revision), attempt from inventory or the reserved unstarted marker, and kind expired. Mark expired liveness as interrupted-unconfirmed under the configured deadline. Route negative and late operational signals to provisional triage. Correlate subsequent verified finish by result_id. Keep finish evidence and signal cursors separate.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -153,7 +153,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 

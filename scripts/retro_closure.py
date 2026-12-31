@@ -39,6 +39,10 @@ A proof does not show:
 - that the history agrees with itself. Refused requests, superseded plans and the closure attempts before
   the last one do not decide the result. They are compared with their pull request and their publication,
   but their tips, trees, changed files and texts can contradict each other or a receipt;
+- that every guarded request was recorded, or what its attempts copy from a pull request or from the caller. If the
+  record holds attempts, the controller reads them by its own rules and each must be settled. A settled attempt that
+  was not applied is no contradiction, because an owner can merge the same pull request by hand. A missing last
+  attempt, or a record without any, shows nothing;
 - that the testing policy was met: the `testing_*` fields and each `candidate_digest` are not compared;
 - that the reviewer of a rebuilt closure recorded none of its changes.
 
@@ -1031,6 +1035,17 @@ def _holds(check: Callable[[], bool]) -> bool:
         return False
 
 
+def _has_readable_attempts(delivery: Checkpoints) -> bool:
+    """Tell whether the controller reads the guarded attempts. Only a record that holds some needs its modules."""
+    delivery.saved_attempts()
+    return True
+
+
+def _is_settled(delivery: Checkpoints) -> bool:
+    """Tell whether every guarded attempt has the evidence of its outcome. An open one never has any."""
+    return all(row["evidence"] is not None for rows in delivery.saved_attempts().values() for row in rows)
+
+
 def _open_cause(record: Json, journal: Json) -> str | None:
     """Return why the evidence of a delivery is not whole, or None when it is."""
     if record["stage"] != "complete" or is_unresolved(record):
@@ -1040,6 +1055,10 @@ def _open_cause(record: Json, journal: Json) -> str | None:
     except (KeyError, TypeError):
         return "receipt_missing"
     delivery = Checkpoints(lease.binding, cast(Lease, lease))
+    if not _holds(lambda: _has_readable_attempts(delivery)):
+        return "receipt_missing"
+    if not _is_settled(delivery):
+        return "stage_open"
     if not _holds(lambda: _has_whole_receipts(record, journal, delivery)):
         return "receipt_missing"
     if not _holds(lambda: _is_confirmed(record, journal, delivery)):

@@ -12,7 +12,7 @@ Accepted
 
 - Task: 054-finalization-event-recovery
 - Related pull request: none
-- Related files: [specification](../specs/054-finalization-event-recovery.md)
+- Related files: [specification](../specs/completed/054-finalization-event-recovery.md)
 
 ## Summary
 

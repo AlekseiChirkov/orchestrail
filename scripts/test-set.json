@@ -1797,6 +1797,156 @@
       "provisional": true
     },
     {
+      "id": "recovery-decision",
+      "kind": "unittest",
+      "source": "scripts/check-recovery-decision.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery-decision.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 5,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "recovery-runtime",
+      "kind": "unittest",
+      "source": "scripts/check-recovery-runtime.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery-runtime.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 30,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "recovery-records",
+      "kind": "unittest",
+      "source": "scripts/check-recovery-records.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery-records.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 90,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "recovery-provider",
+      "kind": "unittest",
+      "source": "scripts/check-recovery-provider.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery-provider.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 60,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "recovery-resume",
+      "kind": "unittest",
+      "source": "scripts/check-recovery-resume.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery-resume.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 30,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "recovery",
+      "kind": "unittest",
+      "source": "scripts/check-recovery.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-recovery.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 60,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
       "id": "economics-protocol",
       "kind": "unittest",
       "source": "scripts/check-economics-protocol.py",

@@ -403,6 +403,20 @@ An absent journal uses existing reconciliation. Route changes follow
 6. Report the resume point and flags. Restore the Arbiter from current artifacts on a new
    session; do not assume a previous worker or its in-memory dispatch envelope survived.
 
+### Verified recovery
+
+Use `$ORCHESTRAIL_HOME/scripts/recovery.py` only while `ORCHESTRAIL_VERIFIED_RECOVERY` is exactly `on`, in a single-repository, non-dry run. With every other value, also unset, empty, `off` or unknown, never invoke it and follow the other steps of this workflow unchanged. `contract-checkpoint-manual → ## External effects` holds with every value.
+
+While the value is `on`, follow `$ORCHESTRAIL_HOME/docs/VERIFIED-RECOVERY.md` with one pin file for the whole run:
+
+- Entry: run `pin` before the first worker, check or provider request. A repeat returns the saved pin.
+- Worker creation: run `prepare` directly before every spawn, also of a replacement. Spawn only when `decision.submission_allowed` is true. Run `settle` after the effect of the worker is verified.
+- Check: where a step calls `scoped-verification.py run`, run `check` with the reference of the review. A verdict may use only a result with `evidence: current` and without a `blocker`. Exit 0 means usable evidence, not a passed check. Read `command_status`: a nonzero `code` is a finding, and `signal`, `start-error`, `aborted` or `null` is no result. A reused check never replaces the independent review: start it as Step 4.4 requires.
+- Resume: run `resume` after checkpoint reconciliation and before any mutation. Report every hold and follow its next actions. Its output is never a grant.
+- Provider requests: send them only through the delivery controller with the recovery part.
+
+Exit 1 stops the action. Exit 2 is a mistake in the call: start nothing and correct the call. Exit 3, any other unlisted exit code and output that is not one JSON object give no decision. Then apply `contract-checkpoint-manual → ## External effects`.
+
 ---
 
 At every leaf stop and close also emit `leaf-quality` per `procedure-run-log`.

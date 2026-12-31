@@ -927,6 +927,7 @@ sync and staging. The fixture suite is a separate command.
 
 The optional `coverage` operation checks whether the obligations of one task are read and
 proven. No workflow calls it. See [Obligation coverage](OBLIGATION-COVERAGE.md).
+An interrupted task can use the optional [verified recovery](VERIFIED-RECOVERY.md).
 
 The optional `evidence query` operation returns one more section in exact pages. No workflow
 calls it. See [Context requests](CONTEXT-REQUESTS.md).
