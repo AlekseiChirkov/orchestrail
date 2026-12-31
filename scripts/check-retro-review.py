@@ -1,0 +1,2263 @@
+#!/usr/bin/env python3
+"""Offline checks for the guarded operations of a retrospective review.
+
+One synthetic project has a private event registry and a private journal. The economic
+requests, delivery reports and coverage records come from the fixtures of their own suites.
+Nothing waits, no trial, model or command runs, and every time is given by the test.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import copy
+from datetime import datetime, timedelta, timezone
+import functools
+import importlib.util
+import itertools
+import json
+from pathlib import Path
+import shutil
+import socket
+import sys
+from tempfile import TemporaryDirectory
+from typing import Any
+import unittest
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parent
+Json = dict[str, Any]
+
+
+def load_module(name: str) -> Any:
+    """Load a script by its file name, or return None while it does not exist."""
+    path = SCRIPTS / f"{name}.py"
+    if not path.exists():
+        return None
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+sys.path.insert(0, str(SCRIPTS))
+import economics_protocol  # noqa: E402
+import retro_assessment as assessment  # noqa: E402
+import retro_audit as audit  # noqa: E402
+import retro_events  # noqa: E402
+import retro_journal  # noqa: E402
+import retro_summary  # noqa: E402
+import retro_triage as triage  # noqa: E402
+import retro_trials as trials  # noqa: E402
+from usage_telemetry_contract import content_id  # noqa: E402
+
+# These suites own the fixtures of requests, deliveries, coverage records and closures.
+series: Any = load_module("check-economics-report")
+closures: Any = load_module("check-retro-events")
+review: Any = load_module("retro_review")
+
+PROJECT = "project-1"
+START = datetime(2030, 1, 11, tzinfo=timezone.utc)
+EXPIRY = "2030-03-01T00:00:00Z"
+DRAFT = b"The cheaper run left out nothing.\n"
+MARK = "strange-value"
+JUNK = (None, True, 0, -1, 1.5, "", MARK + "\ud800", [], [[MARK]], {MARK: {MARK: []}}, {7: MARK},
+        (MARK,), {MARK})
+# Parts that may be left out or be empty, and flags
+OPTIONAL = ("observations", "notices", "rows", "expenses", "shared_expenses", "cause", "remedy",
+            "across_projects", "without_critic", "duration_ms", "managed", "receipts", "reviewer",
+            "used_inputs", "answer", "withdrawn", "confirmed_by", "draft_digest", "reason",
+            "cohort_digest")
+OPERATIONS = {
+    "record_cohort", "scan", "intake", "route", "seal", "disclose", "propose", "rebut",
+    "reserve_trial", "start_trial", "release_trial", "settle_trial", "reconcile_trial",
+    "import_trials", "export_trials", "conclude", "summarize", "freeze_audit", "draw_audit",
+    "record_audit", "audit_report", "reconcile", "status"}
+
+
+# Builders
+
+sha = series.sha
+known = series.known
+unknown = series.unknown
+
+
+def later(minutes: int) -> str:
+    return (START + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def worker(name: str) -> Json:
+    return {"worker_id": name, "session_digest": sha(f"session of {name}")}
+
+
+def money(amount: Any) -> Json:
+    return {"amount": str(amount), "basis": "billed", "unit": "USD"}
+
+
+def expense(name: str, amount: Any) -> Json:
+    return {"expense_id": name, "source_digest": sha(f"source of {name}"), "costs": [
+        {"basis": "billed", "unit": "USD", "value": str(amount), "reason": None}]}
+
+
+def make_cohort(**changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "review_cohort", "cohort_id": "cohort-1", "revision": 1,
+            "metric": "cost_per_result", "unit": "USD", "direction": "lower",
+            "members": ["member-1", "member-2"], "reference": known("10"),
+            "range": known(["9", "11"]), "noise": known("2"), "budget": money(5),
+            "stop_rule": "Stop after two trials.", "frozen_at": "2030-01-01T00:00:00Z", **changes}
+
+
+def observation(name: str = "finding-1", value: Any = "6", **changes: Any) -> Json:
+    return {"finding_id": name, "nature": "saving", "metric": "cost_per_result",
+            "value": known(value), "depends_on": [], "critical": "no", "broad": "no",
+            "mechanism": "yes", "uncertainty": "no", "inputs": [sha("task input")],
+            "evidence_digests": [sha("evidence")], **changes}
+
+
+def make_seal(packet_digest: str, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "critic_seal", "packet_digest": packet_digest,
+            "critic": worker("critic"), "exposure": [],
+            "judgment": {"cost": "confirmed", "quality": "confirmed", "text": "Cheap, but why?"},
+            "objection": "A warm cache explains the lower cost as well.", **changes}
+
+
+def make_hypothesis(seal: Json, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "review_hypothesis", "hypothesis_id": "hypothesis-1",
+            "revision": 1, "seal_digest": content_id(seal),
+            "mechanism": "The shorter instruction needs fewer tokens.", "factor": "effort",
+            "forecast": "The cost falls by a third in both states.",
+            "rejection_condition": "The cost with a cold cache does not fall.",
+            "safeguards": ["review"], "rival": "A warm cache made the run cheap.",
+            "tests": [{"test_id": "warm-cold", "cost": money(2), "predictions": {
+                "author": {"warm": "lower", "cold": "lower"},
+                "rival": {"warm": "lower", "cold": "unchanged"}}}],
+            "cap": money(5), "remaining_trials": 2, "stop_rule": "Stop after the first pair.",
+            "checks": {"cache": "possible", "model": "excluded", "workload": "excluded",
+                       "omitted_duties": "excluded"},
+            "evidence_digests": [sha("evidence")], **changes}
+
+
+# A problem needs its symptom and its earliest cause instead of the checks of a win.
+PROBLEM = {"checks": {"symptom": "reproduced", "earliest_cause": "suspected"}}
+
+
+def make_budget(limit: Any = 100, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "trial_budget", "revision": 1, "limit": str(limit),
+            "basis": "billed", "unit": "USD", "max_trials": 10, "accepted_debts": [], **changes}
+
+
+def trial_name(plan: Json) -> str:
+    """Name a trial by the written rule. The IDs of the working copies are no part of it."""
+    variants = {role: {"settings": item["settings"], "input_digest": item["input_digest"]}
+                for role, item in plan["variants"].items()}
+    return content_id([plan["hypothesis_digest"], plan["cohort_digest"], content_id(variants),
+                       content_id(plan["criterion"])])
+
+
+def make_grant(plan: Json, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "trial_grant", "grant_id": "grant-1",
+            "trial_id": trial_name(plan), "plan_digest": content_id(plan),
+            "operator": "operator-1", "cap": plan["cap"], "safe_case": None,
+            "expires_at": EXPIRY, **changes}
+
+
+def accept(record: Json) -> bool:
+    return True
+
+
+@functools.cache
+def _request(name: str) -> bytes:
+    plan = series.make_plan("single_factor", 2)
+    if name != "1":
+        plan |= {"series_id": f"series-{name}", "project_id": f"project-{name}"}
+        plan["holdout"]["family"] = f"family-{name}"
+        plan["authority"]["digest"] = sha(f"authority {name}")
+    return series.canonical(series.make_request(plan))
+
+
+def make_request(name: str = "1") -> Json:
+    """Return a complete economic series with good savings. Another name is a second project."""
+    return json.loads(_request(name))
+
+
+@functools.cache
+def _report_digest(text: bytes) -> str:
+    return content_id(series.view(json.loads(text)))
+
+
+def report_digest(request: Json) -> str:
+    return _report_digest(series.canonical(request))
+
+
+# Synthetic project
+
+def proof(task: str = "task-1", **changes: Any) -> Json:
+    """Build the finish of a task that nobody else manages, or of a managed one."""
+    options = {"delivery": "not_managed", "parent": None, "mode": "standalone", **changes}
+    mode = options.pop("mode")
+    return {**closures.closure_proof(*closures.FIRST, task=task, project=PROJECT, **options),
+            "mode": mode}
+
+
+def event_name(task: str = "task-1", generation: int = 1) -> str:
+    return content_id({"project_id": PROJECT, "task_id": task, "generation": generation})
+
+
+def coverage_record(variant: str = "complete", task: str = "task-1", **changes: Any) -> Json:
+    row = {"assignment_id": f"coverage-{task}", "project_id": PROJECT, "task_id": task}
+    return series.coverage_record(row, variant, **changes)
+
+
+def checked_with(task: str = "task-1", **changes: Any) -> Json:
+    """Check a coverage input with changed records and name the result after a task."""
+    covers = series.covers
+    found = covers.coverage.check_after(
+        covers.proven_input(**changes), covers.MemoryReader(covers.READING_FILES),
+        covers.engine.evaluate_condition)
+    return covers.sealed({**found, "project_id": PROJECT, "task_id": task})
+
+
+def unproven(task: str = "task-1", verdict: str | None = None) -> Json:
+    """Return a record whose tests have no proof, or a proof with another verdict."""
+    covers = series.covers
+    tested = [] if verdict is None else [covers.evidence(covers.TESTED, verdict=verdict)]
+    return checked_with(task, evidence=[*tested, covers.evidence(covers.IMPLEMENTED),
+                                        covers.evidence(covers.VERDICT)])
+
+
+@functools.cache
+def _delivery(task: str) -> bytes:
+    envelope = {**series.books.complete_envelope(), "task_id": task}
+    return series.canonical([envelope, series.books.report_of(envelope)])
+
+
+def make_sources(task: str = "task-1", **changes: Any) -> Json:
+    """Return everything that is known about a finished task."""
+    envelope, report = json.loads(_delivery(task))
+    return {"envelope": envelope, "report": report, "coverage": coverage_record(task=task),
+            "interrupted": None, **changes}
+
+
+def make_policy(base: Path, **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "review_policy", "policy_id": "policy-1", "revision": 1,
+            "enabled": True, "project_id": PROJECT, "journal": str(base / "journal"),
+            "registry": str(base / "registry"),
+            "roles": {"author": worker("author"), "coordinator": worker("coordinator"),
+                      "experimenter": worker("experimenter")},
+            "trial_budget": make_budget(), "escalation": {"owner": "owner-1", "route": "desk-1"},
+            "retention": {"confirmed": True, "evidence_digest": sha("retention")},
+            "follow_up_days": 14, **changes}
+
+
+def make_trial_plan(hypothesis: Json, cohort_digest: str | None, request: Json,
+                    task: str = "task input", **changes: Any) -> Json:
+    """Two variants that differ only in the effort, on separate copies of one task."""
+    return {"schema_version": 1, "kind": "trial_plan",
+            "hypothesis_digest": assessment.hypothesis_digest(hypothesis),
+            "cohort_digest": cohort_digest, "variants": {
+                role: {"settings": {"effort": effort, "model": "model-1"},
+                       "input_digest": sha(task), "copy_id": f"copy-{role}"}
+                for role, effort in (("control", "high"), ("candidate", "low"))},
+            "isolation_digest": sha("isolation"), "factor": "effort",
+            "criterion": {"rejection_condition": hypothesis["rejection_condition"],
+                          "frozen_digest": economics_protocol.frozen_digest(request["plan"])},
+            "cap": money(5), "stop_rule": hypothesis["stop_rule"],
+            "tasks": ["task-a", "task-b"], **changes}
+
+
+def make_experiment(plan: Json, request: Json, costs: list[Json],
+                    **changes: Any) -> Json:
+    return known({
+        "schema_version": 1, "kind": "experiment_result", "trial_id": trial_name(plan),
+        "operator": "operator-1",
+        "settings": {name: item["settings"] for name, item in plan["variants"].items()},
+        "commands": ["run control", "run candidate"], "sample": list(plan["tasks"]),
+        "outcomes": [{"task_id": task, "variant": role, "value": "accepted", "reason": None}
+                     for task in plan["tasks"] for role in plan["variants"]],
+        "expenses": costs, "shared_expenses": [], "request": request,
+        "reported_digest": report_digest(request), **changes})
+
+
+def foreign_row(name: str, state: str = "settled", spent: Any = 0, **changes: Any) -> Json:
+    """Build a register row of another project by hand."""
+    is_holding = state in ("reserved", "started", "unresolved")
+    return {"trial_id": sha(name), "plan_digest": sha("plan"), "state": state, "cap": money(5),
+            "held": money(5 if is_holding else 0), "spent": money(spent),
+            "expense_ids": [f"cost-{name}"] if spent else [], "shared_expenses": [],
+            "outcome_digest": None if state in ("reserved", "started") else sha("outcome"),
+            "origin": "register-a", **changes}
+
+
+def make_notice(name: str = "notice-1", **changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "review_notice", "notice_id": name,
+            "project_id": PROJECT, "root_assignment": "root-1", "finding_id": "finding-1",
+            "evidence_revision": 1, "evidence_digest": sha("evidence 1"), "critical": "no",
+            "duty": None, "references": [f"reference-{name}"], **changes}
+
+
+def make_audit_plan(**changes: Any) -> Json:
+    return {"schema_version": 1, "kind": "audit_plan", "audit_id": "audit-1",
+            "depths": [1, 2], "start": later(10), "end": later(1000), "seed": 7,
+            "sample_size": 2, "budget": money(10), "frozen_at": later(0), **changes}
+
+
+def nested_values(value: Any) -> Iterator[Any]:
+    """Yield every dictionary and list inside a value, and the value itself."""
+    if isinstance(value, (dict, list)):
+        yield value
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from nested_values(item)
+
+
+def paths_of(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
+    """Name every place below the first level, the upper ones first."""
+    pending = [(path, value)]
+    while pending:
+        place, item = pending.pop(0)
+        if len(place) > 1:
+            yield place
+        rows = item.items() if isinstance(item, dict) else enumerate(item) \
+            if isinstance(item, list) else ()
+        pending += [((*place, key), child) for key, child in rows]
+
+
+def with_value(value: Any, path: tuple[Any, ...], new: Any) -> Any:
+    changed = copy.deepcopy(value)
+    item = changed
+    for key in path[:-1]:
+        item = item[key]
+    item[path[-1]] = new
+    return changed
+
+
+# Test base
+
+STAGES = ("empty", "cohort", "taken", "sealed", "disclosed", "proposed", "reserved", "started",
+          "settled")
+_folder: Any = None
+_stages: dict[str, tuple[int, Json]] = {}
+
+
+def setUpModule() -> None:
+    global _folder
+    _folder = TemporaryDirectory()
+
+
+def tearDownModule() -> None:
+    _folder.cleanup()
+    _stages.clear()
+
+
+class ReviewCase(unittest.TestCase):
+    """One project at one fixed path. Every stage is built once and copied for each test."""
+
+    maxDiff = 4000
+
+    def setUp(self) -> None:
+        self.assertIsNotNone(review, "the review module does not exist")
+        self.base = Path(_folder.name).resolve() / "live"
+        self.policy = make_policy(self.base)
+        self.verify: Callable[[Json], Any] = accept
+        self.desk = review.Review(lambda: self.policy, verify=lambda record: self.verify(record))
+        self.minute = 0
+        self.kept: Json = {}
+        self.at_stage("empty")
+
+    # Stages
+
+    def at_stage(self, name: str) -> Json:
+        """Bring the project to a stage and return what the earlier steps have used."""
+        if name not in _stages:
+            if name != "empty":
+                self.at_stage(STAGES[STAGES.index(name) - 1])
+            getattr(self, f"reach_{name}")()
+            shutil.copytree(self.base, self.base.with_name(name))
+            _stages[name] = (self.minute, copy.deepcopy(self.kept))
+        shutil.rmtree(self.base, ignore_errors=True)
+        shutil.copytree(self.base.with_name(name), self.base)
+        self.minute, self.kept = _stages[name][0], copy.deepcopy(_stages[name][1])
+        return self.kept
+
+    def reach_empty(self) -> None:
+        for name in (".", "registry", "journal"):
+            (self.base / name).mkdir(mode=0o700)
+        self.register(proof())
+        self.register(proof("task-2", mode="managed", delivery="provisional", parent="open"))
+
+    def reach_cohort(self) -> None:
+        self.kept["cohort"] = make_cohort()
+        self.done("record_cohort", cohort=self.kept["cohort"])
+
+    def reach_taken(self) -> None:
+        self.kept["intake"] = self.intake_parts()
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+
+    def reach_sealed(self) -> None:
+        self.kept["seal"] = make_seal(self.kept["packet_digest"])
+        self.done("seal", **self.key(), seal=self.kept["seal"])
+
+    def reach_disclosed(self) -> None:
+        self.done("disclose", **self.key(), draft=DRAFT)
+
+    def reach_proposed(self) -> None:
+        self.kept["hypothesis"] = make_hypothesis(self.kept["seal"])
+        self.done("propose", **self.key("finding-1"), hypothesis=self.kept["hypothesis"])
+
+    def reach_reserved(self) -> None:
+        self.kept["trial"] = self.trial_parts()
+        self.done("reserve_trial", **self.kept["trial"])
+
+    def reach_started(self) -> None:
+        self.done("start_trial", **self.start_parts(self.kept["trial"]))
+
+    def reach_settled(self) -> None:
+        self.kept["settlement"] = self.settlement_parts(self.kept["trial"])
+        self.done("settle_trial", **self.kept["settlement"])
+
+    # Parts of the operations
+
+    def key(self, finding_id: str | None = None, task: str = "task-1", revision: int = 1) -> Json:
+        parts = {"event_id": event_name(task), "input_revision": revision}
+        return parts if finding_id is None else {**parts, "finding_id": finding_id}
+
+    def intake_parts(self, *observations: Json, task: str = "task-1", **changes: Any) -> Json:
+        return {**self.key(task=task), "observations": list(observations) or [observation()],
+                "sources": make_sources(task), "cohort_digest": content_id(make_cohort()),
+                "draft_digest": sha(DRAFT.decode()), **changes}
+
+    def trial_parts(self, name: str = "1", hypothesis: Json | None = None,
+                    task: str = "task input", **changes: Any) -> Json:
+        plan = make_trial_plan(hypothesis or self.kept["hypothesis"], content_id(make_cohort()),
+                               make_request(name), task)
+        return {**self.key("finding-1"), "plan": plan, "grant": make_grant(plan), **changes}
+
+    def start_parts(self, trial: Json) -> Json:
+        return {"trial_id": trial_name(trial["plan"]), "grant": trial["grant"]}
+
+    def settlement_parts(self, trial: Json, name: str = "1", amount: Any = 3,
+                         request: Json | None = None, **changes: Any) -> Json:
+        costs = [expense(f"trial-cost-{name}", amount)]
+        given = make_request(name) if request is None else request
+        return {"trial_id": trial_name(trial["plan"]), "outcome": "settled",
+                "experiment": make_experiment(trial["plan"], given, costs, **changes),
+                "expenses": costs, "shared_expenses": [], "evidence_digest": sha("settlement")}
+
+    def run_trial(self, trial: Json, settlement: Json) -> None:
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        self.done("settle_trial", **settlement)
+
+    # Calls
+
+    def register(self, value: Json) -> str:
+        registry = retro_events.Registry(self.base / "registry", project_id=PROJECT)
+        answer = registry.register(value, "2030-01-10T00:00:00Z")
+        self.assertIn(answer["status"], ("created", "extended", "superseded"), answer)
+        return answer["event_id"]
+
+    def edit_registry(self, **rows: Any) -> None:
+        path = self.base / "registry/registry.json"
+        path.write_bytes(series.canonical({**json.loads(path.read_bytes()), **rows}))
+
+    def signal(self, name: str = "result-1") -> str:
+        """Store a notice of the observer about a result and return its event ID."""
+        key = {"project_id": PROJECT, "result_id": name, "attempt": "attempt-1",
+               "revision": ["timeout", 1], "kind": "expired"}
+        known_rows = self.registry()["triage"]
+        self.edit_registry(triage=[*known_rows, {
+            "key": key, "state": "interrupted-unconfirmed", "signal_digest": None,
+            "observed_at": "2030-01-10T00:00:00Z"}])
+        return content_id(key)
+
+    def registry(self) -> Json:
+        answer = retro_events.Registry(self.base / "registry", project_id=PROJECT).snapshot()
+        self.assertEqual(answer["status"], "unchanged")
+        return answer["registry"]
+
+    def records(self, kind: str | None = None) -> list[Json]:
+        answer = retro_journal.Journal(str(self.base / "journal")).records()
+        self.assertEqual(answer["status"], "unchanged", answer)
+        found = [row["record"] for row in answer["records"]]
+        return [row for row in found if kind in (None, row["record_kind"])]
+
+    def head(self) -> str | None:
+        return retro_journal.Journal(str(self.base / "journal")).head()["head"]
+
+    def do(self, operation: str, **parts: Any) -> Json:
+        self.minute += 1
+        answer = getattr(self.desk, operation)(**{"now": later(self.minute), **parts})
+        self.assertEqual(set(answer), {"status", "reasons", "result", "escalations", "head"})
+        self.assertEqual(answer["reasons"], sorted(set(answer["reasons"])))
+        self.assertEqual(answer["status"] in ("done", "unchanged"), not answer["reasons"], answer)
+        self.assertEqual(set(answer["head"]), {"value", "reason"})
+        return answer
+
+    def done(self, operation: str, **parts: Any) -> Any:
+        answer = self.do(operation, **parts)
+        self.assertEqual((answer["status"], answer["reasons"]), ("done", []))
+        return answer["result"]
+
+    def silent(self, operation: str, status: str, *reasons: str, **parts: Any) -> Json:
+        """Require an answer that has written nothing."""
+        before = self.records()
+        answer = self.do(operation, **parts)
+        self.assertEqual((answer["status"], answer["reasons"]), (status, sorted(reasons)))
+        self.assertEqual(self.records(), before)
+        return answer
+
+    def refused(self, operation: str, *reasons: str, **parts: Any) -> Json:
+        return self.silent(operation, "refused", *reasons, **parts)
+
+    def unchanged(self, operation: str, **parts: Any) -> Any:
+        return self.silent(operation, "unchanged", **parts)["result"]
+
+    def rows(self) -> dict[str, Json]:
+        return {row["trial_id"]: row for row in self.done("status")["trials"]}
+
+    def warnings(self, answer: Json) -> list[tuple[str, str | None]]:
+        return [(row["reason"], row["finding_id"]) for row in answer["escalations"]]
+
+    def conclude(self, finding_id: str = "finding-1", **parts: Any) -> Json:
+        return self.done("conclude", **{**self.key(finding_id), **parts})
+
+
+class PolicyTests(ReviewCase):
+    def test_no_policy_computes_nothing(self) -> None:
+        self.policy = None
+        for operation, parts in (("scan", {}), ("status", {}), ("record_cohort",
+                                                                {"cohort": make_cohort()})):
+            with self.subTest(operation):
+                answer = self.refused(operation, "policy_missing", **parts)
+                self.assertEqual((answer["result"], answer["head"]),
+                                 (None, unknown("not_read")))
+
+    def test_disabled_or_unconfirmed_policy_stops_work_but_keeps_records_readable(self) -> None:
+        self.at_stage("taken")
+        for reason, change in {
+                "policy_disabled": {"enabled": False},
+                "retention_unconfirmed": {"retention": {"confirmed": False,
+                                                        "evidence_digest": None}}}.items():
+            with self.subTest(reason):
+                self.policy = make_policy(self.base, **change)
+                self.refused("scan", reason)
+                self.refused("intake", reason, **self.kept["intake"])
+                self.assertEqual(self.done("status")["records"], 2)
+                self.assertEqual(self.done("export_trials")["rows"], [])
+
+    def test_unreadable_policy_is_inconclusive(self) -> None:
+        def failing() -> Json:
+            raise OSError("no such device")
+
+        self.desk = review.Review(failing)
+        self.silent("scan", "inconclusive", "policy_unavailable")
+
+    def test_every_malformed_policy_is_refused(self) -> None:
+        changes: list[Json] = [{"revision": True}, {"follow_up_days": 0}, {"journal": "journal"},
+                               {"registry": "/a/../b"}, {"enabled": 1}, {"extra": 1},
+                               {"escalation": {"owner": None, "route": None}},
+                               {"trial_budget": make_budget(limit="-1")},
+                               {"roles": {"author": None, "coordinator": worker("c"),
+                                          "experimenter": None}},
+                               {"retention": {"confirmed": True, "evidence_digest": None}}]
+        for change in changes + [{name: value} for name in make_policy(self.base)
+                                 for value in JUNK
+                                 if not (name == "trial_budget" and value is None)
+                                 and not (name == "enabled" and value is True)]:
+            with self.subTest(repr(change)[:80]):
+                self.policy = {**make_policy(self.base), **change}
+                self.silent_policy("policy_invalid")
+        for value in JUNK[1:]:
+            self.policy = value
+            self.silent_policy("policy_invalid")
+
+    def silent_policy(self, reason: str) -> None:
+        answer = self.do("status")
+        self.assertEqual((answer["status"], answer["reasons"]), ("inconclusive", [reason]))
+
+    def test_policy_changed_before_a_record_leaves_no_record(self) -> None:
+        answers = iter([make_policy(self.base), make_policy(self.base, enabled=False)])
+        self.desk = review.Review(lambda: next(answers))
+        self.refused("record_cohort", "policy_disabled", cohort=make_cohort())
+
+        answers = iter([make_policy(self.base), make_policy(self.base, revision=2)])
+        self.silent("record_cohort", "inconclusive", "policy_changed", cohort=make_cohort())
+
+    def test_policy_withdrawn_between_two_records_stops_the_second_one(self) -> None:
+        for reason, change in {
+                "policy_disabled": {"enabled": False},
+                "retention_unconfirmed": {"retention": {"confirmed": False,
+                                                        "evidence_digest": None}}}.items():
+            with self.subTest(reason):
+                self.at_stage("proposed")
+                answers = iter([self.policy, self.policy, {**self.policy, **change}])
+                self.desk = review.Review(lambda: next(answers))
+
+                answer = self.do("reserve_trial", **self.trial_parts())
+
+                self.assertEqual((answer["status"], answer["reasons"]), ("refused", [reason]))
+                self.assertEqual(self.records()[-1]["record_kind"], "trial_budget")
+                self.assertEqual(self.records("trial_reservation"), [])
+
+    def test_warnings_survive_a_policy_that_is_switched_off_during_the_call(self) -> None:
+        self.at_stage("cohort")
+        answers = iter([self.policy, {**self.policy, "enabled": False}])
+        self.desk = review.Review(lambda: next(answers))
+        answer = self.do("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        self.assertEqual(answer["reasons"], ["policy_disabled"])
+        self.assertEqual(self.warnings(answer),
+                         [(answer["escalations"][0]["reason"],
+                           "safeguard:tester:tests:write-tests")])
+
+    def test_equal_call_under_another_policy_is_no_repeat(self) -> None:
+        self.at_stage("cohort")
+        self.policy = make_policy(self.base, revision=2)
+        self.silent("record_cohort", "inconclusive", "policy_changed", cohort=make_cohort())
+
+
+class ReaderTests(ReviewCase):
+    def closures(self) -> list[Json]:
+        return review.read_closures(self.policy["registry"], PROJECT)["value"]["closures"]
+
+    def test_closures_name_their_state_and_never_a_token(self) -> None:
+        registry = retro_events.Registry(self.base / "registry", project_id=PROJECT,
+                                         token_source=lambda: "secret-token")
+        registry.claim(event_name(), 1, "2030-01-10T00:00:00Z", 600)
+
+        found = review.read_closures(self.policy["registry"], PROJECT)
+
+        self.assertNotIn("secret-token", json.dumps(found))
+        self.assertEqual({row["task_id"]: (row["state"], row["closure"], row["delivery"],
+                                           row["parent"]) for row in self.closures()},
+                         {"task-1": ("leased", "verified", "not_managed", "none"),
+                          "task-2": ("pending", "verified", "provisional", "open")})
+
+    def test_managed_finish_without_a_known_parent_has_an_unknown_one(self) -> None:
+        self.register(proof("task-3", mode="managed", delivery="complete"))
+        found = next(row for row in self.closures() if row["task_id"] == "task-3")
+        self.assertEqual((found["parent"], found["delivery"]), ("unknown", "complete"))
+
+    def test_task_name_that_is_no_identifier_is_unknown(self) -> None:
+        event_id = self.register(proof("a free text"))
+        found = next(row for row in self.closures() if row["event_id"] == event_id)
+        self.assertIsNone(found["task_id"])
+
+    def test_corrections_have_a_stable_name_for_any_text(self) -> None:
+        texts = ("reopen it, please", "reopen-it")
+        items = tuple({**closures.correction("reopened"), "correction_id": text}
+                      for text in texts)
+        self.register(proof("task-3", corrections=items))
+        digest = next(row["proof_digest"] for row in self.closures()
+                      if row["task_id"] == "task-3")
+
+        found = review.read_corrections(self.policy["registry"], PROJECT, digest)["value"]
+
+        self.assertEqual({row["correction_id"] for row in found},
+                         {f"correction-{content_id(text)}" for text in texts})
+        self.assertEqual({row["decision"] for row in found}, {"reopened"})
+        self.assertEqual(review.read_corrections(self.policy["registry"], PROJECT, sha("other")),
+                         unknown("registry_unavailable"))
+
+    def test_absent_store_is_unknown_and_not_empty(self) -> None:
+        for read in (review.read_closures, review.read_triage):
+            self.assertEqual(read(str(self.base / "nothing"), PROJECT),
+                             unknown("registry_unavailable"))
+
+    def test_foreign_version_is_unknown(self) -> None:
+        self.edit_registry(schema_version=2)
+        found = review.read_closures(self.policy["registry"], PROJECT)
+        self.assertIsNone(found["value"])
+        self.assertIn(found["reason"], ("unsupported_version", "registry_damaged"))
+        envelope, report, record = (make_sources()[name] for name in ("envelope", "report",
+                                                                      "coverage"))
+        self.assertEqual(review.read_report(envelope, {**report, "schema_version": 9}),
+                         unknown("report_unavailable"))
+        self.assertEqual(review.read_coverage({**record, "schema_version": 9}),
+                         unknown("coverage_unavailable"))
+
+    def test_missing_foreign_module_is_unknown(self) -> None:
+        sources = make_sources()
+        for module, read in {
+                "retro_events": lambda: review.read_triage(self.policy["registry"], PROJECT),
+                "obligation_coverage": lambda: review.read_coverage(sources["coverage"]),
+                "economics_ledger": lambda: review.read_report(sources["envelope"],
+                                                               sources["report"]),
+                "usage_telemetry_outcomes": lambda: review.read_interrupted({})}.items():
+            with self.subTest(module), mock.patch.dict(sys.modules, {module: None}):
+                self.assertEqual(read(), unknown("module_unavailable"))
+
+    def test_coverage_states_become_safeguards(self) -> None:
+        name = "tester:tests:write-tests"
+        for state, record in {
+                "met": coverage_record(), "lost": unproven(), "unknown": unproven(
+                    verdict="inconclusive")}.items():
+            with self.subTest(state):
+                found = review.read_coverage(record)["value"]
+                states = {row["safeguard_id"]: row["state"] for row in found["safeguards"]}
+                self.assertEqual(len(states), 4)
+                self.assertEqual(states.pop(name), state)
+                self.assertEqual(set(states.values()), {"met"})
+                self.assertEqual({(row["mandatory"], row["evidence_digest"])
+                                  for row in found["safeguards"]},
+                                 {(True, record["record_digest"])})
+        self.assertEqual({row["state"] for row in review.read_coverage(
+            unproven(verdict="fail"))["value"]["safeguards"]}, {"met", "lost"})
+
+    def test_check_before_the_work_proves_nothing(self) -> None:
+        found = review.read_coverage(coverage_record("before"))["value"]
+        self.assertEqual({row["state"] for row in found["safeguards"]}, {"unknown"})
+        self.assertIn("coverage_not_finished", found["gaps"])
+
+    def test_missing_receipt_loses_every_guarantee(self) -> None:
+        found = review.read_coverage(checked_with(receipts=[]))["value"]
+        self.assertEqual({row["state"] for row in found["safeguards"]}, {"lost"})
+
+    def test_report_gives_the_expenses_of_the_delivery(self) -> None:
+        sources = make_sources()
+        found = review.read_report(sources["envelope"], sources["report"])["value"]
+        self.assertEqual((found["project_id"], found["task_id"], found["gaps"],
+                          found["report_digest"]),
+                         (PROJECT, "task-1", [], content_id(sources["report"])))
+        self.assertEqual([cost["value"] for row in found["expenses"] for cost in row["costs"]],
+                         ["2"])
+
+    def test_incomplete_report_names_its_gaps(self) -> None:
+        envelope = series.books.make_envelope()
+        found = review.read_report(envelope, series.books.report_of(envelope))["value"]
+        self.assertIn("expenses_incomplete", found["gaps"])
+
+    def test_report_of_another_envelope_is_unknown(self) -> None:
+        envelope = make_sources()["envelope"]
+        other = make_sources("task-2")["report"]
+        self.assertEqual(review.read_report(envelope, other), unknown("report_unavailable"))
+
+
+class RecomputationTests(ReviewCase):
+    def verdict(self, request: Json, verify: Any = accept) -> str:
+        found = review.recompute(request, verify)
+        self.assertEqual(set(found), {"report_digest", "frozen_digest", "verdict", "reasons",
+                                      "subject", "stated_losses", "broad"})
+        return found["verdict"]
+
+    def test_good_series_is_confirmed_and_named_by_its_own_report(self) -> None:
+        request = make_request()
+        found = review.recompute(request, accept)
+        self.assertEqual((found["verdict"], found["broad"], found["stated_losses"]),
+                         ("confirmed", True, []))
+        self.assertEqual(found["report_digest"], report_digest(request))
+        self.assertEqual(found["frozen_digest"],
+                         economics_protocol.frozen_digest(request["plan"]))
+
+    def test_only_true_of_a_verifier_counts(self) -> None:
+        for verify in (None, lambda record: 1, lambda record: "yes", lambda record: False):
+            self.assertEqual(self.verdict(make_request(), verify), "undecided")
+
+    def test_dearer_candidate_is_rejected(self) -> None:
+        plan = series.make_plan("single_factor", 2)
+        request = series.make_request(plan, lambda row: 20 if row["arm_id"] == "arm-c" else 9)
+        self.assertEqual(self.verdict(request), "rejected")
+
+    def test_hard_loss_of_the_candidate_is_rejected_and_stated_without_a_verifier(self) -> None:
+        request = series.with_harm(make_request(), {"arm-c": (1, 2)}, "safeguard-1")
+        self.assertEqual(self.verdict(request), "rejected")
+        found = review.recompute(request)
+        self.assertEqual(found["verdict"], "undecided")
+        self.assertTrue(found["stated_losses"])
+        self.assertEqual({row["role"] for row in found["stated_losses"]}, {"candidate"})
+
+    def test_critical_failure_of_the_candidate_is_rejected_although_it_is_cheaper(self) -> None:
+        request = make_request()
+        row = next(row for row in series.planned_rows(request) if row["arm_id"] == "arm-c")
+        request["outcomes"]["critical_failures"] = [
+            {"event_id": "failure-1", "assignment_id": row["assignment_id"]}]
+        self.assertEqual(self.verdict(request), "rejected")
+
+    def test_harm_of_the_control_is_no_loss_of_the_candidate(self) -> None:
+        request = series.with_harm(make_request(), {"arm-a": (1, 2)}, "safeguard-1")
+        self.assertEqual(review.recompute(request, accept)["stated_losses"], [])
+
+    def test_delivery_of_only_some_assignments_is_not_enough_to_change_the_verdict(self) -> None:
+        self.assertEqual(self.verdict(series.delivered(make_request())), "confirmed")
+        request = make_request()
+        request["ledger_input"]["expenses"] = request["ledger_input"]["expenses"][1:]
+        self.assertEqual(self.verdict(request), "undecided")
+
+    def test_work_before_the_frozen_plan_is_undecided(self) -> None:
+        plan = series.make_plan("single_factor", 2)
+        plan["frozen_at"] = "2030-01-04T00:00:00Z"
+        self.assertEqual(self.verdict(series.make_request(plan)), "undecided")
+
+    def test_malformed_request_is_refused(self) -> None:
+        for value in (*JUNK, {**make_request(), "extra": 1}):
+            with self.subTest(repr(value)[:40]), self.assertRaises(ValueError):
+                review.recompute(value, accept)
+
+
+class IntakeTests(ReviewCase):
+    def test_history_and_value_select_the_depth(self) -> None:
+        for cohort_digest, value, depth in ((None, "11", 2), (content_id(make_cohort()), "11", 1),
+                                            (content_id(make_cohort()), "12", 2),
+                                            (content_id(make_cohort()), "13", 3)):
+            with self.subTest(value=value, depth=depth):
+                self.at_stage("cohort")
+                found = self.done("intake", **self.intake_parts(
+                    observation(value=value, nature="problem"), cohort_digest=cohort_digest))
+                self.assertEqual([row["depth"] for row in found["triage"]["findings"]]
+                                 or [found["triage"]["depth"]], [depth])
+
+    def test_cohort_has_to_be_saved_before_the_first_input(self) -> None:
+        self.done("intake", **self.intake_parts(cohort_digest=None))
+        self.done("record_cohort", cohort=make_cohort())
+        self.refused("intake", "cohort_not_frozen", **{**self.intake_parts(),
+                                                       "input_revision": 2})
+        self.refused("intake", "cohort_not_frozen", **self.intake_parts(
+            task="task-2", cohort_digest=sha("unknown cohort")))
+
+    def test_cohort_of_the_future_is_refused(self) -> None:
+        self.refused("record_cohort", "cohort_not_frozen",
+                     cohort=make_cohort(frozen_at="2031-01-01T00:00:00Z"))
+
+    def test_saved_records_equal_the_direct_results_of_the_parts(self) -> None:
+        self.at_stage("cohort")
+        self.done("intake", **self.intake_parts())
+        body, cohort = self.records("review_input")[0]["body"], make_cohort()
+        self.assertEqual(body["triage"], triage.triage(body["input"], cohort))
+        self.assertEqual(body["packet"], assessment.facts_packet(body["input"], cohort))
+        self.assertEqual((body["input_digest"], body["packet_digest"]),
+                         (content_id(body["input"]), content_id(body["packet"])))
+        self.assertEqual(self.records("review_cohort")[0]["body"]["cohort"], cohort)
+
+    def test_input_is_derived_from_the_registry_and_the_sources(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts())["input"]
+        self.assertEqual(found["subject"], {
+            "kind": "closure", "event_id": event_name(), "version": 1, "task_id": "task-1",
+            "closure": "verified", "delivery": "not_managed", "parent": "none",
+            "evidence_digest": content_id(proof())})
+        self.assertEqual(found["evidence"], {"state": "complete", "gaps": []})
+        self.assertEqual(found["report_digest"], content_id(make_sources()["report"]))
+        self.assertEqual((len(found["safeguards"]), len(found["expenses"])), (4, 1))
+        self.assertEqual(found["policy_digest"], content_id(self.policy))
+
+    def test_missing_sources_are_gaps(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(sources=make_sources(
+            envelope=None, report=None, coverage=None)))["input"]
+        self.assertEqual(found["evidence"], {"state": "incomplete",
+                                             "gaps": ["coverage_missing", "report_missing"]})
+
+    def test_open_parent_run_stays_provisional(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(task="task-2"))
+        self.assertEqual((found["triage"]["provisional"], found["triage"]["positive_allowed"]),
+                         (True, False))
+
+    def test_order_of_the_observations_does_not_matter(self) -> None:
+        self.at_stage("cohort")
+        rows = [observation("finding-1"), observation("finding-2", value="13")]
+        self.done("intake", **self.intake_parts(*rows))
+        self.unchanged("intake", **self.intake_parts(*rows[::-1]))
+
+    def test_unknown_parent_or_disputed_closure_permits_no_positive_answer(self) -> None:
+        self.at_stage("cohort")
+        self.register(proof("task-3", mode="managed", delivery="complete"))
+        retro_events.Registry(self.base / "registry", project_id=PROJECT).register(
+            proof(finish="finish-2"), "2030-01-10T00:00:00Z")
+        for task, provisional in (("task-3", True), ("task-1", None)):
+            found = self.done("intake", **self.intake_parts(task=task))["triage"]
+            self.assertFalse(found["positive_allowed"])
+            if provisional is not None:
+                self.assertEqual(found["provisional"], provisional)
+
+    def test_unknown_event_and_source_of_another_task_are_refused(self) -> None:
+        self.at_stage("cohort")
+        self.refused("intake", "subject_unknown",
+                     **{**self.intake_parts(), "event_id": sha("nothing")})
+        for name in ("coverage", "report"):
+            other = make_sources("task-2")
+            sources = make_sources(**{"coverage": other["coverage"]} if name == "coverage" else {
+                "envelope": other["envelope"], "report": other["report"]})
+            self.refused("intake", "source_differs", **self.intake_parts(sources=sources))
+
+    def test_unreadable_source_is_inconclusive_and_never_a_good_result(self) -> None:
+        self.at_stage("cohort")
+        self.silent("intake", "inconclusive", "coverage_unavailable", **self.intake_parts(
+            sources=make_sources(coverage={"kind": "coverage"})))
+        self.silent("intake", "inconclusive", "report_unavailable", **self.intake_parts(
+            sources=make_sources(report=None)))
+        shutil.rmtree(self.base / "registry")
+        self.silent("intake", "inconclusive", "registry_unavailable", **self.intake_parts())
+        self.silent("scan", "inconclusive", "registry_unavailable")
+
+    def test_lost_guarantee_is_escalated_at_once(self) -> None:
+        self.at_stage("cohort")
+        answer = self.do("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        self.assertEqual(answer["status"], "done")
+        [row] = answer["escalations"]
+        self.assertEqual((row["event_id"], row["finding_id"], row["route"]),
+                         (event_name(), "safeguard:tester:tests:write-tests", "desk-1"))
+        finding = next(item for item in answer["result"]["triage"]["findings"]
+                       if item["finding_id"] == row["finding_id"])
+        self.assertEqual((finding["depth"], row["reason"]), (5, finding["reason"]))
+
+    def test_escalation_does_not_need_a_journal_a_cohort_or_a_route(self) -> None:
+        self.at_stage("cohort")
+        self.policy["escalation"]["route"] = None
+        shutil.rmtree(self.base / "journal")
+        answer = self.do("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        self.assertEqual((answer["status"], answer["reasons"]),
+                         ("inconclusive", ["journal_unavailable"]))
+        self.assertEqual(answer["head"], unknown("journal_unavailable"))
+        self.assertEqual([row["route"] for row in answer["escalations"]], ["local_warning"])
+
+    def test_critical_statement_is_escalated_although_another_source_fails(self) -> None:
+        self.at_stage("cohort")
+        answer = self.silent("intake", "inconclusive", "coverage_unavailable", **self.intake_parts(
+            observation(critical="yes"), sources=make_sources(coverage={})))
+        self.assertEqual([row["finding_id"] for row in answer["escalations"]], ["finding-1"])
+
+    def test_missing_baseline_and_lost_guarantee_have_the_critical_depth(self) -> None:
+        found = self.done("intake", **self.intake_parts(
+            cohort_digest=None, sources=make_sources(coverage=unproven())))["triage"]
+        self.assertEqual(found["depth"], 5)
+        self.assertIn(2, [row["depth"] for row in found["findings"]])
+
+    def test_equal_input_is_a_repeat_and_other_content_closes_the_key(self) -> None:
+        self.at_stage("taken")
+        self.assertEqual(self.unchanged("intake", **self.kept["intake"])["packet_digest"],
+                         self.kept["packet_digest"])
+        other = {**self.kept["intake"], "observations": [observation(value="7")]}
+        self.assertEqual(self.do("intake", **other)["status"], "conflict")
+        [record] = self.records("conflict")
+        self.assertNotIn("observations", json.dumps(record))
+        self.silent("intake", "refused", "key_conflicted", **other)
+        self.refused("seal", "key_conflicted", **self.key(),
+                     seal=make_seal(self.kept["packet_digest"]))
+
+    def test_repeat_with_another_closure_or_source_is_inconclusive(self) -> None:
+        self.at_stage("taken")
+        self.silent("intake", "inconclusive", "inputs_changed", **{
+            **self.kept["intake"], "sources": make_sources(coverage=unproven("task-1",
+                                                                             "inconclusive"))})
+        self.register(proof(closure="closure-1", finish="finish-1", corrections=(
+            closures.correction("defect"),)))
+        self.silent("intake", "inconclusive", "inputs_changed", **self.kept["intake"])
+
+    def test_revisions_follow_each_other_and_name_their_predecessor(self) -> None:
+        self.at_stage("taken")
+        self.refused("intake", "stale_revision", **{**self.kept["intake"], "input_revision": 3})
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        first = self.records("review_input")[0]["body"]
+        self.assertEqual(found["input"]["predecessor"], first["input_digest"])
+        self.refused("seal", "stale_revision", **self.key(),
+                     seal=make_seal(self.kept["packet_digest"]))
+
+    def test_forecast_has_to_name_a_saved_decision(self) -> None:
+        self.refused("intake", "forecast_unknown", **self.intake_parts(
+            cohort_digest=None, forecast_link=sha("nothing")))
+
+    def test_observation_may_not_take_the_name_of_a_guarantee(self) -> None:
+        answer = self.do("intake", **self.intake_parts(observation("safeguard:review"),
+                                                       cohort_digest=None))
+        self.assertEqual((answer["status"], answer["reasons"]),
+                         ("invalid", ["input_invalid", "reserved_finding_id"]))
+
+    def test_provisional_signal_has_no_task_without_a_link(self) -> None:
+        event_id = self.signal()
+        found = self.done("intake", **{**self.intake_parts(cohort_digest=None, sources={
+            "envelope": None, "report": None, "coverage": None, "interrupted": None}),
+            "event_id": event_id})["input"]
+        self.assertEqual((found["subject"]["kind"], found["subject"]["closure"],
+                          found["subject"]["task_id"]), ("signal", "unverified", None))
+        self.assertIn("task_unidentified", found["evidence"]["gaps"])
+
+
+class ScanTests(ReviewCase):
+    def test_repeated_scan_lists_the_same_and_writes_nothing(self) -> None:
+        self.at_stage("taken")
+        before = self.records()
+        answers = [self.do("scan") for _ in range(3)]
+        self.assertEqual([row["result"] for row in answers], [answers[0]["result"]] * 3)
+        self.assertEqual(self.records(), before)
+        self.assertEqual({row["task_id"]: row["undecided"]
+                          for row in answers[0]["result"]["closures"]},
+                         {"task-1": ["finding-1"], "task-2": []})
+
+    def test_products_of_a_review_are_never_listed(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        self.done("summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                  acceptance={"state": "accepted", "evidence_digest": sha("acceptance")},
+                  receipts=[])
+        before, counts = self.records(), self.done("status")
+        found = [self.done("scan") for _ in range(2)]
+        self.assertEqual([[row["task_id"] for row in item["closures"] + item["signals"]]
+                          for item in found], [["task-2"], ["task-2"]])
+        self.assertEqual((self.records(), self.done("status")), (before, counts))
+
+    def test_decided_closure_is_listed_again_only_with_a_new_version(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        self.assertEqual([row["task_id"] for row in self.done("scan")["closures"]], ["task-2"])
+        self.assertEqual(self.done("status")["undecided"], [])
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.assertEqual([(row["task_id"], row["undecided"])
+                          for row in self.done("scan")["closures"]],
+                         [("task-1", ["finding-1"]), ("task-2", [])])
+
+    def test_replaced_version_is_not_listed(self) -> None:
+        self.register({**proof(), "facts": proof()["facts"] + [
+            {"kind": "terminal_report", "digest": sha("more")}]})
+        found = [row for row in self.done("scan")["closures"] if row["task_id"] == "task-1"]
+        self.assertNotIn("superseded", [row["state"] for row in found])
+        self.assertEqual([row["version"] for row in found], [2])
+
+    def test_empty_registry_lists_nothing(self) -> None:
+        shutil.rmtree(self.base / "registry")
+        (self.base / "registry").mkdir(mode=0o700)
+        found = self.done("scan")
+        self.assertEqual((found["closures"], found["signals"]), ([], []))
+
+    def test_version_that_waits_for_the_owner_is_unknown(self) -> None:
+        answer = retro_events.Registry(self.base / "registry", project_id=PROJECT).register(
+            proof(finish="finish-2"), "2030-01-10T00:00:00Z")
+        self.assertEqual(answer["status"], "reconciliation_required", answer)
+        found = {row["task_id"]: row["closure"] for row in self.done("scan")["closures"]}
+        self.assertEqual(found, {"task-1": "unknown", "task-2": "verified"})
+
+    def test_uncertain_clock_leaves_the_delivery_unknown(self) -> None:
+        self.at_stage("cohort")
+        self.edit_registry(clock="uncertain")
+        self.assertEqual(self.done("scan")["clock"], "uncertain")
+        found = self.done("intake", **self.intake_parts())["input"]
+        self.assertEqual(found["subject"]["delivery"], "unknown")
+
+    def test_signals_are_listed_until_they_are_decided(self) -> None:
+        event_id = self.signal()
+        self.assertEqual([row["event_id"] for row in self.done("scan")["signals"]], [event_id])
+
+
+class CriticTests(ReviewCase):
+    def test_draft_is_disclosed_only_after_the_seal(self) -> None:
+        self.at_stage("taken")
+        self.refused("disclose", "seal_missing", **self.key(), draft=DRAFT)
+        self.at_stage("sealed")
+        self.assertEqual(self.done("disclose", **self.key(), draft=DRAFT)["draft"],
+                         DRAFT.decode())
+        kinds = [row["record_kind"] for row in self.records()]
+        self.assertLess(kinds.index("critic_seal"), kinds.index("review_disclosure"))
+        self.assertEqual(self.unchanged("disclose", **self.key(), draft=DRAFT)["draft"],
+                         DRAFT.decode())
+
+    def test_changed_draft_is_never_disclosed(self) -> None:
+        self.at_stage("sealed")
+        answer = self.do("disclose", **self.key(), draft=DRAFT + b"x")
+        self.assertEqual((answer["status"], answer["result"]), ("refused", None))
+        self.assertEqual(self.records("review_disclosure"), [])
+
+    def test_packet_hides_the_draft_and_the_statements_of_the_author(self) -> None:
+        self.at_stage("taken")
+        body = self.records("review_input")[0]["body"]
+        self.assertNotIn(sha(DRAFT.decode()), json.dumps(body["packet"]))
+        self.assertEqual(content_id(body["packet"]), self.kept["packet_digest"])
+
+    def test_seal_of_the_author_or_of_another_packet_is_refused(self) -> None:
+        self.at_stage("taken")
+        for change in ({"critic": worker("author")}, {"critic": worker("coordinator")},
+                       {"exposure": ["draft"]}):
+            with self.subTest(change):
+                answer = self.do("seal", **self.key(),
+                                 seal=make_seal(self.kept["packet_digest"], **change))
+                self.assertIn(answer["status"], ("refused", "invalid"))
+        self.assertEqual(self.do("seal", **self.key(), seal=make_seal(sha("other")))["status"],
+                         "refused")
+        self.assertEqual(self.records("critic_seal"), [])
+
+    def test_second_first_judgment_is_a_conflict(self) -> None:
+        self.at_stage("sealed")
+        self.unchanged("seal", **self.key(), seal=self.kept["seal"])
+        answer = self.do("seal", **self.key(), seal={**self.kept["seal"], "objection": "None."})
+        self.assertEqual((answer["status"], answer["reasons"]), ("conflict", ["seal_exists"]))
+        self.assertEqual(len(self.records("critic_seal")), 1)
+
+    def test_critic_who_saw_a_draft_gives_no_first_judgment_again(self) -> None:
+        self.at_stage("disclosed")
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        seal = make_seal(found["packet_digest"])
+        self.refused("seal", "critic_exposed", **self.key(revision=2), seal=seal)
+        self.done("seal", **self.key(revision=2), seal={**seal, "critic": worker("critic-2")})
+
+    def test_hypothesis_follows_seal_and_disclosure(self) -> None:
+        self.at_stage("taken")
+        seal = make_seal(self.kept["packet_digest"])
+        parts = {**self.key("finding-1"), "hypothesis": make_hypothesis(seal)}
+        self.refused("propose", "seal_missing", **parts)
+        self.done("seal", **self.key(), seal=seal)
+        self.refused("propose", "disclosure_missing", **parts)
+        self.done("disclose", **self.key(), draft=DRAFT)
+        found = self.done("propose", **parts)
+        self.assertEqual(found["test"]["test_id"], "warm-cold")
+        kinds = [row["record_kind"] for row in self.records()]
+        self.assertLess(kinds.index("critic_seal"), kinds.index("review_hypothesis"))
+
+    def test_hypothesis_revisions(self) -> None:
+        self.at_stage("proposed")
+        first = self.kept["hypothesis"]
+        self.unchanged("propose", **self.key("finding-1"), hypothesis=first)
+        self.refused("propose", "stale_revision", **self.key("finding-1"),
+                     hypothesis={**first, "revision": 3})
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**first, "revision": 2, "forecast": "The cost halves."})
+        self.refused("propose", "finding_unknown", **self.key("finding-9"), hypothesis=first)
+
+    def test_rebuttal_leaves_the_seal_unchanged(self) -> None:
+        self.at_stage("disclosed")
+        rebuttal = {"schema_version": 1, "kind": "review_rebuttal",
+                    "seal_digest": content_id(self.kept["seal"]),
+                    "text": "The cache was cold.", "evidence_digests": [sha("cold run")]}
+        self.done("rebut", **self.key(), rebuttal=rebuttal)
+        self.unchanged("rebut", **self.key(), rebuttal=rebuttal)
+        self.done("rebut", **self.key(), rebuttal={**rebuttal, "text": "It was cold twice."})
+        [seal] = self.records("critic_seal")
+        self.assertEqual(seal["body"]["seal_digest"], content_id(self.kept["seal"]))
+        self.assertEqual(len(self.records("review_rebuttal")), 2)
+
+
+class TrialTests(ReviewCase):
+    def test_trial_needs_seal_hypothesis_and_grant_in_this_order(self) -> None:
+        self.at_stage("disclosed")
+        self.kept["hypothesis"] = make_hypothesis(self.kept["seal"])
+        self.refused("reserve_trial", "hypothesis_missing", **self.trial_parts())
+        self.at_stage("proposed")
+        self.refused("reserve_trial", "grant_missing", **self.trial_parts(grant=None))
+        self.done("reserve_trial", **self.trial_parts())
+
+    def test_both_tails_of_the_distribution_can_be_tried(self) -> None:
+        for value, nature in (("6", "saving"), ("13", "problem")):
+            with self.subTest(value):
+                self.at_stage("cohort")
+                found = self.done("intake", **self.intake_parts(
+                    observation(value=value, nature=nature)))
+                self.assertEqual(found["triage"]["depth"], 3)
+                seal = make_seal(found["packet_digest"])
+                self.done("seal", **self.key(), seal=seal)
+                self.done("disclose", **self.key(), draft=DRAFT)
+                hypothesis = make_hypothesis(seal, **(
+                    PROBLEM if nature == "problem" else {}))
+                self.done("propose", **self.key("finding-1"), hypothesis=hypothesis)
+                self.done("reserve_trial", **self.trial_parts(hypothesis=hypothesis))
+
+    def test_plan_with_two_factors_or_a_shared_copy_is_refused(self) -> None:
+        self.at_stage("proposed")
+        for change in ("factor", "copy"):
+            trial = self.trial_parts()
+            candidate = trial["plan"]["variants"]["candidate"]
+            if change == "factor":
+                candidate["settings"]["model"] = "model-2"
+            else:
+                candidate["copy_id"] = "copy-control"
+            trial["grant"] = make_grant(trial["plan"])
+            with self.subTest(change):
+                self.assertEqual(self.do("reserve_trial", **trial)["status"], "refused")
+        self.assertEqual(self.records("trial_reservation"), [])
+
+    def test_plan_that_departs_from_the_hypothesis_is_refused(self) -> None:
+        self.at_stage("proposed")
+        for change in ({"stop_rule": "Never stop."}, {"cap": money(6)}, {
+                "criterion": {**self.trial_parts()["plan"]["criterion"],
+                              "rejection_condition": "Other."}}):
+            trial = self.trial_parts()
+            trial["plan"] |= change
+            trial["grant"] = make_grant(trial["plan"])
+            with self.subTest(change):
+                self.refused("reserve_trial", "plan_mismatch", **trial)
+
+    def test_plan_with_another_cohort_is_refused(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts()
+        trial["plan"]["cohort_digest"] = sha("another cohort")
+        trial["grant"] = make_grant(trial["plan"])
+        self.refused("reserve_trial", "cohort_not_frozen", **trial)
+
+    def test_decided_hypothesis_takes_no_further_trial(self) -> None:
+        self.at_stage("proposed")
+        self.conclude()
+        self.refused("reserve_trial", "decision_exists", **self.trial_parts())
+
+    def test_register_equals_the_direct_results_of_its_part(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts()
+        body = self.records("review_input")[0]["body"]
+        signal = {"trial": body["triage"]["findings"][0]["trial"], "current": True,
+                  "evidence_digest": body["input_digest"]}
+        roles = {"critic": "critic", "coordinator": "coordinator", "author": "author"}
+        expected = trials.admit_trial([], budget=make_budget(), plan=trial["plan"], signal=signal,
+                                      grant=trial["grant"], roles=roles, now=later(50))["row"]
+        self.assertEqual(self.done("reserve_trial", **trial)["row"], expected)
+        self.assertEqual(self.rows(), {expected["trial_id"]: expected})
+
+        expected = trials.start_trial([expected], budget=make_budget(), grant=trial["grant"],
+                                      trial_id=expected["trial_id"], roles=roles,
+                                      now=later(50))["row"]
+        self.assertEqual(self.done("start_trial", **self.start_parts(trial))["row"], expected)
+
+        settlement = self.settlement_parts(trial)
+        given = {name: value for name, value in settlement.items() if name != "outcome"}
+        expected = trials.settle_trial([expected], reason=None, **given)["row"]
+        self.assertEqual(self.done("settle_trial", **settlement)["row"], expected)
+
+    def test_equal_repeats_write_nothing(self) -> None:
+        self.at_stage("reserved")
+        self.unchanged("reserve_trial", **self.kept["trial"])
+        self.at_stage("started")
+        self.unchanged("start_trial", **self.start_parts(self.kept["trial"]))
+        self.at_stage("settled")
+        self.unchanged("settle_trial", **self.kept["settlement"])
+
+    def test_expired_grant_neither_starts_nor_repeats(self) -> None:
+        now = "2030-04-01T00:00:00Z"
+        self.at_stage("reserved")
+        self.silent("reserve_trial", "inconclusive", "grant_expired", now=now,
+                    **self.kept["trial"])
+        self.refused("start_trial", "grant_expired", now=now,
+                     **self.start_parts(self.kept["trial"]))
+        self.at_stage("started")
+        self.silent("start_trial", "inconclusive", "grant_expired", now=now,
+                    **self.start_parts(self.kept["trial"]))
+
+    def test_vanished_signal_keeps_the_reservation_from_starting(self) -> None:
+        self.at_stage("reserved")
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2, "observations": []})
+        self.refused("start_trial", "signal_vanished", **self.start_parts(self.kept["trial"]))
+        self.refused("reserve_trial", "signal_vanished", **self.kept["trial"])
+        self.assertEqual([row["held"] for row in self.rows().values()], [money(5)])
+
+    def test_changed_hypothesis_keeps_the_spent_amount_and_needs_its_own_plan(self) -> None:
+        self.at_stage("settled")
+        changed = {**self.kept["hypothesis"], "revision": 2, "forecast": "The cost halves."}
+        self.done("propose", **self.key("finding-1"), hypothesis=changed)
+        self.refused("reserve_trial", "hypothesis_missing", **self.kept["trial"])
+        self.done("reserve_trial", **self.trial_parts(hypothesis=changed))
+        self.assertEqual(sorted((row["state"], row["spent"]["amount"], row["held"]["amount"])
+                                for row in self.rows().values()),
+                         [("reserved", "0", "5"), ("settled", "3", "0")])
+
+    def test_spent_limit_permits_no_further_reservation(self) -> None:
+        self.at_stage("proposed")
+        self.policy["trial_budget"] = make_budget(limit=5)
+        self.done("reserve_trial", **self.trial_parts())
+        answer = self.do("reserve_trial", **self.trial_parts("2", task="other task"))
+        self.assertEqual(answer["status"], "refused")
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_overrun_blocks_until_a_higher_revision_accepts_the_exact_debt(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=8))
+        name = trial_name(self.kept["trial"]["plan"])
+        [debt] = self.done("status")["debts"]
+        self.assertEqual(debt, {"trial_id": name, "debt": money(3), "accepted": False})
+        trial = self.trial_parts("2", task="other task")
+        first = self.do("reserve_trial", **trial)
+        self.assertEqual(first["status"], "refused")
+
+        def accepted(revision: int, amount: int = 3, evidence: str | None = sha("ruling")) -> Json:
+            return make_budget(revision=revision, accepted_debts=[
+                {"trial_id": name, "debt": money(amount), "evidence_digest": evidence}])
+
+        policy = self.policy
+        self.policy = {**policy, "trial_budget": accepted(1)}
+        self.refused("reserve_trial", "budget_revision_conflict", **trial)
+        for budget in (accepted(2, 2), accepted(2, evidence=None)):
+            self.policy = {**policy, "trial_budget": budget}
+            self.assertEqual(self.do("reserve_trial", **trial)["status"], "refused")
+        self.policy = {**policy, "trial_budget": accepted(3)}
+        self.done("reserve_trial", **trial)
+        self.assertEqual(self.done("status")["debts"], [{**debt, "accepted": True}])
+        kinds = [(row["record_kind"], row["body"].get("budget", {}).get("revision"))
+                 for row in self.records()]
+        self.assertEqual(kinds[-2:], [("trial_budget", 3), ("trial_reservation", None)])
+        self.policy = {**policy, "trial_budget": accepted(2)}
+        self.refused("reserve_trial", "stale_revision", **self.trial_parts("3", task="third"))
+
+    def test_overrun_also_blocks_the_start_of_a_reserved_trial(self) -> None:
+        self.at_stage("started")
+        trial = self.trial_parts("2", task="other task")
+        self.done("reserve_trial", **trial)
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=8))
+        self.assertEqual(self.do("start_trial", **self.start_parts(trial))["status"], "refused")
+        self.assertEqual(len(self.records("trial_start")), 1)
+
+    def test_unresolved_trial_blocks_a_restart_until_it_is_settled(self) -> None:
+        self.at_stage("started")
+        start = self.start_parts(self.kept["trial"])
+        self.done("settle_trial", trial_id=start["trial_id"], outcome="unresolved",
+                  reason="timed_out", evidence_digest=sha("log"))
+        self.assertEqual([row["held"] for row in self.rows().values()], [money(5)])
+        self.refused("start_trial", "trial_unresolved", **start)
+        lease = retro_events.Registry(self.base / "registry", project_id=PROJECT).claim(
+            event_name(), 1, "2030-01-10T00:00:00Z", 600)
+        self.assertEqual(lease["status"], "leased")
+        self.refused("start_trial", "trial_unresolved", **start)
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.refused("start_trial", "trial_unresolved", **start)
+        self.assertEqual(self.do("reserve_trial", **self.kept["trial"])["status"], "refused")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"]))
+        answer = self.do("reserve_trial", **self.kept["trial"])
+        self.assertIn("duplicate_trial", answer["reasons"])
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_reserved_trial_is_released_only_with_a_proof(self) -> None:
+        self.at_stage("reserved")
+        name = trial_name(self.kept["trial"]["plan"])
+        self.refused("release_trial", "proof_missing", trial_id=name, proof_digest=None,
+                     reason="The start was interrupted.")
+        parts = {"trial_id": name, "proof_digest": sha("proof"), "reason": "It never started."}
+        self.assertEqual(self.done("release_trial", **parts)["row"]["held"], money(0))
+        self.unchanged("release_trial", **parts)
+        self.assertIn("duplicate_trial",
+                      self.do("reserve_trial", **self.kept["trial"])["reasons"])
+        self.at_stage("started")
+        self.refused("release_trial", "trial_started", **parts)
+
+    def test_expired_grant_does_not_prevent_a_settlement(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", now="2030-04-01T00:00:00Z",
+                  **self.settlement_parts(self.kept["trial"]))
+
+    def test_trial_of_a_lost_guarantee_needs_a_safe_case(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        self.assertEqual(found["triage"]["depth"], 5)
+        name = "safeguard:tester:tests:write-tests"
+        seal = make_seal(found["packet_digest"])
+        self.done("seal", **self.key(), seal=seal)
+        self.done("disclose", **self.key(), draft=DRAFT)
+        hypothesis = make_hypothesis(seal, **PROBLEM)
+        self.done("propose", **self.key(name), hypothesis=hypothesis)
+        self.kept["hypothesis"] = hypothesis
+        trial = {**self.trial_parts(), "finding_id": name}
+        self.refused("reserve_trial", "safe_case_missing", **trial)
+        self.assertEqual(self.records("trial_reservation"), [])
+
+    def test_unknown_trial_and_missing_budget_are_refused(self) -> None:
+        self.at_stage("reserved")
+        self.refused("start_trial", "reservation_missing", trial_id=sha("nothing"),
+                     grant=self.kept["trial"]["grant"])
+        self.policy["trial_budget"] = None
+        self.refused("start_trial", "budget_missing", **self.start_parts(self.kept["trial"]))
+
+
+class ImportTests(ReviewCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.at_stage("proposed")
+
+    def bring(self, *rows: Json, origin: str = "register-a") -> Json:
+        return self.do("import_trials", rows=list(rows), origin=origin)
+
+    def test_repeated_import_counts_once(self) -> None:
+        row = foreign_row("a", spent=3)
+        self.assertEqual(self.bring(row)["status"], "done")
+        before = self.records()
+        self.assertEqual(self.bring(row)["status"], "unchanged")
+        self.assertEqual(self.records(), before)
+        self.assertEqual([item["spent"] for item in self.rows().values()], [money(3)])
+
+    def test_differing_copy_blocks_until_one_is_confirmed_and_stays_known(self) -> None:
+        first, second = foreign_row("a", spent=3), foreign_row("a", spent=4)
+        self.bring(first)
+        answer = self.bring(second, origin="register-b")
+        self.assertEqual(answer["result"]["conflicted"], [sha("a")])
+        self.assertEqual(self.do("reserve_trial", **self.trial_parts())["status"], "refused")
+        self.assertEqual(self.records("trial_reservation"), [])
+
+        copies = answer["result"]["copies"]
+        chosen = next(item["row_digest"] for item in copies
+                      if trials.row_digest(second) == item["row_digest"])
+        self.done("reconcile_trial", trial_id=sha("a"), row_digest=chosen,
+                  evidence_digest=sha("ruling"))
+        self.assertEqual(self.rows()[sha("a")]["spent"], money(4))
+        self.assertEqual(self.bring(first, origin="register-a")["status"], "unchanged")
+        self.assertEqual(self.rows()[sha("a")]["state"], "settled")
+        again = self.bring(foreign_row("a", spent=2), origin="register-c")
+        self.assertEqual(again["result"]["conflicted"], [sha("a")])
+        self.assertEqual(self.do("reserve_trial", **self.trial_parts())["status"], "refused")
+
+    def test_imported_reservation_is_never_started_here(self) -> None:
+        trial = self.trial_parts()
+        name = trial_name(trial["plan"])
+        self.bring(foreign_row("a", "reserved", trial_id=name,
+                               plan_digest=content_id(trial["plan"])))
+        answer = self.refused("start_trial", "trial_not_local", **self.start_parts(trial))
+        self.assertEqual((answer["reasons"], answer["result"], answer["escalations"]),
+                         (["trial_not_local"], None, []))
+
+    def test_confirmed_copy_of_another_register_is_not_started_here(self) -> None:
+        trial = self.trial_parts()
+        name = trial_name(trial["plan"])
+        self.done("reserve_trial", **trial)
+        other = foreign_row("a", "reserved", trial_id=name, cap=money(6), held=money(6),
+                            plan_digest=content_id(trial["plan"]))
+        self.assertEqual(self.bring(other)["result"]["conflicted"], [name])
+        self.done("reconcile_trial", trial_id=name, row_digest=trials.row_digest(other),
+                  evidence_digest=sha("ruling"))
+        self.refused("start_trial", "trial_not_local", **self.start_parts(trial))
+
+    def test_second_part_of_an_interrupted_import_adds_only_what_is_missing(self) -> None:
+        first, second = foreign_row("a", spent=3), foreign_row("b", spent=2)
+        self.bring(first)
+        self.assertEqual(self.bring(first, second)["status"], "done")
+        self.assertEqual([row["trial_id"] for row in self.records("trial_import")[1]["body"][
+            "rows"]], [sha("b")])
+        self.assertEqual(self.bring(second, first)["status"], "unchanged")
+
+    def test_trial_settled_by_a_later_register_can_be_concluded_here(self) -> None:
+        self.at_stage("started")
+        self.policy["trial_budget"] = make_budget(revision=2, max_trials=0)
+        exported = self.done("export_trials")
+        self.assertTrue(exported["is_final"])
+        self.assertEqual([row["state"] for row in exported["rows"]], ["started"])
+        parts = self.settlement_parts(self.kept["trial"])
+        settled = trials.settle_trial(exported["rows"], reason=None, **{
+            name: value for name, value in parts.items() if name != "outcome"})["row"]
+
+        self.assertEqual(self.bring(settled, origin="register-b")["status"], "done")
+        self.assertEqual(self.rows()[settled["trial_id"]]["state"], "conflicted")
+        self.done("reconcile_trial", trial_id=settled["trial_id"],
+                  row_digest=trials.row_digest(settled), evidence_digest=sha("ruling"))
+        self.assertEqual(self.rows()[settled["trial_id"]]["spent"], money(3))
+        shutil.copytree(self.base, self.base.with_name("imported"))
+        self.addCleanup(shutil.rmtree, self.base.with_name("imported"))
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+
+        shutil.rmtree(self.base)
+        shutil.copytree(self.base.with_name("imported"), self.base)
+        self.done("settle_trial", **parts)
+        self.unchanged("settle_trial", **parts)
+        self.assertEqual(self.rows()[settled["trial_id"]]["spent"], money(3))
+        decision = self.conclude()["decision"]
+        self.assertEqual((decision["status"], decision["expense_ids"].count("trial-cost-1")),
+                         ("conditional_success", 1))
+
+    def test_own_origin_cannot_be_claimed(self) -> None:
+        answer = self.bring(foreign_row("a"), origin="local")
+        self.assertEqual((answer["status"], answer["reasons"]),
+                         ("invalid", ["input_invalid", "origin_reserved"]))
+
+    def test_export_is_final_only_without_room_for_a_trial(self) -> None:
+        self.at_stage("settled")
+        found = self.done("export_trials")
+        self.assertFalse(found["is_final"])
+        self.assertEqual(found["rows"], trials.export_rows(list(self.rows().values())))
+        self.policy["trial_budget"] = make_budget(revision=2, max_trials=0)
+        self.assertTrue(self.done("export_trials")["is_final"])
+
+
+class ConclusionTests(ReviewCase):
+    def test_ordinary_closure_gives_no_signal_after_the_critic(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(observation(value="11"),
+                                                        draft_digest=None))
+        self.assertEqual((found["triage"]["status"], found["triage"]["depth"]), ("no_signal", 1))
+        self.refused("conclude", "seal_missing", **self.key("event"))
+        self.done("seal", **self.key(), seal=make_seal(found["packet_digest"]))
+        decision = self.conclude("event")["decision"]
+        self.assertEqual((decision["depth"], decision["status"], decision["verification"],
+                          decision["trial_ids"]), (1, "no_signal", "verified", []))
+
+    def test_doubt_of_the_critic_stays_beside_the_conclusion(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(observation(value="11"),
+                                                        draft_digest=None))
+        seal = make_seal(found["packet_digest"], judgment={
+            "cost": "confirmed", "quality": "doubtful", "text": "Why?"})
+        self.done("seal", **self.key(), seal=seal)
+        self.assertIn("critic_doubt", self.conclude("event")["decision"]["gaps"])
+
+    def test_unavailable_critic_leaves_the_decision_unverified(self) -> None:
+        self.at_stage("taken")
+        self.refused("conclude", "seal_missing", **self.key("finding-1"))
+        decision = self.conclude(without_critic=True)["decision"]
+        self.assertEqual((decision["verification"], decision["seal_digest"]),
+                         ("unverified", None))
+        self.assertIn("critic_missing", decision["gaps"])
+
+    def test_cheaper_result_without_a_mandatory_review_is_refuted(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        self.refused("disclose", "seal_missing", **self.key(), draft=DRAFT)
+        self.done("seal", **self.key(), seal=make_seal(found["packet_digest"]))
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+
+    def test_three_views_of_a_trial_are_separate_and_can_be_built_again(self) -> None:
+        self.at_stage("settled")
+        found = self.conclude()
+        saved = self.records("trial_settlement")[0]["body"]["settlement"]["experiment"]["value"]
+        recomputed = self.records("trial_recomputation")[0]["body"]["result"]
+        self.assertEqual(self.records("critic_seal")[0]["body"]["seal"]["objection"],
+                         found["decision"]["objection"])
+        self.assertEqual(recomputed["recomputation_digest"],
+                         content_id(series.view(saved["request"])))
+        self.assertEqual(found["decision"]["recomputation_digest"],
+                         recomputed["recomputation_digest"])
+        assessment.validate_conclusion(found["conclusion"])
+        self.assertEqual(found["conclusion"], assessment.conclude(found["conclusion"]["facts"]))
+        self.assertEqual(found["decision"]["status"], "conditional_success")
+        self.assertIn("trial-cost-1", found["decision"]["expense_ids"])
+        self.unchanged("conclude", **self.key("finding-1"))
+
+    def test_without_an_exact_verifier_nothing_is_confirmed(self) -> None:
+        for verify in (lambda record: 1, lambda record: False):
+            self.at_stage("settled")
+            self.verify = verify
+            decision = self.conclude()["decision"]
+            self.assertEqual(decision["status"], "missing_data")
+        self.at_stage("settled")
+        self.desk = review.Review(lambda: self.policy)
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+
+    def test_failing_verifier_is_inconclusive_and_still_warns(self) -> None:
+        self.at_stage("started")
+        request = series.with_harm(make_request(), {"arm-c": (1, 2)}, "safeguard-1")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], request=request))
+
+        def failing(record: Json) -> bool:
+            raise RuntimeError(MARK)
+
+        self.verify = failing
+        answer = self.silent("conclude", "inconclusive", "verifier_unavailable",
+                             **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), [("candidate_loss_stated", "finding-1")])
+        self.assertNotIn(MARK, repr(answer))
+
+    def test_stated_loss_warns_without_a_verifier_and_leaves_missing_data(self) -> None:
+        self.at_stage("started")
+        request = series.with_harm(make_request(), {"arm-c": (1, 2)}, "safeguard-1")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], request=request))
+        self.desk = review.Review(lambda: self.policy)
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), [("candidate_loss_stated", "finding-1")])
+        self.assertEqual(answer["result"]["decision"]["status"], "missing_data")
+
+    def test_reported_digest_that_differs_is_a_conflict_of_the_recomputation(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", **self.settlement_parts(
+            self.kept["trial"], reported_digest=sha("a better report")))
+        found = self.conclude()
+        self.assertEqual(found["decision"]["status"], "missing_data")
+        self.assertIn("recomputation_conflict", found["decision"]["gaps"]
+                      + found["conclusion"]["reasons"])
+        self.assertEqual(found["decision"]["recomputation_digest"],
+                         report_digest(make_request()))
+
+    def test_trial_without_a_result_leaves_missing_data(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", **{
+            **self.settlement_parts(self.kept["trial"]), "experiment": unknown("result_lost"),
+            "reason": "result_lost"})
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+
+    def test_general_claim_needs_a_fresh_task_and_an_authorized_second_project(self) -> None:
+        self.at_stage("proposed")
+        first = {**self.trial_parts(), "authorization_digest": sha("first")}
+        self.run_trial(first, self.settlement_parts(first))
+
+        def second(**changes: Any) -> None:
+            trial = self.trial_parts("2", **{"task": "fresh task", "role": "replication",
+                                             "project_id": "project-2",
+                                             "authorization_digest": sha("second"), **changes})
+            self.run_trial(trial, self.settlement_parts(trial, "2"))
+
+        cases = {"supported_candidate": {}, "conditional_success": {"task": "task input"},
+                 "replicated_practice": {"project_id": PROJECT}}
+        shutil.copytree(self.base, self.base.with_name("claim"))
+        self.addCleanup(shutil.rmtree, self.base.with_name("claim"))
+        for status, changes in cases.items():
+            with self.subTest(status):
+                shutil.rmtree(self.base)
+                shutil.copytree(self.base.with_name("claim"), self.base)
+                second(**changes)
+                decision = self.conclude(across_projects=True)["decision"]
+                self.assertEqual(decision["status"], status, decision["gaps"])
+
+    def test_task_of_an_earlier_hypothesis_is_no_fresh_task(self) -> None:
+        self.at_stage("settled")
+        changed = {**self.kept["hypothesis"], "revision": 2, "forecast": "The cost halves."}
+        self.done("propose", **self.key("finding-1"), hypothesis=changed)
+        for name, task, role in (("2", "second task", "original"),
+                                 ("3", "task input", "replication")):
+            trial = self.trial_parts(name, changed, task, role=role)
+            self.run_trial(trial, self.settlement_parts(trial, name))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "conditional_success")
+        self.assertLessEqual({"untouched_task_missing", "other_hypothesis_tried"},
+                             set(decision["gaps"]))
+
+    def replicate(self, request: Json | None = None, **changes: Any) -> Json:
+        """Decide the first trial, repeat its hypothesis on another task and decide again."""
+        self.at_stage("proposed")
+        first = {**self.trial_parts(), "authorization_digest": sha("first")}
+        self.run_trial(first, self.settlement_parts(first))
+        self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.assertEqual(self.done("status")["undecided"],
+                         [{"event_id": event_name(), "finding_ids": ["finding-1"]}])
+        trial = self.trial_parts("2", **{"task": "fresh task", "role": "replication", **changes})
+        if request is not None:
+            trial["plan"]["criterion"]["frozen_digest"] = economics_protocol.frozen_digest(
+                request["plan"])
+            trial["grant"] = make_grant(trial["plan"])
+        self.run_trial(trial, self.settlement_parts(trial, "2", request=request))
+        return self.conclude(across_projects="project_id" in changes)["decision"]
+
+    def test_decided_success_stays_open_for_a_later_replication(self) -> None:
+        second = {"project_id": "project-2", "authorization_digest": sha("second")}
+        for status, changes in (("replicated_practice", {}), ("supported_candidate", second)):
+            with self.subTest(status):
+                decision = self.replicate(**changes)
+                first, _ = [row["body"] for row in self.records("review_decision")]
+                self.assertEqual(decision["status"], status, decision["gaps"])
+                self.assertEqual((decision["hypothesis_revision"], decision["predecessor"]),
+                                 (2, first["decision_digest"]))
+                self.assertEqual(len(decision["trial_ids"]), 2)
+                self.assertEqual(len(self.records("trial_reservation")), 2)
+                self.assertEqual(self.done("status")["undecided"], [])
+
+    def test_rejected_replication_ends_the_earlier_positive_status(self) -> None:
+        plan = make_request("2")["plan"]
+        dearer = series.make_request(plan, lambda row: 20 if row["arm_id"] == "arm-c" else 9)
+        decision = self.replicate(dearer)
+        self.assertEqual(decision["status"], "refuted")
+        self.assertIsNotNone(decision["predecessor"])
+        found = self.done("summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                          acceptance={"state": "accepted", "evidence_digest": sha("acceptance")},
+                          receipts=[])
+        [row] = found["summary"]["observations"]
+        self.assertEqual((row["status"], len(row["history"]), found["undecided"]),
+                         ("refuted", 1, []))
+        self.assertEqual(found["summary"]["conclusions"]["conditional_success"], 0)
+
+    def test_summary_names_a_success_whose_replication_is_not_decided(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        found = self.done("summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                          acceptance={"state": "accepted", "evidence_digest": sha("acceptance")},
+                          receipts=[])
+        self.assertEqual(found["undecided"],
+                         [{"event_id": event_name(), "finding_ids": ["finding-1"]}])
+
+    def test_changed_subject_stops_a_conclusion(self) -> None:
+        self.at_stage("disclosed")
+        self.register(proof(corrections=(closures.correction("reopened"),)))
+        self.silent("conclude", "inconclusive", "inputs_changed", **self.key("finding-1"))
+
+    def test_second_conclusion_with_other_statements_is_a_conflict(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        answer = self.do("conclude", **self.key("finding-1"), remedy=True)
+        self.assertEqual((answer["status"], answer["reasons"]),
+                         ("conflict", ["record_conflict"]))
+
+    def test_interrupted_work_keeps_its_cost_and_stays_provisional(self) -> None:
+        event_id = self.signal()
+        interrupted = {
+            "assignments": [{
+                "schema_version": 1, "kind": "assignment", "result_id": "result-1",
+                "release": "release-1", "root_result_id": "result-1", "parent_result_id": None,
+                "depth": 0, "assignment_revision": 1, "start_status": "started"}],
+            "signals": [{
+                "schema_version": 1, "kind": "signal", "result_id": "result-1",
+                "attempt_id": "attempt-1", "writer_epoch": 1, "sequence": 1, "phase": "coding",
+                "outcome_code": "cancelled", "resource_ids": [], "expense_ids": ["cost-1"],
+                "observed_at": "2030-01-05T00:00:00Z", "policy_revision": 1}],
+            "inventory": None, "watermarks": [], "captures": [],
+            "expenses": [{"expense_id": "cost-1", "costs": expense("cost-1", 4)["costs"]}]}
+        read = review.read_interrupted(interrupted)
+        self.assertEqual((read["value"]["spend"], read["value"]["accepted_count"]),
+                         ([{"basis": "billed", "unit": "USD", "amount": "4"}], 0))
+        found = self.done("intake", **{**self.intake_parts(
+            observation(critical="yes"), cohort_digest=None, sources={
+                "envelope": None, "report": None, "coverage": None, "interrupted": interrupted}),
+            "event_id": event_id})
+        self.assertEqual((found["triage"]["depth"], found["triage"]["provisional"]), (5, True))
+        self.assertEqual([row["expense_id"] for row in found["input"]["expenses"]], ["cost-1"])
+
+
+class SummaryTests(ReviewCase):
+    def scope(self, *tasks: str, **changes: Any) -> Json:
+        return {"scope_id": "scope-1", "inventory": list(tasks) or ["task-1"], "managed": False,
+                "acceptance": {"state": "accepted", "evidence_digest": sha("acceptance")},
+                "receipts": [], **changes}
+
+    def test_summary_waits_for_the_last_task(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        answer = self.do("summarize", **self.scope("task-1", "task-3"))
+        self.assertEqual((answer["status"], answer["reasons"]), ("refused", ["task_missing"]))
+        self.assertEqual([row["task_id"] for row in answer["result"]["withheld"]], ["task-3"])
+        self.assertEqual(self.records("review_summary"), [])
+
+        found = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual(found, self.unchanged("summarize", **self.scope())["summary"])
+        body = self.records("review_summary")[0]["body"]
+        decisions = [row["body"]["decision"] for row in self.records("review_decision")]
+        expenses = self.records("review_input")[0]["body"]["input"]["expenses"]
+        self.assertEqual(retro_summary.summarize(body["scope"], decisions, expenses,
+                                                 None)["summary"], found)
+
+    def test_decision_without_a_known_task_is_named_beside_the_summary(self) -> None:
+        event_id = self.signal()
+        self.done("intake", **{**self.intake_parts(cohort_digest=None, draft_digest=None, sources={
+            "envelope": None, "report": None, "coverage": None, "interrupted": None}),
+            "event_id": event_id})
+        self.conclude(event_id=event_id, without_critic=True)
+        found = self.do("summarize", **self.scope())["result"]
+        self.assertEqual(found["unassigned"], [event_id])
+
+    def test_expense_of_a_repeated_input_counts_once(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        found = self.done("summarize", **self.scope())["summary"]
+        text = json.dumps(found["totals"])
+        self.assertIn('"2"', text)
+        self.assertNotIn('"4"', text)
+
+    def test_later_defect_adds_a_linked_revision(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        first = self.done("summarize", **self.scope())["summary"]
+        self.register(proof(corrections=(closures.correction("reopened"),)))
+        second = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual((second["revision"], second["predecessor"], second["reopened"]),
+                         (2, content_id(first), ["task-1"]))
+        revision = self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.done("seal", **self.key(revision=2), seal=make_seal(
+            revision["packet_digest"], critic=worker("critic-2")))
+        self.conclude(input_revision=2)
+        third = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual((third["revision"], third["predecessor"]), (3, content_id(second)))
+        self.assertNotIn("version_not_reviewed", [row["gap"] for row in third["gaps"]])
+
+    def test_replaced_closure_version_stays_in_the_scope(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        first = self.done("summarize", **self.scope())["summary"]
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.assertEqual([row["state"] for row in review.read_closures(
+            self.policy["registry"], PROJECT)["value"]["closures"]
+            if row["task_id"] == "task-1"], ["superseded", "pending"])
+        second = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual((second["revision"], second["predecessor"]), (2, content_id(first)))
+        scope = self.records("review_summary")[-1]["body"]["scope"]
+        self.assertEqual([row["version"] for row in scope["closures"]], [1, 2])
+
+    def test_late_evidence_replaces_a_provisional_decision(self) -> None:
+        self.at_stage("cohort")
+        retro_events.Registry(self.base / "registry", project_id=PROJECT).register(
+            proof(finish="finish-2"), "2030-01-10T00:00:00Z")
+        found = self.done("intake", **self.intake_parts())
+        self.done("seal", **self.key(), seal=make_seal(found["packet_digest"]))
+        self.done("disclose", **self.key(), draft=DRAFT)
+        first = self.conclude()["decision"]
+        self.assertEqual((first["subject"]["closure"], first["provisional"]), ("unknown", True))
+        self.refused("summarize", "closure_unverified", **self.scope())
+
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        found = self.done("intake", **{**self.intake_parts(), "input_revision": 2})
+        self.done("seal", **self.key(revision=2), seal=make_seal(
+            found["packet_digest"], critic=worker("critic-2")))
+        self.done("disclose", **self.key(revision=2), draft=DRAFT)
+        second = self.conclude(input_revision=2)["decision"]
+        self.assertEqual((second["subject"]["closure"], second["provisional"]),
+                         ("verified", False))
+        [row] = self.done("summarize", **self.scope())["summary"]["observations"]
+        self.assertEqual((row["input_revision"], row["provisional"]), (2, False))
+
+    def test_second_summary_after_a_restart_reads_all_copies_from_the_journal(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        first = self.done("summarize", **self.scope())["summary"]
+        self.desk = review.Review(lambda: self.policy, verify=accept)
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2,
+                                       "observations": [observation(value="7")]})
+        self.done("seal", **self.key(revision=2), seal=make_seal(
+            found["packet_digest"], critic=worker("critic-2")))
+        self.done("disclose", **self.key(revision=2), draft=DRAFT)
+        self.conclude(input_revision=2)
+        self.desk = review.Review(lambda: self.policy, verify=accept)
+        second = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual((second["revision"], second["predecessor"]), (2, content_id(first)))
+        self.assertEqual({row["unit"]: row["value"] for row in second["totals"]},
+                         {"USD": "3", "unit-1": "2"})
+        self.assertEqual(second["conflicts"], [])
+
+    def test_shared_response_is_settled_after_its_payer_and_counted_once(self) -> None:
+        self.at_stage("started")
+        payer = trial_name(self.kept["trial"]["plan"])
+        trial = self.trial_parts("2", task="other task", role="replication")
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        reference = {"expense_id": "trial-cost-1", "paid_by": payer}
+        parts = self.settlement_parts(trial, "2", 1, shared_expenses=[reference])
+        parts["shared_expenses"] = [reference]
+        self.refused("settle_trial", "payer_unknown", **parts)
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"]))
+        self.done("settle_trial", **parts)
+        exported = {row["trial_id"]: row for row in self.done("export_trials")["rows"]}
+        self.assertEqual(exported[parts["trial_id"]]["shared_expenses"], [reference])
+        self.conclude()
+        totals = self.done("summarize", **self.scope())["summary"]["totals"]
+        self.assertEqual({row["unit"]: row["value"] for row in totals},
+                         {"USD": "4", "unit-1": "2"})
+
+
+class AuditTests(ReviewCase):
+    def judged(self) -> Json:
+        """Freeze a plan before two decisions and draw both of them."""
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        for task in ("task-1", "task-2"):
+            found = self.done("intake", **self.intake_parts(
+                observation(value="12", nature="problem"), task=task, draft_digest=None))
+            self.done("seal", **self.key(task=task), seal=make_seal(found["packet_digest"]))
+            self.conclude(**self.key(task=task))
+        self.minute = 2000
+        return self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+
+    def answer(self, drawn: Json, case: int = 0, depth: int | None = 2) -> Json:
+        packet = drawn["packets"][case]
+        return {"schema_version": 1, "kind": "audit_reassessment", "case": packet["case"],
+                "packet_digest": content_id(packet["packet"]), "reviewer": worker("auditor"),
+                "depth": {"value": depth, "reason": None if depth else "not_judged"},
+                "confirmation_digest": sha(f"confirmation {case}") if depth else None}
+
+    def test_plan_has_to_be_frozen_before_the_period_and_its_judgments(self) -> None:
+        self.at_stage("disclosed")
+        self.refused("freeze_audit", "plan_too_late", now=later(11), plan=make_audit_plan())
+        self.refused("draw_audit", "plan_missing", audit_id="audit-1")
+
+    def test_judgment_at_the_start_of_the_period_makes_a_plan_too_late(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        moment = later(self.minute)
+        self.refused("freeze_audit", "plan_too_late", now=moment,
+                     plan=make_audit_plan(start=moment, frozen_at=moment))
+
+    def test_draw_is_saved_once_and_equals_the_direct_draw(self) -> None:
+        drawn = self.judged()
+        again = self.unchanged("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.assertEqual((again["draw"], again["packets"]), (drawn["draw"], drawn["packets"]))
+        direct = audit.draw(make_audit_plan(), self.judgments(), later(2001))["draw"]
+        self.assertEqual(drawn["draw"], direct)
+        self.assertEqual(len(drawn["draw"]["cases"]), 2)
+
+    def test_report_without_answers_names_what_is_unknown(self) -> None:
+        self.judged()
+        report = self.done("audit_report", audit_id="audit-1")["report"]
+        audit.validate_report(report)
+        self.assertIn('"value": null', json.dumps(report))
+
+    def test_packets_hide_the_first_judgment(self) -> None:
+        for packet in self.judged()["packets"]:
+            self.assertEqual(packet["reasons"], [])
+            self.assertEqual(content_id(packet["facts"]), packet["packet"]["facts_digest"])
+            self.assertNotIn("depth", packet["packet"])
+
+    def test_report_counts_one_miss_in_two_and_no_second_charge(self) -> None:
+        drawn = self.judged()
+        self.refused("record_audit", "authority_missing", audit_id="audit-1",
+                     answer=self.answer(drawn))
+        cost = {**expense("audit-cost-1", 1), "case": 1}
+        for case, depth in ((0, 2), (1, 3)):
+            parts = {"audit_id": "audit-1", "answer": self.answer(drawn, case, depth),
+                     "expenses": [cost] if case == 0 else [], "confirmed_by": "owner-1"}
+            self.done("record_audit", **parts)
+            self.unchanged("record_audit", **parts)
+        report = self.done("audit_report", audit_id="audit-1")["report"]
+        audit.validate_report(report)
+        saved = [row["body"] for row in self.records("audit_answer")]
+        self.assertEqual([row["expenses"] for row in saved], [[cost], []])
+        direct = audit.audit_report(
+            make_audit_plan(), self.judgments(), drawn["draw"], [row["answer"] for row in saved],
+            [cost])["report"]
+        self.assertEqual(report, direct)
+
+    def judgments(self) -> list[Json]:
+        return [{**{name: row["body"]["decision"][name] for name in (
+            "event_id", "input_revision", "finding_id", "depth", "reason")}, "revision": 1,
+            "reviewer": row["body"]["reviewer"], "facts_digest": row["body"]["facts_digest"],
+            "recorded_at": row["recorded_at"]} for row in self.records("review_decision")]
+
+    def test_answer_before_the_draw_is_refused(self) -> None:
+        self.done("freeze_audit", plan=make_audit_plan())
+        answer = {"schema_version": 1, "kind": "audit_reassessment", "case": 1,
+                  "packet_digest": sha("packet"), "reviewer": worker("auditor"),
+                  "depth": {"value": 2, "reason": None}, "confirmation_digest": None}
+        self.refused("record_audit", "draw_missing", audit_id="audit-1", answer=answer)
+
+    def test_auditor_never_confirms_the_own_answer(self) -> None:
+        drawn = self.judged()
+        self.policy["escalation"]["owner"] = "auditor"
+        self.refused("record_audit", "authority_missing", audit_id="audit-1",
+                     answer=self.answer(drawn), confirmed_by="auditor")
+
+    def test_critical_answer_is_escalated_at_once(self) -> None:
+        drawn = self.judged()
+        answer = self.do("record_audit", audit_id="audit-1", answer=self.answer(drawn, depth=5),
+                         confirmed_by="owner-1")
+        self.assertEqual([row["reason"] for row in answer["escalations"]],
+                         ["critical_audit_answer"])
+
+    def test_withdrawn_answer_stays_paid(self) -> None:
+        drawn = self.judged()
+        cost = {**expense("audit-cost-1", 1), "case": 1}
+        given = self.answer(drawn)
+        self.done("record_audit", audit_id="audit-1", answer=given, expenses=[cost],
+                  confirmed_by="owner-1")
+        self.done("record_audit", audit_id="audit-1", withdrawn=content_id(given),
+                  confirmed_by="owner-1")
+        report = self.done("audit_report", audit_id="audit-1")["report"]
+        direct = audit.audit_report(make_audit_plan(), self.judgments(), drawn["draw"], [],
+                                    [cost])["report"]
+        self.assertEqual(report, direct)
+
+
+class RouteTests(ReviewCase):
+    def test_equal_notices_give_one_job_and_the_critical_one_comes_first(self) -> None:
+        notices = [make_notice(f"notice-{number}") for number in range(100)]
+        critical = make_notice("notice-critical", critical="yes", finding_id="finding-2")
+        answer = self.do("route", notices=[*notices, critical])
+        self.assertEqual([(row["route"], row["finding_id"], row["count"])
+                          for row in answer["result"]["routes"]],
+                         [("escalation", "finding-2", 1), ("provisional_job", "finding-1", 100)])
+        self.assertEqual(self.warnings(answer), [("critical_notice", "finding-2")])
+        self.desk = review.Review(lambda: self.policy)
+        again = self.unchanged("route", notices=notices)
+        self.assertEqual([row for row in again["routes"]
+                          if row["route"] == "provisional_job"], [])
+
+    def test_two_required_reviews_stay_separate(self) -> None:
+        duties = [make_notice(f"notice-{name}", duty={
+            "kind": sorted(triage.DUTY_KINDS)[0], "duty_id": name}) for name in ("one", "two")]
+        expected = triage.route_notices(duties, [])["routes"]
+        self.assertEqual(self.done("route", notices=duties)["routes"], expected)
+        self.assertEqual(len(expected), 2)
+        self.desk = review.Review(lambda: self.policy)
+        self.assertEqual(self.unchanged("route", notices=duties)["routes"], expected)
+
+    def test_malformed_notice_does_not_hold_back_the_others(self) -> None:
+        answer = self.do("route", notices=[
+            {"kind": MARK}, make_notice(critical="yes"), make_notice("n", project_id="other")])
+        self.assertEqual((answer["status"], self.warnings(answer)),
+                         ("done", [("critical_notice", "finding-1")]))
+        self.assertEqual(answer["result"]["refused"], [
+            {"index": 0, "reason": "notice_invalid"}, {"index": 2, "reason": "project_differs"}])
+
+    def test_changed_notice_under_a_known_name_is_refused(self) -> None:
+        self.done("route", notices=[make_notice()])
+        found = self.unchanged("route", notices=[make_notice(evidence_revision=2)])
+        self.assertEqual(found["refused"], [{"index": 0, "reason": "notice_conflict"}])
+
+    def test_critical_notice_is_escalated_without_a_journal(self) -> None:
+        shutil.rmtree(self.base / "journal")
+        answer = self.do("route", notices=[make_notice(critical="yes")])
+        self.assertEqual((answer["status"], self.warnings(answer)),
+                         ("inconclusive", [("critical_notice", "finding-1")]))
+
+
+class RecordTests(ReviewCase):
+    def test_table_names_every_operation_and_its_records(self) -> None:
+        self.assertEqual(set(review.OPERATIONS), OPERATIONS)
+        for name in OPERATIONS:
+            self.assertTrue(callable(getattr(review.Review, name)))
+
+    def test_whole_review_is_one_chain_of_the_named_kinds(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        kinds = [row["record_kind"] for row in self.records()]
+        self.assertEqual(kinds, [
+            "review_cohort", "review_input", "critic_seal", "review_disclosure",
+            "review_hypothesis", "trial_budget", "trial_reservation", "trial_start",
+            "trial_settlement", "trial_recomputation", "review_decision"])
+        self.assertLessEqual(set(kinds), {kind for row in review.OPERATIONS.values()
+                                          for kind in row})
+        numbers = [row["sequence"] for row in self.records()]
+        self.assertEqual(numbers, list(range(1, len(kinds) + 1)))
+        self.assertEqual(self.done("status")["records"], len(kinds))
+        self.assertNotIn('"token"', json.dumps(self.records()))
+        policy = {"policy_id": "policy-1", "revision": 1, "digest": content_id(self.policy)}
+        for row in self.records():
+            self.assertEqual(row["body"]["policy"], policy)
+
+    def test_expected_head(self) -> None:
+        self.done("record_cohort", expected_head=None, cohort=make_cohort())
+        head = self.head()
+        self.assertEqual(self.do("status")["head"], {"value": head, "reason": None})
+        self.unchanged("record_cohort", expected_head=None, cohort=make_cohort())
+        for wrong in (None, sha("other head")):
+            self.refused("intake", "stale_head", expected_head=wrong, **self.intake_parts())
+        self.done("intake", expected_head=head, **self.intake_parts())
+
+    def test_head_of_an_empty_journal_is_no_missing_head(self) -> None:
+        self.assertEqual(self.do("status")["head"], unknown("journal_empty"))
+        shutil.rmtree(self.base / "journal")
+        self.assertEqual(self.do("status")["head"], unknown("journal_unavailable"))
+
+    def test_interrupted_call_continues_with_the_same_head(self) -> None:
+        self.at_stage("proposed")
+        trial, head = self.trial_parts(), self.head()
+        real, calls = retro_journal.Journal.append, []
+
+        def failing(journal: Any, *arguments: Any, **options: Any) -> Json:
+            calls.append(arguments)
+            if len(calls) == 2:
+                return {"status": "journal_unavailable"}
+            return real(journal, *arguments, **options)
+
+        with mock.patch.object(retro_journal.Journal, "append", failing):
+            answer = self.do("reserve_trial", expected_head=head, **trial)
+        self.assertEqual((answer["status"], answer["head"]),
+                         ("inconclusive", unknown("journal_unavailable")))
+        self.assertEqual(self.records()[-1]["record_kind"], "trial_budget")
+        self.done("reserve_trial", expected_head=head, **trial)
+        self.assertEqual(len(self.records("trial_budget")), 1)
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_faster_writer_makes_the_guards_run_again(self) -> None:
+        self.at_stage("cohort")
+        real, other = retro_journal.Journal.append, []
+
+        def slow(journal: Any, *arguments: Any, **options: Any) -> Json:
+            if not other:
+                other.append(True)
+                with mock.patch.object(retro_journal.Journal, "append", real):
+                    review.Review(lambda: self.policy).freeze_audit(
+                        now=later(self.minute), plan=make_audit_plan())
+            return real(journal, *arguments, **options)
+
+        with mock.patch.object(retro_journal.Journal, "append", slow):
+            self.done("intake", **self.intake_parts())
+        self.assertEqual([row["record_kind"] for row in self.records()],
+                         ["review_cohort", "audit_plan", "review_input"])
+
+    def test_two_equal_calls_that_race_leave_one_record(self) -> None:
+        self.at_stage("cohort")
+        cases = {"intake": self.intake_parts(), "route": {"notices": [make_notice()]}}
+        for operation, parts in cases.items():
+            real, other = retro_journal.Journal.append, []
+
+            def slow(journal: Any, *arguments: Any, **options: Any) -> Json:
+                if not other:
+                    with mock.patch.object(retro_journal.Journal, "append", real):
+                        other.append(True)
+                        other.append(getattr(review.Review(lambda: self.policy), operation)(
+                            now=later(self.minute), **parts))
+                return real(journal, *arguments, **options)
+
+            before = len(self.records())
+            with self.subTest(operation), \
+                    mock.patch.object(retro_journal.Journal, "append", slow):
+                answer = self.do(operation, **parts)
+                self.assertEqual((other[1]["status"], answer["status"]), ("done", "unchanged"))
+                self.assertEqual(len(self.records()), before + 1)
+
+    def test_two_different_calls_that_race_leave_the_loser_as_a_conflict(self) -> None:
+        self.at_stage("taken")
+        real, other = retro_journal.Journal.append, []
+
+        def slow(journal: Any, *arguments: Any, **options: Any) -> Json:
+            if not other:
+                other.append(True)
+                with mock.patch.object(retro_journal.Journal, "append", real):
+                    review.Review(lambda: self.policy).seal(
+                        now=later(self.minute), **self.key(),
+                        seal=make_seal(self.kept["packet_digest"]))
+            return real(journal, *arguments, **options)
+
+        with mock.patch.object(retro_journal.Journal, "append", slow):
+            answer = self.do("seal", **self.key(), seal=make_seal(
+                self.kept["packet_digest"], critic=worker("critic-2")))
+        self.assertEqual((answer["status"], answer["reasons"]), ("conflict", ["seal_exists"]))
+        self.assertEqual(len(self.records("critic_seal")), 1)
+
+    def test_clock_before_the_journal_is_refused(self) -> None:
+        self.at_stage("cohort")
+        answer = self.do("freeze_audit", now=later(0), plan=make_audit_plan())
+        self.assertEqual((answer["status"], answer["reasons"]), ("refused", ["clock_earlier"]))
+
+    def test_owner_confirms_the_saved_record_of_a_closed_key(self) -> None:
+        self.at_stage("taken")
+        self.do("intake", **{**self.kept["intake"], "observations": [observation(value="7")]})
+        [conflict] = self.done("status")["conflicts"]
+        parts = {**conflict, "evidence_digest": sha("ruling")}
+        for name in ("coordinator", "critic", "author"):
+            self.refused("reconcile", "authority_missing", reconciled_by=name, **parts)
+        self.refused("reconcile", "conflict_unknown", reconciled_by="owner-1",
+                     **{**parts, "offered_digest": sha("other")})
+        self.done("reconcile", reconciled_by="owner-1", **parts)
+        self.unchanged("reconcile", reconciled_by="owner-1", **parts)
+        self.assertEqual(self.done("status")["conflicts"], [])
+        self.done("seal", **self.key(), seal=make_seal(self.kept["packet_digest"]))
+
+    def test_log_store_is_never_used_as_a_journal(self) -> None:
+        self.at_stage("taken")
+        with mock.patch.dict("os.environ", {"ORCHESTRAIL_LOG_ROOT": str(self.base)}):
+            answer = self.do("status")
+        self.assertEqual((answer["status"], answer["reasons"]),
+                         ("inconclusive", ["journal_unavailable"]))
+
+    def test_damaged_journal_is_reported(self) -> None:
+        self.at_stage("taken")
+        for path in sorted((self.base / "journal").rglob("*")):
+            if path.is_file() and path.stat().st_size > 100:
+                path.write_bytes(path.read_bytes()[:-20] + b"x" * 20)
+        answer = self.do("status")
+        self.assertEqual(answer["status"], "inconclusive")
+        self.assertIn("journal_damaged", answer["reasons"])
+        self.assertEqual(answer["head"], unknown("journal_damaged"))
+
+
+class InputTests(ReviewCase):
+    def every_call(self) -> dict[str, tuple[str, Callable[[], Json]]]:
+        """Return each operation with the stage before it and its valid parts."""
+        return {
+            "record_cohort": ("empty", lambda: {"cohort": make_cohort()}),
+            "intake": ("cohort", self.intake_parts),
+            "route": ("empty", lambda: {"notices": [make_notice()]}),
+            "seal": ("taken", lambda: {**self.key(),
+                                       "seal": make_seal(self.kept["packet_digest"])}),
+            "disclose": ("sealed", lambda: {**self.key(), "draft": DRAFT}),
+            "propose": ("disclosed", lambda: {
+                **self.key("finding-1"), "hypothesis": make_hypothesis(self.kept["seal"])}),
+            "rebut": ("disclosed", lambda: {**self.key(), "rebuttal": {
+                "schema_version": 1, "kind": "review_rebuttal", "text": "No.",
+                "seal_digest": content_id(self.kept["seal"]), "evidence_digests": [sha("x")]}}),
+            "reserve_trial": ("proposed", self.trial_parts),
+            "start_trial": ("reserved", lambda: self.start_parts(self.kept["trial"])),
+            "release_trial": ("reserved", lambda: {
+                "trial_id": trial_name(self.kept["trial"]["plan"]), "proof_digest": sha("proof"),
+                "reason": "It never started."}),
+            "settle_trial": ("started", lambda: self.settlement_parts(self.kept["trial"])),
+            "import_trials": ("empty", lambda: {"rows": [foreign_row("a")],
+                                                "origin": "register-a"}),
+            "reconcile_trial": ("settled", lambda: {
+                "trial_id": trial_name(self.kept["trial"]["plan"]), "row_digest": sha("x"),
+                "evidence_digest": sha("ruling")}),
+            "conclude": ("settled", lambda: {
+                **self.key("finding-1"), "cause": "unknown", "remedy": False,
+                "across_projects": False, "used_inputs": [sha("used")], "duration_ms": 5,
+                "without_critic": False}),
+            "summarize": ("disclosed", lambda: {
+                "scope_id": "scope-1", "inventory": ["task-9"], "managed": False,
+                "acceptance": {"state": "accepted", "evidence_digest": sha("acceptance")},
+                "receipts": []}),
+            "draw_audit": ("empty", lambda: {"audit_id": "audit-1", "reviewer": None}),
+            "audit_report": ("empty", lambda: {"audit_id": "audit-1"}),
+            "record_audit": ("empty", lambda: {
+                "audit_id": "audit-1", "withdrawn": sha("x"), "answer": None, "expenses": [],
+                "confirmed_by": "owner-1"}),
+            "reconcile": ("empty", lambda: {
+                "record_kind": "review_input", "key": "event-1", "offered_digest": sha("x"),
+                "evidence_digest": sha("ruling"), "reconciled_by": "owner-1"}),
+            "freeze_audit": ("empty", lambda: {"plan": make_audit_plan()})}
+
+    def test_malformed_parts_are_answered_and_never_written_or_repeated(self) -> None:
+        for operation, (stage, parts) in self.every_call().items():
+            self.at_stage(stage)
+            valid, before = parts(), self.records()
+            for name, value in itertools.product(valid, JUNK):
+                if (operation, name) == ("reserve_trial", "grant") and value is None:
+                    continue
+                if name == "cohort_digest" and value is None:
+                    continue
+                if name == "draft_digest" and value is None:
+                    continue
+                if name in OPTIONAL and (value is None or value == [] or value is True):
+                    continue
+                if name == "duration_ms" and value == 0:
+                    continue
+                if name == "notices" and isinstance(value, list):
+                    continue  # Every malformed notice is refused for itself.
+                with self.subTest(operation=operation, name=name, value=repr(value)[:30]):
+                    answer = self.do(operation, **{**valid, name: value})
+                    self.assertIn(answer["status"], ("invalid", "refused", "inconclusive"),
+                                  answer)
+                    self.assertNotIn(MARK, repr(answer))
+                    self.assertEqual(self.records(), before)
+
+    def test_malformed_values_inside_the_parts_never_raise_or_leak(self) -> None:
+        for operation, (stage, parts) in self.every_call().items():
+            self.at_stage(stage)
+            valid, before = parts(), self.records()
+            for path in itertools.islice(paths_of(valid), 60):
+                for value in ([[MARK]], 7.5, MARK + "\ud800"):
+                    with self.subTest(operation=operation, path=path, value=repr(value)):
+                        answer = self.do(operation, **with_value(valid, path, value))
+                        self.assertNotIn(MARK, repr(answer["reasons"]))
+                        if answer["status"] in ("done", "conflict"):
+                            self.at_stage(stage)
+                        else:
+                            self.assertEqual(self.records(), before)
+
+    def test_malformed_time_and_head_are_invalid(self) -> None:
+        for value in JUNK:
+            with self.subTest(repr(value)[:30]):
+                self.assertEqual(self.do("status", now=value)["status"], "invalid")
+                if value is not None:
+                    self.assertEqual(self.do("status", expected_head=value)["status"], "invalid")
+
+    def test_parts_stay_unchanged_and_share_nothing_with_the_answer(self) -> None:
+        for operation, (stage, parts) in self.every_call().items():
+            with self.subTest(operation):
+                self.at_stage(stage)
+                given = parts()
+                saved = copy.deepcopy(given)
+                answer = self.do(operation, **given)
+                self.assertEqual(given, saved)
+                shared = {id(item) for item in nested_values(list(given.values()))}
+                shared |= {id(item) for item in nested_values(self.policy)}
+                self.assertTrue(shared.isdisjoint(id(item) for item in nested_values(answer)))
+
+    def test_nothing_opens_a_connection(self) -> None:
+        def refuse(*arguments: Any, **options: Any) -> None:
+            raise AssertionError("a connection was opened")
+
+        self.at_stage("settled")
+        with mock.patch.object(socket, "socket", refuse), \
+                mock.patch.object(socket, "create_connection", refuse):
+            self.conclude()
+            self.done("scan")
+
+    def test_disabled_review_changes_no_input_and_no_cost(self) -> None:
+        def folder_digest() -> list[tuple[str, str]]:
+            return [(path.name, content_id(path.read_bytes().hex()))
+                    for path in sorted((self.base / "registry").rglob("*"))
+                    if path.is_file() and path.name != "lock"]
+
+        before = folder_digest()
+        self.policy["enabled"] = False
+        self.refused("intake", "policy_disabled", **self.intake_parts(cohort_digest=None))
+        self.policy["enabled"] = True
+        self.done("intake", **self.intake_parts(cohort_digest=None))
+        self.assertEqual(folder_digest(), before)
+
+    def test_cost_of_the_review_counts_against_the_enabled_arm(self) -> None:
+        def lower(review_cost: int) -> str:
+            request = series.make_request(
+                series.make_plan("single_factor", 2),
+                lambda row: 9 - (0 if row["arm_id"] == "arm-a" else 4 - review_cost))
+            return review.recompute(request, accept)["verdict"]
+
+        self.assertEqual((lower(0), lower(8)), ("confirmed", "rejected"))
+
+
+if __name__ == "__main__":
+    unittest.main()
