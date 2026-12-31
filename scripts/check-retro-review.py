@@ -8,12 +8,15 @@ Nothing waits, no trial, model or command runs, and every time is given by the t
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 import copy
 from datetime import datetime, timedelta, timezone
 import functools
+import importlib
 import importlib.util
 import itertools
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -80,6 +83,9 @@ OPERATIONS = {
 sha = series.sha
 known = series.known
 unknown = series.unknown
+
+
+AUTHORITY = series.make_plan()["authority"]["digest"]  # The evidence of the own project
 
 
 def later(minutes: int) -> str:
@@ -169,14 +175,19 @@ def accept(record: Json) -> bool:
 def _request(name: str) -> bytes:
     plan = series.make_plan("single_factor", 2)
     if name != "1":
-        plan |= {"series_id": f"series-{name}", "project_id": f"project-{name}"}
+        plan["series_id"] = f"series-{name}"
         plan["holdout"]["family"] = f"family-{name}"
+    if name not in ("1", "own"):
+        plan["project_id"] = f"project-{name}"
         plan["authority"]["digest"] = sha(f"authority {name}")
     return series.canonical(series.make_request(plan))
 
 
 def make_request(name: str = "1") -> Json:
-    """Return a complete economic series with good savings. Another name is a second project."""
+    """Return a complete economic series with good savings. Another name is a second project.
+
+    Only `own` is a second series of the first project, under the same authority.
+    """
     return json.loads(_request(name))
 
 
@@ -335,7 +346,24 @@ def with_value(value: Any, path: tuple[Any, ...], new: Any) -> Any:
 STAGES = ("empty", "cohort", "taken", "sealed", "disclosed", "proposed", "reserved", "started",
           "settled")
 _folder: Any = None
-_stages: dict[str, tuple[int, Json]] = {}
+_stages: dict[str, tuple[int, Json, dict[Path, bytes | None]]] = {}
+
+
+def read_tree(folder: Path) -> dict[Path, bytes | None]:
+    """Return the content of every file, and None for every directory."""
+    return {path.relative_to(folder): None if path.is_dir() else path.read_bytes()
+            for path in sorted([folder, *folder.rglob("*")])}
+
+
+def write_tree(folder: Path, content: dict[Path, bytes | None]) -> None:
+    """Replace a directory by a saved content."""
+    shutil.rmtree(folder, ignore_errors=True)
+    for name, data in content.items():
+        if data is None:
+            (folder / name).mkdir(mode=0o700)
+        else:
+            with open(folder / name, "wb", opener=functools.partial(os.open, mode=0o600)) as file:
+                file.write(data)
 
 
 def setUpModule() -> None:
@@ -361,6 +389,8 @@ class ReviewCase(unittest.TestCase):
         self.desk = review.Review(lambda: self.policy, verify=lambda record: self.verify(record))
         self.minute = 0
         self.kept: Json = {}
+        self.seen_files: Any = None
+        self.seen: list[Json] = []
         self.at_stage("empty")
 
     # Stages
@@ -371,11 +401,10 @@ class ReviewCase(unittest.TestCase):
             if name != "empty":
                 self.at_stage(STAGES[STAGES.index(name) - 1])
             getattr(self, f"reach_{name}")()
-            shutil.copytree(self.base, self.base.with_name(name))
-            _stages[name] = (self.minute, copy.deepcopy(self.kept))
-        shutil.rmtree(self.base, ignore_errors=True)
-        shutil.copytree(self.base.with_name(name), self.base)
-        self.minute, self.kept = _stages[name][0], copy.deepcopy(_stages[name][1])
+            _stages[name] = (self.minute, copy.deepcopy(self.kept), read_tree(self.base))
+        self.minute, kept, content = _stages[name]
+        self.kept = copy.deepcopy(kept)
+        write_tree(self.base, content)
         return self.kept
 
     def reach_empty(self) -> None:
@@ -469,16 +498,37 @@ class ReviewCase(unittest.TestCase):
             "observed_at": "2030-01-10T00:00:00Z"}])
         return content_id(key)
 
+    def link(self, *tasks: str, result: str = "result-1") -> None:
+        """Say that the finishes of these tasks delivered a result."""
+        self.edit_registry(links=[
+            {"project_id": PROJECT, "result_id": result, "task_id": event["task_id"],
+             "finish_revision": event["versions"][-1]["finish_revision"]}
+            for event in self.registry()["events"] if event["task_id"] in tasks])
+
+    def next_input(self, *observations: Json, **changes: Any) -> Json:
+        """Take the second input and let another critic judge it."""
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2, **changes,
+                                       **({"observations": list(observations)}
+                                          if observations else {})})
+        seal = make_seal(found["packet_digest"], critic=worker("critic-2"))
+        self.done("seal", **self.key(revision=2), seal=seal)
+        self.done("disclose", **self.key(revision=2), draft=DRAFT)
+        return seal
+
     def registry(self) -> Json:
         answer = retro_events.Registry(self.base / "registry", project_id=PROJECT).snapshot()
         self.assertEqual(answer["status"], "unchanged")
         return answer["registry"]
 
     def records(self, kind: str | None = None) -> list[Json]:
-        answer = retro_journal.Journal(str(self.base / "journal")).records()
-        self.assertEqual(answer["status"], "unchanged", answer)
-        found = [row["record"] for row in answer["records"]]
-        return [row for row in found if kind in (None, row["record_kind"])]
+        files = tuple((path.name, path.read_bytes())
+                      for path in sorted((self.base / "journal").rglob("*")) if path.is_file())
+        if files != self.seen_files:  # Equal bytes need no second verification of the chain.
+            answer = retro_journal.Journal(str(self.base / "journal")).records()
+            self.assertEqual(answer["status"], "unchanged", answer)
+            self.seen_files = files
+            self.seen = [row["record"] for row in answer["records"]]
+        return [row for row in self.seen if kind in (None, row["record_kind"])]
 
     def head(self) -> str | None:
         return retro_journal.Journal(str(self.base / "journal")).head()["head"]
@@ -1258,7 +1308,7 @@ class TrialTests(ReviewCase):
         name = trial_name(self.kept["trial"]["plan"])
         [debt] = self.done("status")["debts"]
         self.assertEqual(debt, {"trial_id": name, "debt": money(3), "accepted": False})
-        trial = self.trial_parts("2", task="other task")
+        trial = self.trial_parts("2", task="other task", role="replication")
         first = self.do("reserve_trial", **trial)
         self.assertEqual(first["status"], "refused")
 
@@ -1283,7 +1333,7 @@ class TrialTests(ReviewCase):
 
     def test_overrun_also_blocks_the_start_of_a_reserved_trial(self) -> None:
         self.at_stage("started")
-        trial = self.trial_parts("2", task="other task")
+        trial = self.trial_parts("2", task="other task", role="replication")
         self.done("reserve_trial", **trial)
         self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=8))
         self.assertEqual(self.do("start_trial", **self.start_parts(trial))["status"], "refused")
@@ -1563,17 +1613,19 @@ class ConclusionTests(ReviewCase):
 
     def test_general_claim_needs_a_fresh_task_and_an_authorized_second_project(self) -> None:
         self.at_stage("proposed")
-        first = {**self.trial_parts(), "authorization_digest": sha("first")}
+        first = {**self.trial_parts(), "authorization_digest": AUTHORITY}
         self.run_trial(first, self.settlement_parts(first))
 
-        def second(**changes: Any) -> None:
-            trial = self.trial_parts("2", **{"task": "fresh task", "role": "replication",
-                                             "project_id": "project-2",
-                                             "authorization_digest": sha("second"), **changes})
-            self.run_trial(trial, self.settlement_parts(trial, "2"))
+        def second(name: str = "2", **changes: Any) -> None:
+            trial = self.trial_parts(name, **{"task": "fresh task", "role": "replication",
+                                              "project_id": "project-2",
+                                              "authorization_digest": sha("authority 2"),
+                                              **changes})
+            self.run_trial(trial, self.settlement_parts(trial, name))
 
         cases = {"supported_candidate": {}, "conditional_success": {"task": "task input"},
-                 "replicated_practice": {"project_id": PROJECT}}
+                 "replicated_practice": {"name": "own", "project_id": PROJECT,
+                                         "authorization_digest": AUTHORITY}}
         shutil.copytree(self.base, self.base.with_name("claim"))
         self.addCleanup(shutil.rmtree, self.base.with_name("claim"))
         for status, changes in cases.items():
@@ -1590,7 +1642,8 @@ class ConclusionTests(ReviewCase):
         self.done("propose", **self.key("finding-1"), hypothesis=changed)
         for name, task, role in (("2", "second task", "original"),
                                  ("3", "task input", "replication")):
-            trial = self.trial_parts(name, changed, task, role=role)
+            trial = self.trial_parts(name, changed, task, role=role, project_id=f"project-{name}",
+                                     authorization_digest=sha(f"authority {name}"))
             self.run_trial(trial, self.settlement_parts(trial, name))
         decision = self.conclude()["decision"]
         self.assertEqual(decision["status"], "conditional_success")
@@ -1600,23 +1653,25 @@ class ConclusionTests(ReviewCase):
     def replicate(self, request: Json | None = None, **changes: Any) -> Json:
         """Decide the first trial, repeat its hypothesis on another task and decide again."""
         self.at_stage("proposed")
-        first = {**self.trial_parts(), "authorization_digest": sha("first")}
+        first = {**self.trial_parts(), "authorization_digest": AUTHORITY}
         self.run_trial(first, self.settlement_parts(first))
         self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
         self.done("propose", **self.key("finding-1"),
                   hypothesis={**self.kept["hypothesis"], "revision": 2})
         self.assertEqual(self.done("status")["undecided"],
                          [{"event_id": event_name(), "finding_ids": ["finding-1"]}])
-        trial = self.trial_parts("2", **{"task": "fresh task", "role": "replication", **changes})
+        name = "2" if "project_id" in changes else "own"
+        trial = self.trial_parts(name, **{"task": "fresh task", "role": "replication",
+                                          "authorization_digest": AUTHORITY, **changes})
         if request is not None:
             trial["plan"]["criterion"]["frozen_digest"] = economics_protocol.frozen_digest(
                 request["plan"])
             trial["grant"] = make_grant(trial["plan"])
-        self.run_trial(trial, self.settlement_parts(trial, "2", request=request))
+        self.run_trial(trial, self.settlement_parts(trial, name, request=request))
         return self.conclude(across_projects="project_id" in changes)["decision"]
 
     def test_decided_success_stays_open_for_a_later_replication(self) -> None:
-        second = {"project_id": "project-2", "authorization_digest": sha("second")}
+        second = {"project_id": "project-2", "authorization_digest": sha("authority 2")}
         for status, changes in (("replicated_practice", {}), ("supported_candidate", second)):
             with self.subTest(status):
                 decision = self.replicate(**changes)
@@ -1629,7 +1684,7 @@ class ConclusionTests(ReviewCase):
                 self.assertEqual(self.done("status")["undecided"], [])
 
     def test_rejected_replication_ends_the_earlier_positive_status(self) -> None:
-        plan = make_request("2")["plan"]
+        plan = make_request("own")["plan"]
         dearer = series.make_request(plan, lambda row: 20 if row["arm_id"] == "arm-c" else 9)
         decision = self.replicate(dearer)
         self.assertEqual(decision["status"], "refuted")
@@ -2306,6 +2361,1135 @@ class VerdictTests(ReviewCase):
         self.assertEqual(found["verdict"], "undecided")
         self.assertFalse({"stage_not_confirmatory", "recomputation_absent"}.issuperset(
             found["reasons"]))
+
+
+class LossTests(ReviewCase):
+    """What a settled result says about a loss of the candidate is never lost again."""
+
+    LOSS = [("candidate_loss_stated", "finding-1")]
+
+    def harmed(self, name: str = "1", safeguard: str = "safeguard-1") -> Json:
+        return series.with_harm(make_request(name), {"arm-c": (1, 2)}, safeguard)
+
+    def changed(self, revision: int = 2) -> Json:
+        """Return a later revision of the hypothesis with another forecast."""
+        return {**self.kept["hypothesis"], "revision": revision, "forecast": "The cost halves."}
+
+    def settle(self, request: Json | None = None, **changes: Any) -> Json:
+        parts = self.settlement_parts(self.kept["trial"], request=request or self.harmed(),
+                                      **changes)
+        return self.do("settle_trial", **parts)
+
+    def scope(self, **changes: Any) -> Json:
+        return {"scope_id": "scope-1", "inventory": ["task-1"], "managed": False,
+                "acceptance": {"state": "accepted", "evidence_digest": sha("acceptance")},
+                "receipts": [], **changes}
+
+    def test_loss_is_warned_at_the_settlement_whatever_has_happened_since(self) -> None:
+        cases = {
+            "nothing": lambda: None,
+            "other hypothesis": lambda: self.done("propose", **self.key("finding-1"),
+                                                  hypothesis=self.changed()),
+            "later input": self.next_input, "decided": self.conclude,
+            "unresolved": lambda: self.done(
+                "settle_trial", trial_id=trial_name(self.kept["trial"]["plan"]),
+                outcome="unresolved", reason="lost")}
+        for name, happens in cases.items():
+            with self.subTest(name):
+                self.at_stage("started")
+                happens()
+                answer = self.settle()
+                self.assertEqual((answer["status"], self.warnings(answer)), ("done", self.LOSS))
+                [warning] = answer["escalations"]
+                self.assertEqual((warning["event_id"], warning["detail"]["losses"]),
+                                 (event_name(), answer["result"]["losses"]))
+
+    def test_loss_of_an_incomplete_result_is_warned_twice_and_blocks_a_success(self) -> None:
+        def outcomes(change: Callable[[list[Json]], None]) -> Json:
+            self.at_stage("started")
+            rows = self.settlement_parts(self.kept["trial"])["experiment"]["value"]["outcomes"]
+            change(rows)
+            return {"outcomes": rows}
+
+        for name, changes in {
+                "no command": {"commands": []}, "other operator": {"operator": "operator-9"},
+                "other sample": {"sample": ["task-a"]}, "other report": {
+                    "reported_digest": sha("a better report")},
+                "unknown outcome": outcomes(lambda rows: rows[0].update(
+                    value=None, reason="not_observed")),
+                "missing outcome": outcomes(lambda rows: rows.clear())}.items():
+            with self.subTest(name):
+                self.at_stage("started")
+                answer = self.settle(**changes)
+                self.assertEqual((answer["status"], self.warnings(answer)), ("done", self.LOSS))
+                answer = self.do("conclude", **self.key("finding-1"))
+                self.assertEqual(self.warnings(answer), self.LOSS)
+                decision = answer["result"]["decision"]
+                self.assertEqual(decision["status"], "missing_data")
+                self.assertIn("candidate_loss_stated", decision["gaps"])
+
+    def test_loss_is_warned_although_the_settlement_is_refused(self) -> None:
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"], request=self.harmed())
+        experiment = parts["experiment"]["value"]
+        for status, changes in {
+                "refused": {"evidence_digest": None},
+                "invalid": {"experiment": known({**experiment, "extra": 1})}}.items():
+            with self.subTest(status):
+                before = self.records()
+                answer = self.do("settle_trial", **{**parts, **changes})
+                self.assertEqual((answer["status"], self.warnings(answer)), (status, self.LOSS))
+                self.assertEqual(self.records(), before)
+        shutil.rmtree(self.base / "journal")
+        answer = self.do("settle_trial", **parts)
+        self.assertEqual((answer["status"], self.warnings(answer)),
+                         ("inconclusive", [("candidate_loss_stated", None)]))
+
+    def test_readable_loss_of_a_broken_request_is_warned_and_the_rest_is_a_gap(self) -> None:
+        def without_exposure() -> Json:
+            return {name: value for name, value in self.harmed().items() if name != "exposure"}
+
+        def with_failure() -> Json:
+            request = make_request()
+            row = next(row for row in series.planned_rows(request) if row["arm_id"] == "arm-c")
+            request["outcomes"]["critical_failures"] = [
+                {"event_id": "failure-1", "assignment_id": row["assignment_id"]}]
+            return {**request, "extra": 1}
+
+        control = series.with_harm(make_request(), {"arm-a": (1, 2)}, "safeguard-1")
+        for name, request, warnings in (
+                ("event", without_exposure(), self.LOSS),
+                ("no ledger", {**self.harmed(), "ledger_input": None}, self.LOSS),
+                ("failure", with_failure(), self.LOSS),
+                ("control", {**control, "extra": 1}, []), ("nothing", {"plan": 1}, [])):
+            with self.subTest(name):
+                self.at_stage("started")
+                parts = self.settlement_parts(self.kept["trial"])
+                parts["experiment"]["value"]["request"] = request
+                answer = self.do("settle_trial", **parts)
+                self.assertEqual((answer["status"], self.warnings(answer)), ("done", warnings))
+                self.assertEqual(answer["result"]["gaps"], ["losses_incomplete"])
+                answer = self.do("conclude", **self.key("finding-1"))
+                self.assertEqual(self.warnings(answer), warnings)
+                self.assertIn("losses_incomplete", answer["result"]["decision"]["gaps"])
+
+    def test_loss_of_a_replaced_result_stays_stated(self) -> None:
+        self.at_stage("started")
+        self.settle()
+        self.conclude()
+        name = trial_name(self.kept["trial"]["plan"])
+        other = {**self.rows()[name], "outcome_digest": sha("another outcome")}
+        self.do("import_trials", rows=[other], origin="register-b")
+        self.done("reconcile_trial", trial_id=name, row_digest=trials.row_digest(other),
+                  evidence_digest=sha("ruling"))
+        answer = self.do("status")
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        [row] = answer["result"]["undecided_results"]
+        self.assertEqual(row["gaps"], ["losses_unread"])
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        self.assertIn("candidate_loss_stated", answer["result"]["decision"]["gaps"])
+        self.assertEqual(self.done("status")["undecided_results"], [])
+
+    def test_loss_is_warned_although_the_economic_part_is_missing(self) -> None:
+        self.at_stage("started")
+        self.settle()
+        with mock.patch.dict(sys.modules, {"economics_view": None}):
+            answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual((answer["status"], answer["reasons"], self.warnings(answer)),
+                         ("inconclusive", ["module_unavailable"], self.LOSS))
+
+    def test_lost_result_is_never_no_loss(self) -> None:
+        self.at_stage("started")
+        found = self.done("settle_trial", **{
+            **self.settlement_parts(self.kept["trial"]), "experiment": unknown("result_lost"),
+            "reason": "result_lost"})
+        self.assertEqual((found["losses"], found["gaps"]), ([], ["losses_unread"]))
+        self.assertIn("losses_unread", self.conclude()["decision"]["gaps"])
+
+    def test_every_harm_of_the_candidate_is_a_stated_loss(self) -> None:
+        for change in ({"elapsed_ms": 100000}, {"unscheduled_help": 4},
+                       {"confirmed_regressions": 3}):
+            with self.subTest(change):
+                self.at_stage("started")
+                self.assertEqual(self.warnings(self.settle(self.with_rows(**change))), self.LOSS)
+        self.at_stage("started")
+        self.assertEqual(self.warnings(self.settle(self.harmed(safeguard="safeguard-2"))),
+                         self.LOSS)
+
+    @staticmethod
+    def with_rows(**changes: Any) -> Json:
+        request = make_request()
+        for row in request["outcomes"]["rows"]:
+            if row["arm_id"] == "arm-c":
+                row |= {name: known(value) for name, value in changes.items()}
+        return request
+
+    def test_unknown_harm_is_a_gap(self) -> None:
+        self.at_stage("started")
+        request = series.with_harm(make_request(), {"arm-c": (1,)}, "safeguard-1",
+                                   unknown("lost"))
+        answer = self.settle(request)
+        self.assertEqual((self.warnings(answer), answer["result"]["gaps"]),
+                         ([], ["harm_unknown"]))
+        self.at_stage("started")
+        answer = self.settle(series.with_harm(make_request(), {"arm-a": (1,)}, "safeguard-1",
+                                              unknown("lost")))
+        self.assertEqual((self.warnings(answer), answer["result"]["gaps"]), ([], []))
+
+    def test_trial_that_ends_after_the_decision_opens_its_finding_again(self) -> None:
+        self.at_stage("started")
+        self.assertEqual(self.conclude()["decision"]["status"], "unresolved_investigation")
+        self.settle()
+        event = {"event_id": event_name(), "finding_ids": ["finding-1"]}
+        for operation, parts in (("status", {}), ("scan", {}), ("summarize", self.scope())):
+            with self.subTest(operation):
+                answer = self.do(operation, **parts)
+                self.assertEqual((answer["status"], self.warnings(answer)), ("done", self.LOSS))
+                [row] = answer["result"]["undecided_results"]
+                self.assertEqual((row["finding_id"], row["trial_id"], row["gap"]), (
+                    "finding-1", trial_name(self.kept["trial"]["plan"]), "result_not_decided"))
+                self.assertTrue(row["losses"])
+        self.assertEqual(self.done("status")["undecided"], [event])
+        self.assertIn(("task-1", ["finding-1"]), [
+            (row["task_id"], row["undecided"]) for row in self.done("scan")["closures"]])
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+        found = self.done("status")
+        self.assertEqual((found["undecided"], found["undecided_results"]), ([], []))
+
+    def test_later_loss_never_leaves_a_success_in_the_summary(self) -> None:
+        self.at_stage("started")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        trial = self.trial_parts("2", self.changed(), "second task")
+        trial["authorization_digest"] = sha("authority 2")
+        self.run_trial(trial, self.settlement_parts(trial, "2"))
+        first = self.conclude()
+        self.assertEqual(first["decision"]["status"], "conditional_success")
+        self.assertLessEqual({"other_trial_open", "holdout_unknown"},
+                             set(first["decision"]["gaps"]))
+        self.assertNotIn("losses_unread", first["decision"]["gaps"])
+        self.done("summarize", **self.scope())
+        self.settle()
+        answer = self.do("summarize", **self.scope(scope_id="scope-2"))
+        self.assertEqual((answer["status"], answer["reasons"], self.warnings(answer)),
+                         ("refused", ["candidate_loss_stated"], self.LOSS))
+        self.assertEqual([row["task_id"] for row in answer["result"]["withheld"]], ["task-1"])
+
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed(3))
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        self.assertEqual(answer["result"]["decision"]["status"], "missing_data")
+        [other] = answer["result"]["other_trials"]
+        self.assertEqual((other["trial_id"], other["state"], bool(other["stated_losses"])),
+                         (trial_name(self.kept["trial"]["plan"]), "settled", True))
+        self.done("summarize", **self.scope(scope_id="scope-2"))
+
+    def test_loss_under_another_hypothesis_or_input_is_named_and_warned_again(self) -> None:
+        for name in ("hypothesis", "input"):
+            with self.subTest(name):
+                self.at_stage("started")
+                self.settle()
+                if name == "hypothesis":
+                    self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+                    key = self.key("finding-1")
+                else:
+                    self.next_input()
+                    key = self.key("finding-1", revision=2)
+                answer = self.do("conclude", **key)
+                self.assertEqual(self.warnings(answer), self.LOSS)
+                [other] = answer["result"]["other_trials"]
+                self.assertTrue(other["stated_losses"])
+                decision = answer["result"]["decision"]
+                self.assertIn("candidate_loss_stated", decision["gaps"])
+                self.assertIn("trial-cost-1", decision["expense_ids"])
+                self.assertEqual(self.done("status")["undecided_results"], [])
+
+    def test_loss_of_another_candidate_is_named_but_blocks_no_success(self) -> None:
+        self.at_stage("started")
+        request = self.harmed()
+        plan = copy.deepcopy(request["plan"])
+        next(arm for arm in plan["arms"] if arm["arm_id"] == "arm-c")["release_digest"] = sha(
+            "the first remedy")
+        self.settle(series.with_harm(series.make_request(plan), {"arm-c": (1, 2)}, "safeguard-1"))
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        trial = self.trial_parts("2", self.changed(), "second task",
+                                 authorization_digest=sha("authority 2"))
+        self.run_trial(trial, self.settlement_parts(trial, "2"))
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        decision = answer["result"]["decision"]
+        self.assertEqual(decision["status"], "conditional_success", decision["gaps"])
+        self.assertIn("candidate_loss_stated", decision["gaps"])
+
+    def test_result_without_a_loss_holds_back_no_summary(self) -> None:
+        self.at_stage("started")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        trial = self.trial_parts("own", self.changed(), "second task")
+        self.run_trial(trial, self.settlement_parts(trial, "own"))
+        self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"]))
+        found = self.done("summarize", **self.scope())
+        self.assertEqual([row["losses"] for row in found["undecided_results"]], [[]])
+        self.assertEqual(self.do("conclude", **self.key("finding-1"))["reasons"],
+                         ["inputs_changed"])
+
+    def test_lost_result_of_another_hypothesis_changes_the_decision_and_is_a_gap(self) -> None:
+        self.at_stage("started")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.conclude()
+        self.done("settle_trial", **{
+            **self.settlement_parts(self.kept["trial"]), "experiment": unknown("result_lost"),
+            "reason": "result_lost"})
+        self.assertEqual(self.do("conclude", **self.key("finding-1"))["reasons"],
+                         ["inputs_changed"])
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed(3))
+        self.assertIn("losses_unread", self.conclude()["decision"]["gaps"])
+
+    def test_result_that_arrives_after_the_decision_opens_the_finding_again(self) -> None:
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"], request=self.harmed())
+        settled = trials.settle_trial(self.done("export_trials")["rows"], reason=None, **{
+            name: value for name, value in parts.items() if name != "outcome"})["row"]
+        self.do("import_trials", rows=[settled], origin="register-b")
+        self.done("reconcile_trial", trial_id=settled["trial_id"],
+                  row_digest=trials.row_digest(settled), evidence_digest=sha("ruling"))
+        self.assertIn("losses_unread", self.conclude()["decision"]["gaps"])
+        self.assertEqual(self.done("status")["undecided"], [])
+        self.assertEqual(self.warnings(self.do("settle_trial", **parts)), self.LOSS)
+        self.assertEqual(len(self.done("status")["undecided"]), 1)
+
+    def test_ended_trial_of_a_vanished_finding_stays_listed(self) -> None:
+        self.at_stage("started")
+        self.next_input(observation("finding-2"))
+        self.conclude("finding-2", input_revision=2)
+        self.assertEqual(self.done("status")["undecided"], [])
+        self.settle()
+        self.assertEqual(self.done("status")["undecided"],
+                         [{"event_id": event_name(), "finding_ids": ["finding-1"]}])
+
+
+class ClaimTests(LossTests):
+    """A trial supports only the claim, the project and the plan that its evidence shows."""
+
+    # The tests of the base class run once.
+    locals().update({name: None for name in vars(LossTests) if name.startswith("test_")})
+
+    def two_trials(self, **changes: Any) -> Json:
+        """Run a replication in another project after the original and decide both."""
+        second = self.trial_parts("2", **{
+            "task": "fresh task", "role": "replication", "project_id": "project-2",
+            "authorization_digest": sha("authority 2"), **changes})
+        self.run_trial(second, self.settlement_parts(second, "2"))
+        return self.conclude(across_projects=True)["decision"]
+
+    def test_project_of_a_claim_comes_from_the_evidence(self) -> None:
+        self.at_stage("proposed")
+        first = self.trial_parts(authorization_digest=AUTHORITY)
+        self.run_trial(first, self.settlement_parts(first))
+        saved = read_tree(self.base)
+        self.assertEqual(self.two_trials()["status"], "supported_candidate")
+        for reason, changes in {
+                "project_differs": {"project_id": "project-77"},
+                "authorization_differs": {"authorization_digest": sha("z")},
+                "authorization_missing": {"authorization_digest": None}}.items():
+            with self.subTest(reason):
+                write_tree(self.base, saved)
+                decision = self.two_trials(**changes)
+                self.assertEqual(decision["status"], "conditional_success")
+                self.assertIn(reason, decision["gaps"])
+                facts = self.records("review_decision")[-1]["body"]["conclusion"]["facts"]
+                self.assertEqual({row["project_id"] for row in facts["trials"]},
+                                 {PROJECT, "project-2"})
+
+    def test_original_without_its_authorization_supports_no_general_claim(self) -> None:
+        self.at_stage("settled")
+        trial = self.trial_parts("2", task="fresh task", role="replication",
+                                 project_id="project-2", authorization_digest=sha("authority 2"))
+        self.run_trial(trial, self.settlement_parts(trial, "2"))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "conditional_success")
+        self.assertIn("authorization_missing", decision["gaps"])
+
+    def test_foreign_request_without_authorization_is_no_result(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts("2")
+        self.run_trial(trial, self.settlement_parts(trial, "2"))
+        found = self.conclude()
+        [result] = [row["result"] for row in found["conclusion"]["facts"]["trials"]]
+        self.assertEqual((result["complete"], result["verdict"], result["reasons"]),
+                         (False, "undecided", ["authorization_missing"]))
+        self.assertEqual(found["decision"]["status"], "missing_data")
+
+    def test_holdout_of_another_hypothesis_is_used(self) -> None:
+        def run(name: str, amount: str, hypothesis: Json, role: str = "replication") -> None:
+            trial = self.trial_parts(name, hypothesis, f"task {amount}", role=role,
+                                     project_id=f"project-{name}",
+                                     authorization_digest=sha(f"authority {name}"))
+            self.run_trial(trial, self.settlement_parts(trial, amount,
+                                                        request=make_request(name)))
+
+        self.at_stage("proposed")
+        run("3", "31", self.kept["hypothesis"])
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        run("2", "2", self.changed(), "original")
+        saved = read_tree(self.base)
+        for name, expected in (("3", "conditional_success"), ("4", "replicated_practice")):
+            with self.subTest(name):
+                write_tree(self.base, saved)
+                run(name, f"9{name}", self.changed())
+                decision = self.conclude()["decision"]
+                self.assertEqual(decision["status"], expected, decision["gaps"])
+                self.assertEqual("holdout_used" in decision["gaps"], name == "3")
+
+    def lose_the_first(self, request: Json | None = None) -> None:
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"])
+        if request is None:
+            parts |= {"experiment": unknown("result_lost"), "reason": "result_lost"}
+        else:
+            parts = self.settlement_parts(self.kept["trial"], request=request, commands=[])
+        self.done("settle_trial", **parts)
+
+    def test_lost_original_is_followed_by_a_new_one_and_keeps_its_cost(self) -> None:
+        self.lose_the_first()
+        trial = self.trial_parts(task="second task")
+        self.run_trial(trial, self.settlement_parts(trial, "1b", request=make_request()))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "conditional_success", decision["gaps"])
+        self.assertEqual(len(decision["trial_ids"]), 2)
+        self.assertLessEqual({"trial-cost-1", "trial-cost-1b"}, set(decision["expense_ids"]))
+        self.assertLessEqual({"original_repeated", "losses_unread"}, set(decision["gaps"]))
+
+    def test_last_lost_original_names_what_is_missing(self) -> None:
+        self.lose_the_first()
+        trial = self.trial_parts(task="second task")
+        self.run_trial(trial, self.settlement_parts(trial, "1b", request=make_request(),
+                                                    commands=[]))
+        self.assertIn("commands_missing", self.conclude()["decision"]["gaps"])
+
+    def test_replication_does_not_take_the_place_of_the_original(self) -> None:
+        self.at_stage("proposed")
+        self.done("reserve_trial", **self.trial_parts(task="second task", role="replication"))
+        self.done("reserve_trial", **self.trial_parts())
+
+    def test_loss_of_an_unnamed_candidate_blocks_the_success_of_the_next_original(self) -> None:
+        request = self.harmed()
+        del request["plan"]["arms"]
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"])
+        parts["experiment"]["value"]["request"] = request
+        self.assertEqual(self.warnings(self.do("settle_trial", **parts)), self.LOSS)
+        trial = self.trial_parts(task="second task")
+        self.run_trial(trial, self.settlement_parts(trial, "1b", request=make_request()))
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+
+    def test_loss_of_an_incomplete_original_blocks_the_success_of_the_next_one(self) -> None:
+        self.lose_the_first(self.harmed())
+        trial = self.trial_parts(task="second task")
+        self.run_trial(trial, self.settlement_parts(trial, "1b", request=make_request()))
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        self.assertEqual(answer["result"]["decision"]["status"], "missing_data")
+
+    def test_second_original_is_refused_while_the_first_can_count(self) -> None:
+        for stage in ("reserved", "started", "settled"):
+            with self.subTest(stage):
+                self.at_stage(stage)
+                self.refused("reserve_trial", "original_exists",
+                             **self.trial_parts(task="second task"))
+                self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def two_originals(self, request: Json, is_settled: bool = True) -> Json:
+        """Bring the first result only after a second original has begun, and decide."""
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"])
+        settled = trials.settle_trial(self.done("export_trials")["rows"], reason=None, **{
+            name: value for name, value in parts.items() if name != "outcome"})["row"]
+        self.do("import_trials", rows=[settled], origin="register-b")
+        self.done("reconcile_trial", trial_id=settled["trial_id"],
+                  row_digest=trials.row_digest(settled), evidence_digest=sha("ruling"))
+        trial = self.trial_parts(task="second task")
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        if is_settled:
+            self.done("settle_trial", **self.settlement_parts(trial, "1b", request=request))
+        self.done("settle_trial", **parts)
+        return self.conclude()["decision"]
+
+    def test_two_usable_originals_support_nothing_and_stay_decidable(self) -> None:
+        decision = self.two_originals(make_request())
+        self.assertEqual(decision["status"], "missing_data")
+        self.assertIn("original_not_single", decision["gaps"])
+        dearer = series.make_request(series.make_plan("single_factor", 2),
+                                     lambda row: 20 if row["arm_id"] == "arm-c" else 9)
+        self.assertEqual(self.two_originals(dearer)["status"], "refuted")
+        decision = self.two_originals(dearer, is_settled=False)
+        self.assertEqual(decision["status"], "unresolved_investigation")
+
+    def test_trial_counts_only_for_the_cohort_and_the_question_of_its_reservation(self) -> None:
+        other = make_cohort(revision=2, reference=known("100"), range=known(["99", "101"]))
+        for name, seen, changes in (
+                ("cohort", observation(), {"cohort_digest": content_id(other)}),
+                ("nature", observation(nature="success"), {}),
+                ("metric", observation(metric="other_metric"), {}),
+                ("inputs", observation(inputs=[sha("another input")]), {})):
+            with self.subTest(name):
+                self.at_stage("empty")
+                for cohort in (make_cohort(), other):
+                    self.done("record_cohort", cohort=cohort)
+                for stage in STAGES[2:]:
+                    getattr(self, f"reach_{stage}")()
+                seal = self.next_input(seen, **changes)
+                self.done("propose", **self.key("finding-1", revision=2),
+                          hypothesis=make_hypothesis(seal))
+                found = self.conclude(input_revision=2)
+                self.assertEqual(found["decision"]["status"], "missing_data")
+                self.assertIn("trial_basis_changed", found["decision"]["gaps"])
+                self.assertEqual(len(found["other_trials"]), 1)
+
+    def test_new_value_of_the_same_question_keeps_the_trial(self) -> None:
+        self.at_stage("settled")
+        seal = self.next_input(observation(value="7"))
+        self.done("propose", **self.key("finding-1", revision=2),
+                  hypothesis=make_hypothesis(seal))
+        self.assertEqual(self.conclude(input_revision=2)["decision"]["status"],
+                         "conditional_success")
+
+    def test_result_for_another_plan_than_the_one_in_the_register_confirms_nothing(self) -> None:
+        self.at_stage("started")
+        trial = self.kept["trial"]
+        name = trial_name(trial["plan"])
+        other = {**trial["plan"], "tasks": ["task-a", "task-b", "task-c"]}
+        copied = {**self.rows()[name], "plan_digest": content_id(other)}
+        self.do("import_trials", rows=[copied], origin="register-a")
+        self.done("reconcile_trial", trial_id=name, row_digest=trials.row_digest(copied),
+                  evidence_digest=sha("ruling"))
+        found = self.done("settle_trial", **self.settlement_parts(trial))
+        self.assertEqual(found["gaps"], ["plan_differs"])
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "missing_data")
+        self.assertIn("plan_differs", decision["gaps"])
+
+    def test_grant_of_the_start_names_the_operator(self) -> None:
+        for started, status in (("operator-2", "conditional_success"),
+                                ("operator-1", "missing_data")):
+            with self.subTest(started):
+                self.at_stage("reserved")
+                trial = self.kept["trial"]
+                self.done("start_trial", trial_id=trial_name(trial["plan"]),
+                          grant={**trial["grant"], "operator": started})
+                self.done("settle_trial", **self.settlement_parts(trial, operator="operator-2"))
+                self.assertEqual(self.conclude()["decision"]["status"], status)
+
+    def test_inputs_of_a_released_trial_are_not_used(self) -> None:
+        self.at_stage("reserved")
+        name = trial_name(self.kept["trial"]["plan"])
+        self.done("release_trial", trial_id=name, proof_digest=sha("proof"), reason="Not run.")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        facts = self.conclude()["conclusion"]["facts"]
+        self.assertEqual(facts["used_inputs"], [])
+
+
+class ClosedKeyTests(ReviewCase):
+    """A closed key stays closed until its own conflict is reconciled."""
+
+    def test_copy_is_confirmed_again_after_a_new_conflict(self) -> None:
+        first = foreign_row("a", spent=2)
+        ruling = {"trial_id": sha("a"), "row_digest": trials.row_digest(first),
+                  "evidence_digest": sha("ruling")}
+        self.do("import_trials", rows=[first], origin="register-a")
+        for name in ("second", "third"):
+            other = foreign_row("a", spent=1, outcome_digest=sha(name))
+            self.do("import_trials", rows=[other], origin="register-a")
+            self.assertEqual(self.rows()[sha("a")]["state"], "conflicted")
+            self.done("reconcile_trial", **ruling)
+            self.assertEqual(self.rows()[sha("a")]["state"], "settled")
+            self.unchanged("reconcile_trial", **ruling)
+
+    def test_trial_is_marked_again_after_its_row_has_changed(self) -> None:
+        self.at_stage("started")
+        name = trial_name(self.kept["trial"]["plan"])
+        parts = {"trial_id": name, "outcome": "unresolved", "reason": "lost"}
+        other = {**self.rows()[name], "cap": money(6), "held": money(6)}
+        self.done("settle_trial", **parts)
+        self.do("import_trials", rows=[other], origin="register-a")
+        self.done("reconcile_trial", trial_id=name, row_digest=trials.row_digest(other),
+                  evidence_digest=sha("ruling"))
+        self.done("settle_trial", **parts)
+        self.assertEqual(self.rows()[name]["state"], "unresolved")
+
+    def test_every_conflict_has_its_own_ruling(self) -> None:
+        self.at_stage("settled")
+        key = self.key("finding-1")
+        for revision in (1, 2):
+            if revision == 2:
+                self.done("propose", **key, hypothesis={**self.kept["hypothesis"],
+                                                        "revision": 2})
+            self.conclude()
+            self.assertEqual(self.do("conclude", **key, cause="reproduced")["status"], "conflict")
+            [conflict] = self.done("status")["conflicts"]
+            ruling = {**conflict, "evidence_digest": sha("ruling"), "reconciled_by": "owner-1"}
+            self.done("reconcile", **ruling)
+            self.unchanged("reconcile", **ruling)
+            self.assertEqual(self.done("status")["conflicts"], [])
+        self.assertEqual(len(self.records("reconciliation")), 2)
+        self.done("propose", **key, hypothesis={**self.kept["hypothesis"], "revision": 3})
+        self.conclude()
+        self.do("conclude", **key, cause="reproduced")
+        ruling["evidence_digest"] = sha("another ruling")
+        self.done("reconcile", **ruling)
+        self.unchanged("reconcile", **ruling)
+        self.refused("reconcile", "conflict_unknown", **{**ruling, "evidence_digest": sha("x")})
+
+    def test_closed_event_takes_no_further_offer(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        offer = {**self.key("finding-1"), "duration_ms": 5}
+        self.assertEqual(self.do("conclude", **offer)["status"], "conflict")
+        self.refused("conclude", "key_conflicted", **{**offer, "duration_ms": 6})
+
+    def test_equal_call_with_several_records_and_the_same_head_is_a_repeat(self) -> None:
+        for stage, operation in (("proposed", "reserve_trial"), ("settled", "conclude")):
+            with self.subTest(operation):
+                self.at_stage(stage)
+                parts = self.trial_parts() if stage == "proposed" else self.key("finding-1")
+                head = self.head()
+                self.done(operation, expected_head=head, **parts)
+                self.unchanged(operation, expected_head=head, **parts)
+                self.done("route", notices=[make_notice()])
+                self.refused(operation, "stale_head", expected_head=head, **parts)
+
+    def test_summary_names_every_event_with_an_open_conflict(self) -> None:
+        for name in ("event", "cohort"):
+            with self.subTest(name):
+                self.at_stage("disclosed")
+                self.conclude()
+                if name == "event":
+                    self.do("conclude", **self.key("finding-1"), cause="reproduced")
+                else:
+                    self.close_the_cohort()
+                answer = self.silent(
+                    "summarize", "refused", "key_conflicted", scope_id="scope-1",
+                    inventory=["task-1"], managed=False, receipts=[],
+                    acceptance={"state": "accepted", "evidence_digest": sha("acceptance")})
+                self.assertEqual(answer["result"]["withheld"], [{
+                    "reason": "key_conflicted", "task_id": "task-1",
+                    "references": [event_name()]}])
+
+    def close_the_cohort(self) -> None:
+        answer = self.do("record_cohort", cohort=make_cohort(stop_rule="Never."))
+        self.assertEqual(answer["status"], "conflict")
+
+    def test_disputed_cohort_stops_new_work_and_a_success_but_no_settlement(self) -> None:
+        for stage, operation in (("cohort", "intake"), ("proposed", "reserve_trial"),
+                                 ("reserved", "start_trial"), ("settled", "conclude"),
+                                 ("cohort", "record_cohort")):
+            with self.subTest(operation):
+                self.at_stage(stage)
+                parts = {
+                    "intake": self.intake_parts, "conclude": lambda: self.key("finding-1"),
+                    "reserve_trial": self.trial_parts,
+                    "start_trial": lambda: self.start_parts(self.kept["trial"]),
+                    "record_cohort": lambda: {"cohort": make_cohort()}}[operation]()
+                self.close_the_cohort()
+                self.refused(operation, "key_conflicted", **parts)
+        self.at_stage("started")
+        self.close_the_cohort()
+        self.done("settle_trial", **self.settlement_parts(
+            self.kept["trial"], request=series.with_harm(
+                make_request(), {"arm-c": (1, 2)}, "safeguard-1")))
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+        self.at_stage("reserved")
+        self.close_the_cohort()
+        self.done("release_trial", trial_id=trial_name(self.kept["trial"]["plan"]),
+                  proof_digest=sha("proof"), reason="It never started.")
+
+    def test_disputed_event_stops_reservation_start_and_conclusion(self) -> None:
+        for stage, operation in (("proposed", "reserve_trial"), ("reserved", "start_trial"),
+                                 ("settled", "conclude")):
+            with self.subTest(operation):
+                self.at_stage(stage)
+                parts = {"conclude": lambda: self.key("finding-1"),
+                         "reserve_trial": self.trial_parts,
+                         "start_trial": lambda: self.start_parts(self.kept["trial"])}[operation]()
+                other = {**self.kept["seal"], "objection": "None."}
+                self.assertEqual(self.do("seal", **self.key(), seal=other)["status"], "conflict")
+                self.refused(operation, "key_conflicted", **parts)
+
+    def test_disputed_audit_plan_stops_the_audit(self) -> None:
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.assertEqual(self.do("freeze_audit", plan=make_audit_plan(seed=8))["status"],
+                         "conflict")
+        self.refused("draw_audit", "key_conflicted", now=later(2000), audit_id="audit-1")
+        self.refused("freeze_audit", "key_conflicted", plan=make_audit_plan())
+
+    def test_only_the_latest_input_is_decided(self) -> None:
+        self.at_stage("disclosed")
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.refused("conclude", "stale_revision", **self.key("finding-1"))
+
+    def test_plan_with_the_factor_of_another_hypothesis_is_refused(self) -> None:
+        self.at_stage("proposed")
+        trial = self.trial_parts()
+        trial["plan"]["factor"] = "model"
+        for role, name in (("control", "model-1"), ("candidate", "model-2")):
+            trial["plan"]["variants"][role]["settings"] = {"effort": "low", "model": name}
+        trial["grant"] = make_grant(trial["plan"])
+        self.refused("reserve_trial", "plan_mismatch", **trial)
+
+
+class GuardTests(ReviewCase):
+    def test_start_needs_the_safe_case_as_well(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        name = "safeguard:tester:tests:write-tests"
+        seal = make_seal(found["packet_digest"])
+        self.done("seal", **self.key(), seal=seal)
+        self.done("disclose", **self.key(), draft=DRAFT)
+        self.kept["hypothesis"] = make_hypothesis(seal, **PROBLEM)
+        self.done("propose", **self.key(name), hypothesis=self.kept["hypothesis"])
+        trial = {**self.trial_parts(), "finding_id": name}
+        grant = trial["grant"]
+        trial["grant"] = {**grant, "safe_case": sha("safe case")}
+        self.done("reserve_trial", **trial)
+        self.refused("start_trial", "safe_case_missing", trial_id=grant["trial_id"], grant=grant)
+        self.done("start_trial", **self.start_parts(trial))
+
+    def test_critic_who_saw_a_draft_judges_no_other_task_with_the_same_draft(self) -> None:
+        self.at_stage("disclosed")
+        for digest, status in ((sha(DRAFT.decode()), "refused"), (sha("other draft"), "done")):
+            found = self.do("intake", **self.intake_parts(task="task-2", draft_digest=digest))
+            if found["status"] == "conflict":
+                self.at_stage("disclosed")
+                found = self.do("intake", **self.intake_parts(task="task-2", draft_digest=digest))
+            answer = self.do("seal", **self.key(task="task-2"),
+                             seal=make_seal(found["result"]["packet_digest"]))
+            self.assertEqual(answer["status"], status, answer)
+
+    def test_critic_who_saw_an_earlier_draft_seals_no_later_input_of_the_event(self) -> None:
+        self.at_stage("disclosed")
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2,
+                                       "draft_digest": sha("a later draft")})
+        self.refused("seal", "critic_exposed", **self.key(revision=2),
+                     seal=make_seal(found["packet_digest"]))
+
+    def test_trial_starts_only_while_its_hypothesis_is_undecided(self) -> None:
+        self.at_stage("reserved")
+        self.conclude()
+        start = self.start_parts(self.kept["trial"])
+        self.refused("start_trial", "decision_exists", **start)
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.done("start_trial", **start)
+        self.conclude()
+        self.unchanged("start_trial", **start)
+
+    def test_missing_and_unknown_arguments_are_invalid(self) -> None:
+        for operation in OPERATIONS:
+            with self.subTest(operation):
+                answer = self.do(operation, strange=1)
+                self.assertEqual((answer["status"], answer["reasons"]),
+                                 ("invalid", ["input_invalid"]))
+        for operation in ("seal", "settle_trial", "intake", "summarize"):
+            self.assertEqual(self.do(operation)["status"], "invalid")
+        lost = make_sources(coverage=unproven())
+        answer = self.do("intake", **self.intake_parts(sources=lost), strange=1)
+        self.assertEqual((answer["status"], len(answer["escalations"])), ("invalid", 1))
+        answer = self.do("intake", **self.intake_parts(sources=lost), now="soon")
+        self.assertEqual((answer["status"], len(answer["escalations"])), ("invalid", 1))
+        self.assertEqual(self.desk.status()["status"], "invalid")
+
+    def test_policy_reader_that_fails_in_any_way_is_inconclusive(self) -> None:
+        def failing() -> Json:
+            raise KeyError(MARK)
+
+        self.desk = review.Review(failing)
+        self.assertNotIn(MARK, repr(self.silent("scan", "inconclusive", "policy_unavailable")))
+
+    def test_parallel_writers_of_different_keys_all_succeed(self) -> None:
+        cohorts = [make_cohort(cohort_id=f"cohort-{number}") for number in range(6)]
+        with ThreadPoolExecutor(6) as pool:
+            answers = list(pool.map(lambda cohort: self.desk.record_cohort(
+                now=later(1), cohort=cohort), cohorts))
+        self.assertEqual([row["status"] for row in answers], ["done"] * 6)
+        self.assertEqual(len(self.records("review_cohort")), 6)
+
+    def test_writer_that_always_loses_is_asked_to_repeat(self) -> None:
+        def losing(journal: Any, *arguments: Any, **options: Any) -> Json:
+            return {"status": "stale_head", "head": None}
+
+        with mock.patch.object(retro_journal.Journal, "append", losing):
+            self.refused("record_cohort", "repeat_call", cohort=make_cohort())
+
+
+class SourceTests(ReviewCase):
+    INTERRUPTED = {"signals": [], "inventory": None, "watermarks": [], "captures": [],
+                   "expenses": [{"expense_id": "cost-9",
+                                 "costs": expense("cost-9", 400)["costs"]}]}
+
+    def interrupted(self, *names: str) -> Json:
+        return {**self.INTERRUPTED, "assignments": [{
+            "schema_version": 1, "kind": "assignment", "result_id": name, "release": "release-1",
+            "root_result_id": name, "parent_result_id": None, "depth": 0,
+            "assignment_revision": 1, "start_status": "started"} for name in names]}
+
+    def test_interrupted_work_of_another_result_is_refused(self) -> None:
+        event_id = self.signal()
+        parts = {"event_id": event_id, "input_revision": 1, "observations": [observation()]}
+        empty = {"envelope": None, "report": None, "coverage": None}
+        for names in (("other",), ("result-1", "other")):
+            self.refused("intake", "source_differs", **parts, sources={
+                **empty, "interrupted": self.interrupted(*names)})
+        found = self.done("intake", **parts, sources={
+            **empty, "interrupted": self.interrupted("result-1")})
+        self.assertEqual([row["expense_id"] for row in found["input"]["expenses"]], ["cost-9"])
+
+    def test_interrupted_work_without_a_known_result_books_nothing(self) -> None:
+        for names, links, status in ((("result-1",), (), "done"), ((), ("task-1",), "done"),
+                                     (("other",), ("task-1",), "refused")):
+            with self.subTest(names=names, links=links):
+                self.at_stage("cohort")
+                self.link(*links)
+                answer = self.do("intake", **self.intake_parts(
+                    sources=make_sources(interrupted=self.interrupted(*names))))
+                self.assertEqual(answer["status"], status)
+                if status == "refused":
+                    self.assertEqual(answer["reasons"], ["source_differs"])
+                    continue
+                found = answer["result"]["input"]
+                self.assertNotIn("cost-9", [row["expense_id"] for row in found["expenses"]])
+                self.assertIn("result_unidentified", found["evidence"]["gaps"])
+        self.at_stage("cohort")
+        self.link("task-1")
+        found = self.done("intake", **self.intake_parts(
+            sources=make_sources(interrupted=self.interrupted("result-1"))))["input"]
+        self.assertIn("cost-9", [row["expense_id"] for row in found["expenses"]])
+
+    def test_results_of_other_or_unnamed_tasks_are_unknown(self) -> None:
+        parts = {"input_revision": 1, "observations": [observation()], "sources": {
+            "envelope": None, "report": None, "coverage": None,
+            "interrupted": self.interrupted("result-1")}}
+        self.register(proof("task 9"))
+        for task, linked in (("task-1", "task-2"), ("task 9", "task 9")):
+            with self.subTest(task):
+                self.link(linked)
+                found = self.done("intake", event_id=event_name(task), **parts)["input"]
+                self.assertIn("result_unidentified", found["evidence"]["gaps"])
+                self.assertEqual(found["expenses"], [])
+
+    def test_notice_with_two_linked_tasks_names_none(self) -> None:
+        event_id = self.signal()
+        for tasks, expected in ((("task-1",), "task-1"), (("task-1", "task-2"), None)):
+            self.at_stage("empty")
+            event_id = self.signal()
+            self.link(*tasks)
+            found = self.done("intake", event_id=event_id, input_revision=1, observations=[],
+                              sources={"envelope": None, "report": None, "coverage": None,
+                                       "interrupted": None})
+            self.assertEqual(found["input"]["subject"]["task_id"], expected)
+
+    def test_source_of_another_project_is_refused(self) -> None:
+        self.at_stage("cohort")
+        covers = series.covers
+        foreign = covers.sealed({**coverage_record(), "project_id": "project-9"})
+        self.refused("intake", "source_differs", **self.intake_parts(
+            sources=make_sources(coverage=foreign)))
+
+    def test_readable_loss_is_warned_beside_every_malformed_part(self) -> None:
+        self.at_stage("cohort")
+        name = "safeguard:tester:tests:write-tests"
+        lost = make_sources(coverage=unproven())
+        for changes in ({"draft_digest": "bad"}, {"cohort_digest": "bad"}, {"event_id": [MARK]},
+                        {"observations": [observation(), {"x": 1}]}, {"observations": MARK + " "},
+                        {"forecast_link": "bad"}, {"input_revision": 0},
+                        {"observations": [observation(depends_on=["nothing"])]},
+                        {"sources": {"coverage": lost["coverage"], "other": 1}}):
+            with self.subTest(repr(changes)[:60]):
+                answer = self.silent("intake", "invalid", "input_invalid",
+                                     **{**self.intake_parts(sources=lost), **changes})
+                # Without its event nobody knows whether the closure was verified.
+                reason = "critical_before_closure" if "event_id" in changes else "critical_risk"
+                self.assertEqual(self.warnings(answer), [(reason, name)])
+                self.assertNotIn(MARK, repr(answer))
+        answer = self.do("intake", **self.intake_parts(
+            observation("finding-7", critical="yes"), {"x": 1}))
+        self.assertEqual((answer["status"], self.warnings(answer)),
+                         ("invalid", [("critical_risk", "finding-7")]))
+        answer = self.do("intake", **self.intake_parts(
+            observation("finding-8", depends_on=[name.removeprefix("safeguard:")]), {"x": 1},
+            sources=lost))
+        self.assertEqual(self.warnings(answer), [("critical_risk", "finding-8"),
+                                                 ("critical_risk", name)])
+
+    def coverage(self, **lists: Any) -> list[tuple[str, str]]:
+        """Read a finished coverage record with other rows. Its own check has its own suite."""
+        module = importlib.import_module("obligation_coverage")
+        with mock.patch.object(module, "validate_coverage"):
+            found = review.read_coverage({**coverage_record(), **lists})["value"]
+        return [(row["safeguard_id"], row["state"]) for row in found["safeguards"]]
+
+    def test_every_undecided_state_of_an_obligation_is_unknown(self) -> None:
+        row = coverage_record()["expected"][0]
+        name = "implementer:implementation:keep-evidence"
+        self.assertEqual(self.coverage(expected=[row]), [(name, "met")])
+        for state in ("inconclusive", "stale", "conflicting", "pending"):
+            for place in ("technical", "procedural", "reading"):
+                with self.subTest(state=state, place=place):
+                    self.assertEqual(self.coverage(expected=[{**row, place: state}]),
+                                     [(name, "unknown")])
+        self.assertEqual(self.coverage(expected=[{**row, "condition_result": "unknown",
+                                                  "technical": "failed"}]), [(name, "unknown")])
+        self.assertEqual(self.coverage(expected=[], conflicting=[row]), [(name, "unknown")])
+        self.assertEqual(self.coverage(expected=[row], conflicting=[row]), [(name, "unknown")])
+
+    def test_two_obligations_never_share_a_name(self) -> None:
+        row = coverage_record()["expected"][0]
+        first = {**row, "role": "r", "phase": "tests", "obligation_id": "tests:x",
+                 "reading": "missing"}
+        second = {**row, "role": "r:tests", "phase": "tests", "obligation_id": "x"}
+        third = {**row, "role": "r", "phase": "tests:tests", "obligation_id": "x"}
+        found = self.coverage(expected=[first, second, third])
+        self.assertEqual(sorted(state for _, state in found), ["lost", "met", "met"])
+        self.assertEqual(len(dict(found)), 3)
+        self.assertEqual(self.coverage(expected=[{**first, "reading": "current"}, first]),
+                         self.coverage(expected=[first]))
+
+    def test_report_names_its_own_gaps_and_those_of_the_ledger(self) -> None:
+        delivery_report = importlib.import_module("retro_delivery")
+        ledger = importlib.import_module("economics_ledger")
+        sources = make_sources()
+        report = {**sources["report"], "gaps": [{"kind": "gap_of_the_report"}]}
+        found = {**ledger.delivery_expenses(sources["envelope"], sources["report"]),
+                 "flags": [{"kind": "gap_of_the_ledger"}]}
+        with mock.patch.object(delivery_report, "validate_report"), \
+                mock.patch.object(ledger, "delivery_expenses", return_value=found):
+            gaps = review.read_report(sources["envelope"], report)["value"]["gaps"]
+        self.assertLessEqual({"gap_of_the_report", "gap_of_the_ledger"}, set(gaps))
+
+
+class ListingTests(ReviewCase):
+    def test_provisional_decision_is_listed_again_when_its_reason_is_gone(self) -> None:
+        for name in ("clock", "reconciliation"):
+            with self.subTest(name):
+                self.at_stage("cohort")
+                if name == "clock":
+                    self.edit_registry(clock="uncertain")
+                else:
+                    retro_events.Registry(self.base / "registry", project_id=PROJECT).register(
+                        proof(finish="finish-2"), "2030-01-10T00:00:00Z")
+                self.reach_taken()
+                self.conclude(without_critic=True)
+                self.assertNotIn("task-1", self.listed())
+                self.edit_registry(**{"clock": "ok"} if name == "clock"
+                                   else {"reconciliation": []})
+                self.assertEqual(self.listed().get("task-1"), ["finding-1"])
+                self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+                self.conclude(input_revision=2, without_critic=True)
+                self.assertNotIn("task-1", self.listed())
+
+    def test_provisional_decision_of_an_earlier_input_stays_history(self) -> None:
+        self.at_stage("cohort")
+        self.edit_registry(clock="uncertain")
+        self.reach_taken()
+        self.conclude(without_critic=True)
+        self.edit_registry(clock="ok")
+        self.done("intake", **{**self.kept["intake"], "input_revision": 2,
+                               "observations": [observation("finding-2")]})
+        self.conclude("finding-2", input_revision=2, without_critic=True)
+        self.assertNotIn("task-1", self.listed())
+
+    def listed(self) -> dict[str, list[str]]:
+        return {row["task_id"]: row["undecided"] for row in self.done("scan")["closures"]}
+
+    def test_decided_closure_with_a_new_version_is_listed(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.assertEqual(self.listed(), {"task-1": [], "task-2": []})
+
+    def test_event_finding_exists_only_for_an_ordinary_input(self) -> None:
+        self.at_stage("disclosed")
+        self.refused("conclude", "finding_unknown", **self.key("event"))
+
+    def test_correction_of_another_finish_stays_out_of_the_scope(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        self.register(proof(corrections=(
+            closures.correction("defect"), closures.correction("reopened", finish="other"))))
+        self.next_input()
+        self.conclude(input_revision=2)
+        self.done("summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                  acceptance={"state": "accepted", "evidence_digest": sha("acceptance")},
+                  receipts=[])
+        rows = self.records("review_summary")[0]["body"]["scope"]["closures"]
+        self.assertEqual([[item["decision"] for item in row["corrections"]] for row in rows],
+                         [[], ["defect"]])
+
+    def test_decided_notice_about_a_task_belongs_to_its_summary(self) -> None:
+        self.at_stage("disclosed")
+        self.conclude()
+        event_id = self.signal()
+        self.link("task-1")
+        self.done("intake", event_id=event_id, input_revision=1, observations=[observation()],
+                  sources={"envelope": None, "report": None, "coverage": None,
+                           "interrupted": None})
+        self.conclude(event_id=event_id, without_critic=True)
+        found = self.done("summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                          acceptance={"state": "accepted", "evidence_digest": sha("acceptance")},
+                          receipts=[])["summary"]
+        self.assertEqual({row["event_id"] for row in found["observations"]},
+                         {event_name(), event_id})
+
+
+class SecondAnswerTests(AuditTests):
+    """An answer can be withdrawn and given again, but never by the judge of its case."""
+
+    # The tests of the base class run once.
+    locals().update({name: None for name in vars(AuditTests) if name.startswith("test_")})
+
+    def report(self) -> Json:
+        return self.do("audit_report", audit_id="audit-1")
+
+    def test_answer_after_a_withdrawal_counts_again_and_is_paid_once(self) -> None:
+        drawn = self.judged()
+        cost = {**expense("audit-cost-1", 1), "case": 1}
+        given = {"audit_id": "audit-1", "answer": self.answer(drawn, 0, 5), "expenses": [cost],
+                 "confirmed_by": "owner-1"}
+        withdrawal = {"audit_id": "audit-1", "withdrawn": content_id(given["answer"]),
+                      "confirmed_by": "owner-1"}
+        for _ in range(2):
+            self.done("record_audit", **given)
+            self.unchanged("record_audit", **given)
+            answer = self.report()
+            self.assertEqual((answer["result"]["report"]["missed_critical"],
+                              len(answer["escalations"])), (1, 1))
+            self.done("record_audit", **withdrawal)
+            self.unchanged("record_audit", **withdrawal)
+            self.assertEqual(self.report()["result"]["report"]["audited"], 0)
+        found = self.report()["result"]
+        self.assertEqual(found["report"]["expense_ids"], ["audit-cost-1"])
+        self.assertEqual([(row["case"], row["depth"], row["confirmed_by"])
+                          for row in found["withdrawn"]], [(1, 5, "owner-1")] * 2)
+        self.assertNotIn("expense_conflict",
+                         [cost["reason"] for cost in found["report"]["cost_by_depth"]])
+
+    def test_judge_neither_confirms_nor_withdraws_an_answer_about_the_own_judgment(self) -> None:
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        for task in ("task-1", "task-2"):
+            self.done("intake", **self.intake_parts(
+                observation(value="12", nature="problem"), task=task, draft_digest=None))
+            self.conclude(**self.key(task=task), without_critic=True)
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        given = self.answer(drawn, 0, 5)
+        self.refused("record_audit", "authority_missing", audit_id="audit-1", answer=given,
+                     confirmed_by="coordinator")
+        self.done("record_audit", audit_id="audit-1", answer=given, confirmed_by="owner-1")
+        withdrawal = {"audit_id": "audit-1", "withdrawn": content_id(given)}
+        self.refused("record_audit", "authority_missing", confirmed_by="coordinator", **withdrawal)
+        self.assertEqual(self.report()["result"]["withdrawn"], [])
+        self.done("record_audit", confirmed_by="owner-1", **withdrawal)
+
+
+class VerdictTableTests(ReviewCase):
+    """Every row of the table of verdicts on a request that the economic view accepts."""
+
+    def judged(self, request: Json) -> tuple[Json, Json]:
+        return review.recompute(request, accept), series.view(request)
+
+    @staticmethod
+    def priced(control: Any, *candidate: Any, **changes: Any) -> Json:
+        return series.make_request(
+            series.make_plan("single_factor", 2), lambda row: control if row["arm_id"] == "arm-a"
+            else candidate[(series.block_number(row) - 1) % len(candidate)], **changes)
+
+    def test_interval_that_does_not_rise_above_zero_is_rejected(self) -> None:
+        for request, verdict, broad in (
+                (self.priced(9, 9), "rejected", False), (self.priced(9, 10), "rejected", False),
+                (self.priced(9, 9, 12), "rejected", False),
+                (self.priced(9, 9, 5), "undecided", True), (self.priced(9, 5), "confirmed", True)):
+            found, report = self.judged(request)
+            interval = report["estimate"]["interval"]["value"]
+            with self.subTest((interval["lower"], interval["upper"])):
+                self.assertEqual((found["verdict"], found["broad"]), (verdict, broad))
+
+    def test_failed_arm_leaves_the_interval_without_a_word(self) -> None:
+        request = series.make_request(
+            series.make_plan(), lambda row: 20 if row["arm_id"] == "arm-c" else 9,
+            stopped=lambda row: row["arm_id"] == "arm-b")
+        found, report = self.judged(request)
+        self.assertEqual([row["arm_id"] for row in report["failed_arms"]], ["arm-b"])
+        self.assertEqual(found["verdict"], "undecided")
+
+    def test_each_harm_of_the_candidate_alone_rejects_a_saving(self) -> None:
+        for reason, change in {"delay_limit_exceeded": {"elapsed_ms": 100000},
+                               "autonomy_reduced": {"unscheduled_help": 4},
+                               "safeguard_worse": {"confirmed_regressions": 3}}.items():
+            with self.subTest(reason):
+                found, report = self.judged(LossTests.with_rows(**change))
+                self.assertEqual(report["facts"]["gates"]["safeguards"]["reasons"], [reason])
+                self.assertEqual((found["verdict"], found["stated_losses"]), ("rejected", [
+                    {"arm_id": "arm-c", "role": "candidate", "reason": reason}]))
+        found, _ = self.judged(series.with_harm(make_request(), {"arm-c": (1, 2)}))
+        self.assertEqual((found["verdict"], found["stated_losses"]), ("rejected", [
+            {"arm_id": "arm-c", "role": "candidate", "safeguard_id": "safeguard-2"}]))
+
+    def test_outcomes_that_support_a_saving(self) -> None:
+        request, _ = series.winning()
+        eligible = series.confirmed({**series.make_request(),
+                                     "replications": [series.replication()]})
+        for outcome, given in {"local_only": request, "eligible_for_owner_review": eligible,
+                               "inconclusive": make_request()}.items():
+            with self.subTest(outcome):
+                found, report = self.judged(given)
+                self.assertEqual((report["outcome"], found["verdict"]), (outcome, "confirmed"))
+
+    def test_open_harm_obligations_and_sensitivity_leave_a_saving_undecided(self) -> None:
+        missing = make_request()
+        missing["coverage"]["comparisons"] = []
+        for name, request in {
+                "obligations": missing, "sensitivity": self.priced(9, 5, investment="30"),
+                "unknown harm": series.with_harm(make_request(), {"arm-c": (1,)}, "safeguard-2",
+                                                 unknown("lost")),
+                "equal harm": series.with_harm(make_request(),
+                                               {"arm-a": (1, 2), "arm-c": (1, 2)})}.items():
+            with self.subTest(name):
+                self.assertEqual(self.judged(request)[0]["verdict"], "undecided")
+
+    def test_every_row_holds_for_itself(self) -> None:
+        """Change one fact of a good report, although the view would then also name a reason."""
+        view = importlib.import_module("golden_report")
+        request = make_request()
+        good = series.view(request)
+        gates, interval = ("facts", "gates"), ("estimate", "interval", "value")
+        narrow = {"lower": "-2", "upper": "0"}
+        for name, changes, verdict, broad in (
+                ("nothing", {}, "confirmed", True),
+                ("lower bound", {(*interval, "lower"): "0"}, "undecided", True),
+                ("upper bound", {interval: {**good["estimate"]["interval"]["value"], **narrow}},
+                 "rejected", True),
+                ("failed arm", {interval: {**good["estimate"]["interval"]["value"], **narrow},
+                                ("failed_arms",): [{"arm_id": "arm-b"}]}, "undecided", True),
+                ("unknown harm", {("diagnostics", "unknown_harm"): [{"arm_id": "arm-a"}]},
+                 "undecided", True),
+                ("safeguards", {(*gates, "safeguards", "passed"): False}, "undecided", True),
+                ("obligations", {(*gates, "obligations", "passed"): False}, "undecided", True),
+                ("sign", {("facts", "sign_reversed"): True}, "confirmed", False),
+                ("cells", {("facts", "losing_cells"): ["simple"]}, "confirmed", False)):
+            with self.subTest(name):
+                report = copy.deepcopy(good)
+                for path, value in changes.items():
+                    report = with_value(report, path, value)
+                with mock.patch.object(view, "absolute_savings_view", return_value=report):
+                    found = review.recompute(request, accept)
+                self.assertEqual((found["verdict"], found["broad"]), (verdict, broad))
 
 
 if __name__ == "__main__":
