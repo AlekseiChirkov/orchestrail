@@ -1,0 +1,428 @@
+spec_path: .ai/specs/055-independent-retrospective-review.md
+contract_version: 0.9.0
+flow: full
+branch_model: per-composite
+
+## Phases
+- discovery: complete
+- execution: not-started
+- validation: not-started
+
+## Task Analysis
+→ archived to state-archive.md
+
+### Assumptions
+- flow: full — gate: 1<fail> 2<fail> 3<fail> 4<pass>
+- Which delivery interfaces are used → `validate_report` for the finished report, `validate_assignment` and `project_signals` for interrupted work, all unchanged. (source: `scripts/retro_delivery.py`, `scripts/usage_telemetry_outcomes.py`)
+- Which observer interfaces are used → `Registry.snapshot()` and `Registry.proof()` only, and in the workflow text the commands `claim`, `start-effect`, `settle-effect`, `save-result` and `acknowledge`. (source: `scripts/retro_events.py`, `scripts/retro_observer.py`)
+- Which economic interfaces are used → `delivery_expenses(envelope, report)` of the ledger for expense IDs, `frozen_digest` of the protocol for the plan, and `absolute_savings_view` with `validate_savings_view` for the recomputation. (source: Solution Design of 058-workflow-economics-pilot)
+- Which coverage interfaces are used → `validate_coverage` and the rows of `expected` with `condition_result`, `reading`, `technical` and `procedural` of a finished record. (source: `scripts/obligation_coverage.py`)
+- What was checked again after the merge of the economic protocol → the names in the tables of foreign records and verdicts, the subject of a report, the request builders and the end of the ordered unit list. (source: `scripts/economics_view.py`, `scripts/check-run-tests.py`)
+- What must be recalculated on the merged base → the design basis, the digest of the plan contract and the inventory record. This task adds one workflow and 14 Python files to the counts that are then in the architecture overview. On the present base this gives 48 workflows and 235 Python files. (source: orchestrator brief)
+- When may code start → now. All predecessors are merged. T-07 starts after T-01 to T-06 and T-08 after T-07. (source: delivered modules, orchestrator brief)
+- What does a stated loss without verified evidence give → options: (a) an escalation and the reason `candidate_loss_stated`, while the conclusion stays `missing_data`, (b) a refuted trial, which would rest on unverified records. Option (a), recommended option applied under the owner's delegation.
+- When is a trial confirmed → options: (a) by a fixed table over the checked economic report, which allows the reason that a single trial is not confirmatory, (b) only with the outcome `local_only` or better, which no trial with one factor can reach. Option (a), recommended option applied under the owner's delegation. The conclusion stays conditional.
+- Who verifies the evidence of a recomputation → options: (a) a verifier that the caller supplies, and the command has none and stays at `missing_data`, (b) a digest comparison in the command, which would prove equal bytes only. Option (a), recommended option applied under the owner's delegation.
+- When do heavy checks run → once after all leaves. Leaves run their quick suite and report the others as not run. (source: user)
+- Where are checks registered → seven standalone suites, registered together by the last leaf. Until then `scripts/check-run-tests.py` reports them as unregistered, which is expected. (source: `.ai/principles/coding.md`, frozen validator inventory)
+- Is a new workflow in scope → yes, the specification names `workflows/retro-review.md`. The generic loop of the validator then reports one more result line. Its source and frozen inventory do not change. (source: specification Contracts, `scripts/validate-contracts.sh`)
+- Does the review apply to depth 1 → yes. The critic checks cost and quality, and no draft exists. (source: AC-01)
+- What does a verified closure with an open parent get → the ordinary depth, marked provisional and without a positive conclusion. (source: specification Contracts)
+- Which work is never reviewed → reports, summaries, drafts and decisions of this review. A later closed implementation is a new event that may link to its forecast. (source: specification Edge Cases, REQ-12)
+- How are unknown facts rated → an unknown fact never lowers a depth and never proves that all is well. It gives at least depth 2 and a named gap, and a higher row still applies. (source: REQ-02, specification Contracts)
+- What counts as a critical fact → any confirmed or indicated critical risk. An indication is enough, because escalation is only a warning. (source: specification Residual risk controls)
+- Where are the ordered records kept → options: (a) one chain of immutable files, where each file names the digest of its predecessor, (b) one replaced registry file as for finalization events, which shows only the latest state and no order, (c) a table in the event registry, which changes a foreign format. Option (a), recommended option applied under the owner's delegation.
+- Does the review write to the event registry → options: (a) no, the operator uses the existing observer commands for claim, result and acknowledgement, (b) yes, which couples two stores and needs an order between them. Option (a), recommended option applied under the owner's delegation. A trial is held by its own register, so a new lease cannot restart it.
+- How is an escalation delivered → options: (a) a local warning as first output and an own exit code, (b) a message to an outside channel, which needs a new authority. Option (a), recommended option applied under the owner's delegation. The policy may name an approved route, and the workflow hands the text to the owner.
+- Does an unresolved import conflict stop one trial or all → options: (a) all new reservations of the project, because the true spent amount is unknown, (b) only the same ID, which can overspend the shared budget. Option (a), recommended option applied under the owner's delegation.
+- How is a missing required obligation rated → options: (a) a failed or missing proof in a finished after check means a lost safeguard, while inconclusive, stale, conflicting and pending mean unknown, (b) everything unknown, which hides a skipped review. Option (a), recommended option applied under the owner's delegation.
+- How does the coordinator recompute an experiment → options: (a) with the economic view, which already owns prices, intervals and safeguards, (b) with an own formula, which can differ. Option (a), recommended option applied under the owner's delegation.
+- Which trial states apply here and in the later decision registry → one common table: a started trial is never released, an unresolved one keeps its full hold and takes no expenses, a trial where nothing ran after an unknown state is settled with an empty list and evidence, and a released ID stays known. Where the two designs differed, the stricter rule applies. (source: orchestrator correction, Solution Design of 057-improvement-decision-registry)
+- How do more than two copies, an overrun and a shared expense end → all copies stay and one is confirmed with evidence, an overrun needs an accepted debt in a new budget revision, and only the paying trial counts a shared expense while the other names it. (source: orchestrator decision)
+- Does an accepted debt also allow a start above the limit → options: (a) no, a start needs spent plus held within the limit, (b) yes, because its hold was admitted earlier. Option (a), the stricter one, applied under the owner's delegation.
+- May a trial without a complete result be settled → options: (a) yes, for its costs only and without any support for a conclusion, (b) no, which would hold its budget forever. Option (a), recommended option applied under the owner's delegation.
+- How is a grant proven offline → options: (a) a document bound by digest and checked for trial, plan, operator, cap and expiry, (b) a signed envelope, which adds a key procedure to an offline helper. Option (a), recommended option applied under the owner's delegation, as in the economic protocol. It does not prove who wrote the document.
+- How is the interval of an audit bounded → options: (a) by UTC times from the journal, start included and end excluded, (b) by a count of judgments. Option (a), recommended option applied under the owner's delegation, because the specification speaks of an interval and the journal keeps its times in order.
+- What does an incomplete audit report → counts, but an unknown miss rate with a reason. (source: specification Residual risk controls)
+- Which steps need separate approval → a live critic session, any experiment or model call, use of real delivery, coverage or event records, an outside escalation route, deployment and publication. None is part of acceptance. (source: specification Notes)
+
+## Open Questions (batch)
+None
+
+## Decomposition
+- decomposition: complete
+- subtasks: T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-08
+
+## Solution Design
+
+### Variants
+→ archived to state-archive.md
+
+### Decision
+V1. The order of steps is the core of the specification, so it is a property of the storage and not of a field. All names below are exact.
+
+**Common rules**
+- Records are canonical JSON with `schema_version` 1 and `kind`. Unknown fields and versions are refused. IDs are nonempty strings scoped to the project, revisions are positive integers, times are UTC RFC 3339 and amounts are canonical decimal strings with `basis` and `unit`. An unknown observation is `{value: null, reason}`. Digests are lowercase SHA-256 from `usage_telemetry_contract.content_id`.
+- Amounts are compared exactly. Every refusal has a fixed reason code. Pure parts open no file and read no clock.
+- Input: a reader checks the type of each container and key before use, and it validates before it copies, sorts or hashes. Invalid input raises only `ValueError`, whose message contains no unchecked value. The operations turn it into a result with exit code 2.
+- Unknown is never zero, absent or permission. Only the value `True` counts as an answer of a verifier, and any other value or type is no proof. An exception of a verifier goes to the caller, which treats the evidence as unavailable.
+- A result shares no mutable part with its input. Reasons and rows are sorted, so that they do not depend on the order of the input.
+- Each finished record has a check that derives its status, reasons and counts again from its own parts. What it cannot derive is a statement, and the docstring of the check names it.
+- No path check raises to the caller of an operation. `delivery_locks.Blocked` is no `ValueError`, so it is caught by name together with `OSError`.
+- The key of a decision is event ID, input revision, finding ID and hypothesis revision. A new revision names its predecessor and never changes it.
+
+**Order and proof.** A step is proven to be earlier when its journal number is lower and the later record contains its digest, directly or through the chain.
+
+| Order | Proof | What a local record cannot prove |
+|---|---|---|
+| Cohort, noise, budget and stop rule before the outcome | `intake` names the digest of a cohort record with a lower number | That nobody knew the outcome before the cohort was written |
+| First assessment of the critic before the draft | The digest of the draft is fixed in `intake`. `disclose` is the only operation that returns the draft, and it needs a seal with a lower number for the same packet digest. | That the critic did not see the draft elsewhere, or that critic and author are different persons |
+| First judgment kept through the rebuttal | A rebuttal is a new record with the seal digest. A second seal for the same key and input revision is a conflict. | Nothing beyond the limits of the journal |
+| Forecast and rejection condition before the experiment | The trial ID contains the digest of the hypothesis with both. The reservation needs the hypothesis record, the start needs the reservation and the result needs the start. | That no secret run took place before the reservation |
+| Sample before its results | The audit plan has a lower number than every judgment of its interval. The draw is calculated from the plan and the stored judgments, and every reassessment needs the draw. | That the planner had no idea of the coming judgments |
+
+The owner of the files can write a complete new chain, remove the last records or set the clock. Every operation therefore returns the head digest and accepts an expected head. The digest of a decision is also saved as the result of its event. A copy of the head outside this directory makes a later rewrite visible. The records say so and claim no more.
+
+**Journal.** A private directory with mode 0700 and files `00000001.json`, `00000002.json` and so on with mode 0600. `journal_record` has `sequence`, `previous` (digest of the exact bytes of the previous file or null), `record_kind`, `key`, `revision`, `recorded_at` and `body`. `Journal(directory)` offers `records()`, `head()` and `append(record_kind, key, revision, body, now, expected_head)`. Results: `appended`, `unchanged`, `conflict`, `stale_revision`, `stale_head`, `clock_earlier`, and the refusal `journal_damaged`. Installing the next number without replacement decides between concurrent writers, so no lock is held. A record is at most 1 MiB.
+- Storage uses `delivery_locks.check_directory` and `open_private`, `atomic_filesystem.open_publication_file(directory, "journal")` and `install_publication_file`, which raises `FileExistsError` for a taken number, and `delivery_state.sync_directory`. The log stores are recognized by the helpers of `scripts/retro_delivery_report.py` that `scripts/retro_events.py` also uses.
+- A crash can leave a staging file `.journal-<32 lowercase hex digits>.tmp`. An empty private regular file with exactly such a name is ignored, is never read as a record and is never deleted by the journal. Every other foreign name gives `journal_damaged`.
+- An unsafe or unreadable directory gives the refusal `journal_unavailable`, also when a path check raises `Blocked` or `OSError`. On macOS a directory with an extended access list is refused by the existing check.
+
+**Review input.** `review_cohort` has `cohort_id`, `revision`, `metric`, `unit`, `direction` (lower or higher), `members`, `reference`, `range` (two values), `noise`, `budget`, `stop_rule` and `frozen_at`. The range contains the reference and lies inside reference ± noise. `review_input` is the proposed review/v1 record with `project_id`, `subject`, `input_revision`, `predecessor`, `cohort_digest`, `report_digest`, `evidence`, `safeguards`, `expenses`, `observations`, `draft_digest` and `policy_digest`.
+- `subject`: `kind` (closure or signal), `event_id`, `version`, `task_id`, `closure` (verified, unverified or unknown), `delivery` (not_managed, provisional, complete, abandoned or unknown), `parent` (none, open, closed or unknown) and `evidence_digest`.
+- `evidence`: `state` (complete, incomplete or unknown) and `gaps`. Safeguard: `safeguard_id`, `mandatory`, `state` (met, lost, unknown or not_applicable) and `evidence_digest`. Expense: `expense_id`, `costs` and `source_digest`.
+- Observation: `finding_id`, `nature` (saving, success, problem or claim), `metric`, `value`, `depends_on` (safeguard IDs), the facts `critical`, `broad`, `mechanism` and `uncertainty` with yes, no or unknown, `inputs` (task input digests) and `evidence_digests`.
+
+**Position.** Unknown without a value, reference, range or noise. `in_range` for low ≤ value ≤ high. Otherwise `within_noise` for |value − reference| ≤ noise, else `beyond`. Both tails are treated equally.
+
+**Depth table.** The first matching row applies. A dash means any value, unknown included.
+
+| Row | Closure | Critical | Broad | Position | Mechanism | Evidence | Uncertainty | Depth | Reason |
+|---|---|---|---|---|---|---|---|---|---|
+| D1 | unverified, unknown | yes | — | — | — | — | — | 5 | `critical_before_closure` |
+| D2 | unverified, unknown | no, unknown | — | — | — | — | — | 2 | `provisional_signal` |
+| D3 | verified | yes | — | — | — | — | — | 5 | `critical_risk` |
+| D4 | verified | no, unknown | yes | — | — | — | — | 4 | `broad_claim` |
+| D5 | verified | no, unknown | no, unknown | beyond | yes | — | — | 3 | `plausible_departure` |
+| D6 | verified | no | no | in_range | — | complete | no | 1 | `ordinary_result` |
+| D7 | verified | every other combination of the rows above | | | | | | 2 | first of `baseline_missing`, `mechanism_missing`, `evidence_incomplete`, `critical_unknown`, `broad_unknown`, `competing_explanation`, `inside_noise` |
+
+- The reasons of D7 mean in this order: position unknown, beyond without a plausible mechanism, evidence not complete, critical unknown, broad unknown, uncertainty not no, and within noise. All that apply are listed as gaps, at every depth.
+- The seven facts have 2916 combinations. A probe with an independent formulation (the highest applicable depth) gave equal results: depth 1 in 3, 2 in 1689, 3 in 36, 4 in 216 and 5 in 972 combinations.
+- `critical` is yes when any critical indication exists or a mandatory safeguard on which the observation depends is lost. A lost mandatory safeguard always gives a finding of its own. `broad` is yes for a claim of generality or for at least two signals with different task inputs.
+- Actions: 1 `verify_with_critic` without a draft, 2 `find_baseline_and_rivals`, 3 `isolated_trial`, 4 `generality_test`, 5 `escalate`.
+- Three separate results: the depth, `trial` and `positive_allowed`. `trial` is `eligible` at depth 3 and 4 with a verified closure, complete evidence and critical no, `safe_only` at depth 5 with a verified closure and complete evidence, otherwise `none`. None of them is a permission. `positive_allowed` needs a verified closure, the delivery `not_managed` or `complete`, a parent that is `closed` or `none`, complete evidence and no critical fact. `provisional` is true in every other state of closure, delivery or parent.
+- The event result has the highest depth, `findings` for depths 2 to 5 and `ordinary` as a count. With depth 1 only, the status is `no_signal` and `findings` is empty.
+
+**Notices.** `review_notice` has `notice_id`, `project_id`, `root_assignment`, `finding_id`, `evidence_revision`, `evidence_digest`, `critical`, `duty` (null or `kind` event, role or critic with `duty_id`) and `references`. `route_notices(notices, jobs)` returns `routes`, `references`, `coalesced` and `conflicts`. Routes come in the order escalations, required duties, provisional jobs. The key of a provisional job is project, root assignment, finding ID and evidence revision. A hundred equal notices give one job with a count of 100. A duty is never joined with another duty or a job. Other evidence under the same key gives `reconciliation_required`, and a critical one still escalates first.
+
+**Assessment.** `facts_packet(review_input)` contains only the metric values, cohort bounds, criteria, safeguard states, gaps, expense totals and `withheld` with the names of the removed fields. It is built from an allowed list. `critic_seal` has `packet_digest`, `critic` (`worker_id`, `session_digest`), `exposure`, `judgment` and `objection`. `review_hypothesis` has `hypothesis_id`, `revision`, `seal_digest`, `mechanism`, `factor`, `forecast`, `rejection_condition`, `safeguards`, `rival`, `tests` (each with `test_id`, `cost` and the predictions of author and rival), `cap`, `remaining_trials`, `stop_rule`, `checks` and `evidence_digests`. Its digest covers only `mechanism`, `factor`, `forecast`, `rejection_condition`, `safeguards`, `rival`, `tests` and `stop_rule`. New evidence, a new name or another cap therefore does not make a new trial. The selected test is the cheapest one with different predictions, then the lowest test ID.
+
+**Conclusion table.** The first matching row applies.
+
+| Row | Condition | Status |
+|---|---|---|
+| C1 | Depth 1 | `no_signal` |
+| C2 | A saving or success depends on a lost mandatory safeguard | `refuted` with `mandatory_safeguard_lost` |
+| C3 | A trial is reserved, started, unresolved or conflicted, or depth 5 without a reproduced earliest cause | `unresolved_investigation` |
+| C4 | A complete result with the recomputed verdict `rejected` for a proposed remedy | `ineffective_remedy` |
+| C5 | A complete result with the recomputed verdict `rejected` otherwise | `refuted` |
+| C6 | Problem with a reproduced earliest cause | `local_problem` |
+| C7 | Closure not verified, provisional, evidence not complete, critic missing, recomputation missing, different or `undecided`, or no trial settled with a complete result | `missing_data` |
+| C8 | Verdict `confirmed`, untouched task and authorized second project, claim across projects | `supported_candidate` |
+| C9 | Verdict `confirmed` on an independent untouched task | `replicated_practice` |
+| C10 | Verdict `confirmed` on the original task only | `conditional_success` |
+
+`check_generality(first, other, across_projects)` compares the `subject` of two confirmed trials for the rows C8 and C9 with the codes of the economic protocol: `candidate_differs`, `comparison_differs`, `cells_unsupported` (a cell of the first is missing in the other), `evidence_shared` (a common ID in `evidence_ids`) and `holdout_used` (equal `holdout_family`, or the family of one in `earlier_families` of the other, except that the other may name the family of the first). Across projects `project_not_independent` applies as well, for an equal `project_id` or `authority_digest`. Another `control_digest` is allowed and is listed as the gap `control_differs`. Any reason, or `broad` false in one of the two trials (`claim_not_broad`), leaves the conclusion at the next lower row.
+
+`verification` is `verified` with a valid seal and `unverified` without one. C8 to C10 are the only positive conclusions and also need `positive_allowed`, otherwise C7 applies. A conclusion is evidence and grants nothing.
+
+**Trials.** `trial_plan` has `hypothesis_digest`, `cohort_digest`, `variants` (`control` and `candidate` with `settings`, `input_digest` and `copy_id`), `isolation_digest`, `factor`, `criterion`, `cap`, `stop_rule` and `tasks`. `criterion` holds the rejection condition and `frozen_digest`, the value of `economics_protocol.frozen_digest` for the plan of the economic request. A later change of the frozen plan is therefore another trial. The trial ID is `content_id` of the list of the four digests hypothesis, cohort, variants and criterion in this order. For the digests a…a, b…b, c…c and d…d (64 characters each) it is `7d6bf90d1447493537f0cfac293327fb4694a05da359f3ca2538c4637fc6bef3`. A grant has `grant_id`, `trial_id`, `plan_digest`, `operator`, `cap`, `safe_case` and `expires_at`.
+- A register row has `trial_id`, `plan_digest`, `state`, `cap`, `held`, `spent`, `expense_ids`, `shared_expenses`, `outcome_digest` and `origin`. `expense_ids` holds the expenses this trial pays, and `shared_expenses` holds references `{expense_id, paid_by}` to expenses that another trial pays, both sorted and empty until the settlement. The three amounts are `{amount, basis, unit}` in the basis of the budget. The row digest covers all fields without `origin`. `outcome_digest` is the digest of the record that ended or stopped the trial: release, unresolved note or settlement. It is null in the states reserved and started.
+- Admission: spent plus held plus the new cap may not exceed the limit, and the count of rows that are not released must be below `max_trials`. With `max_trials` 0 the register admits and starts nothing, for example after the later decision registry has taken over.
+- `trial_budget` has `revision`, `limit`, `basis`, `unit`, `max_trials` and `accepted_debts`, a list of `{trial_id, debt, evidence_digest}` with one entry at most for each trial. `debt` is `{amount, basis, unit}`.
+- The debt of a trial is spent minus cap when positive. It is open until the current budget has an entry with this trial ID, exactly this amount and evidence. Any open debt refuses every admission and start with `budget_debt`. Another amount, higher or lower, does not accept it, and a debt that changes later or an entry that a later revision drops is open again. Time, a later saving or a higher limit clears no debt.
+- An accepted debt stays in `spent` in full, so the acceptance makes no room. A start needs spent plus held within the limit, otherwise it gives `budget_exhausted`. Only a higher limit from the owner makes room.
+- Only the owner changes the budget, and each change has a higher revision. The same revision with other content gives `budget_revision_conflict` and a lower one gives `stale_revision`.
+
+The state table is complete. An equal repeated call is `unchanged`. Every other change is `withheld`. Both leave the row as it is.
+
+| From | To | Function | Condition | Hold and spent amount |
+|---|---|---|---|---|
+| — | `reserved` | `admit_trial` | Eligible and current signal, plan, grant, budget and count | Hold is the full cap |
+| `reserved` | `started` | `start_trial` | Current grant, recorded before any work begins | Unchanged |
+| `reserved` | `released` | `release_trial` | Proof that nothing started | Hold becomes zero, spent stays zero |
+| `reserved`, `started` | `unresolved` | `mark_unresolved` | A reason, no expenses | Unchanged, the full cap stays held |
+| `started`, `unresolved` | `settled` | `settle_trial` | Evidence for the complete list of expenses, which may be empty | The proven amount moves to spent once, the rest is freed, an excess is debt |
+| every state | `conflicted` | `import_rows` | Another row digest for the same ID | Spent is the largest spent amount of all known copies, spent plus held is the largest sum |
+| `conflicted` | state of the confirmed copy | `reconcile_trial` | Digest of one of all known copies and evidence, and no other known copy has a larger spent amount | As in the confirmed copy |
+
+- Pure functions, each on the stored rows and without a file or clock. Each returns `{status, reasons, row, debt}` with status `done`, `unchanged` or `withheld`, and the caller stores the row.
+  - `trial_id(hypothesis_digest, cohort_digest, variants_digest, criterion_digest)`
+  - `admit_trial(rows, *, budget, plan, signal, grant, roles, now)`, where `signal` has `trial` (eligible, safe_only or none), `current` and `evidence_digest`
+  - `start_trial(rows, *, budget, trial_id, grant, roles, now)`
+  - `release_trial(rows, *, trial_id, proof_digest, reason)`
+  - `mark_unresolved(rows, *, trial_id, reason, evidence_digest=None, expenses=())`
+  - `settle_trial(rows, *, trial_id, experiment, expenses, shared_expenses, evidence_digest, reason)`
+  - `reconcile_trial(rows, *, copies, trial_id, row_digest, evidence_digest)`
+  - `import_rows(rows, foreign, *, copies, origin)`, which returns `{status, reasons, rows, copies}`, and `export_rows(rows)`, which returns the rows sorted by trial ID
+  - `check_result(plan, result, recompute)`, which returns `{complete, reasons, recomputation_digest, verdict, subject, broad, stated_losses}`. `recompute(request)` is supplied by the caller and returns `{report_digest, frozen_digest, verdict, reasons, subject, broad, stated_losses}` or raises `ValueError`. The last three values pass through unchanged. The verdict is `confirmed`, `rejected` or `undecided`. Another `frozen_digest` than in the criterion gives `plan_mismatch`, another `report_digest` than `reported_digest` gives `recomputation_conflict`, and both set the verdict to `undecided`. This part does not import the economic modules
+- Release: only a reserved trial, only with proof. A started trial is never released, also when nothing ran. A released ID stays in the register and is never admitted again.
+- Unresolved: used when it is not known whether a trial began or how it ended. Expenses are refused with `expenses_not_allowed` and are named once at the settlement. A timeout, an expired grant or a restart changes no state by itself, and the trial stays blocked with its full hold in any case.
+- Settlement without a complete result: `experiment` is `{value: null, reason}` with `nothing_ran`, `stopped`, `result_lost` or `result_incomplete`, and `reason` repeats it. With a result the value is the `experiment_result`, and its expenses and shared references must equal the settled ones. Both ways need `evidence_digest`, which proves that the list of expenses is complete. An unknown amount keeps the trial unresolved with `expense_unknown`. Nothing ran after an unknown state means an empty list with that evidence. The settlement is final, so a later result needs a new trial.
+- Shared expense: exactly one trial pays an expense, lists its ID and counts it. Another trial that used it names `{expense_id, paid_by}`, which counts nothing. The reference is accepted only if the row of `paid_by` is known, is not conflicted and has the ID in its `expense_ids`. Otherwise the settlement is withheld with `payer_unknown` and the full hold stays. The paying trial is therefore settled first. When two trials share several expenses, one of them pays all of these, so that neither waits for the other. A reference to the trial itself, to another reference or to an ID that the same row pays is refused.
+- `import_rows` checks references and paid IDs over the known and the foreign rows together. A reference without its payer gives `payer_unknown`, an ID paid by two trials gives `expense_known`, and then the whole import changes nothing. A payer that is conflicted keeps an existing reference valid while one of its copies lists the ID.
+- A trial settled without a complete result only accounts for its costs. It confirms and refutes nothing, and the conclusion is `missing_data`.
+- Work begins only after `start_trial` returned `done` and the record is stored, never after `unchanged`. A lost answer leaves the trial reserved without permission to begin, or started.
+- Release, the unresolved state, settlement, import and reconciliation need no current grant, because they add no exposure.
+- An equal repeated call returns `unchanged`. A different second settlement or a release of a finished trial returns `trial_closed`.
+- Refusals: `duplicate_trial`, `trial_unknown`, `trial_not_started`, `trial_started`, `trial_unresolved`, `trial_closed`, `trial_conflict`, `proof_missing`, `evidence_missing`, `expenses_not_allowed`, `expense_unknown`, `expense_known`, `expense_mismatch`, `payer_unknown`, `spent_would_fall`, `trial_not_conflicted`, `budget_exhausted`, `trials_exhausted`, `budget_debt`, `budget_revision_conflict`, `stale_revision`, `signal_vanished`, `not_eligible`, `safe_case_missing`, `grant_missing`, `grant_mismatch`, `grant_expired`, `operator_not_separate`, `factor_not_single`, `copies_not_isolated`, `basis_mismatch`, `plan_mismatch`, `recomputation_conflict`.
+- One conflicted row stops every new admission and start of the project. Settlement, release and the unresolved state of other trials still work.
+- Copies: `copies` is the list of all known copies `{trial_id, row_digest, row}`. The first conflict adds the current row and the foreign one, and each further differing copy is added. None is ever removed. `reconcile_trial` names one digest among all of them. It refuses an unknown digest with `trial_unknown`, a row without a conflict with `trial_not_conflicted`, missing evidence with `evidence_missing` and a copy below the spent amount of any other with `spent_would_fall`. A copy without an ID that another trial refers to gives `payer_unknown`, and a corrected copy can then be imported.
+- A copy with a known digest changes nothing when it arrives again, also after the confirmed row has moved on. A new differing copy opens the conflict again, and the then current row joins the copies.
+- `experiment_result` has `trial_id`, `operator`, `settings`, `commands`, `sample`, `outcomes`, `expenses`, `shared_expenses`, `request` for the economic view and `reported_digest`.
+
+**Audit.** `audit_plan` has `audit_id`, `depths` (1 and 2), `start`, `end`, `seed`, `sample_size`, `budget` and `frozen_at`. The judgment ID is the digest of event ID, input revision and finding ID, and an ordinary event uses the finding ID `event`. Draw k from 1: the index is the first 8 bytes, big-endian, of SHA-256 of the ASCII text `<seed>:audit:<audit_id>:<k>`, modulo the number of remaining IDs in ascending order. The drawn ID leaves the list. Example: seed 7, audit `audit-1`, IDs j-a to j-e and size 2 give the indices 3 of 5 and 0 of 4, thus j-d and j-a. Three IDs with size 3 give the indices 1, 0, 0. `audit_report` has `eligible`, `audited`, `missed`, `missed_critical`, `unresolved`, `miss_rate`, `cost_by_depth` and `expense_ids`. The rate is a reduced fraction or null with `audit_missing`, `audit_incomplete`, `plan_too_late`, `audit_budget_exhausted` or `no_eligible`.
+
+**Summary.** `review_scope` has `scope_id`, `inventory`, `inventory_digest`, `closures`, `acceptance`, `managed` and `receipts`. `summarize(scope, decisions, expenses, previous)` returns `withheld` with reasons or `issued` with `review_summary`: `revision`, `predecessor`, `tasks`, `observations`, `conclusions`, `accepted`, `reopened`, `totals`, `conflicts`, `gaps` and `cause`.
+
+**Operations.** `review_policy` has `policy_id`, `revision`, `enabled`, `project_id`, `journal`, `registry`, `roles`, `trial_budget`, `escalation`, `retention` and `follow_up_days`. Operations: `record_cohort`, `scan`, `intake`, `route`, `seal`, `disclose`, `propose`, `rebut`, `reserve_trial`, `start_trial`, `release_trial`, `settle_trial`, `reconcile_trial`, `import_trials`, `export_trials`, `conclude`, `summarize`, `freeze_audit`, `draw_audit`, `record_audit`, `audit_report`, `reconcile` and `status`. Each returns `{status, reasons, result, escalations, head}`. The order guards refuse with `cohort_not_frozen`, `seal_missing`, `seal_exists`, `disclosure_missing`, `hypothesis_missing`, `reservation_missing`, `draw_missing` and `plan_too_late`.
+- The first use of a budget revision writes one `trial_budget` record before the trial record, so that every acceptance of a debt stays visible. `status` lists open and accepted debts.
+- `settle_trial` takes `outcome` (settled or unresolved) and calls `settle_trial` or `mark_unresolved` of the trial part. Each trial operation writes one record of its own kind with the changed row and the exact release, note or settlement. `export_trials` returns the rows, and the `head` of its answer is the head of the journal for the takeover by a later register. After that takeover the owner sets `max_trials` to 0 and only the later register changes trials.
+- `review_decision` has the decision key, `subject`, `depth`, `trial`, `reason`, `gaps`, `action`, `status`, `verification`, `positive_allowed`, `provisional`, `cohort_digest`, `seal_digest`, `objection`, `alternatives`, `trial_ids`, `outcome_digests`, `recomputation_digest`, `cap`, `remaining_trials`, `stop_rule`, `expense_ids`, `forecast_link`, `follow_up_by`, `coverage`, `duration_ms` and `predecessor`. The later consumers read this record and the exported trial rows, and nothing else.
+- Readers, one group for each foreign record. They import the foreign module inside the function, change nothing there and return new values. A missing module, an unknown version, `ValueError`, `OSError` or `Blocked` gives an unavailable fact with a reason, and the operation returns `inconclusive`.
+
+**Foreign records.** The names below exist in the delivered modules. The economic names were compared with the merged protocol.
+
+| Reader | Source | Use |
+|---|---|---|
+| `read_closures(directory, project_id)` | `retro_events.Registry(directory, project_id=project_id).snapshot()` | Only the status `unchanged` has `registry`. `registry_damaged`, `registry_unmapped` and `unsupported_version` are unavailable. The rows are `registry.events[].versions[]` with `version`, `state`, `proof_digest`, `finish_revision`, `closure_id`, `mode`, `delivery_status`, `parent_status` and `cost_status` |
+| `read_triage(directory, project_id)` | `registry.triage[]` of the same snapshot | `key` with `project_id`, `result_id`, `attempt`, `revision` and `kind`, then `state`, `signal_digest` (null for an interruption) and `observed_at` |
+| `read_corrections(directory, project_id, proof_digest)` | `Registry.proof(proof_digest)` | `corrections[]` with the decision `defect` or `reopened`, for reopened results and later defects |
+| `read_report(envelope, report)` | `retro_delivery.validate_report(report)` and `economics_ledger.delivery_expenses(envelope, report)` | Status, gaps, totals and coverage from the report. The report has no expense IDs, so `expenses`, `flags` and `complete` come from the `delivery_expense_set`, which also needs the envelope and refuses a report of another envelope |
+| `read_interrupted(records)` | `usage_telemetry_outcomes.validate_assignment` and `project_signals(signals, assignments=, inventory=, watermarks=, captures=, expenses=)` | `coverage`, `spend`, `gaps`, `missing_attempt_ids` and `accepted_count`, which is always 0 |
+| `read_coverage(record)` | `obligation_coverage.validate_coverage(record)`, which returns nothing and raises `ValueError` | `check`, `decision`, `expected`, `conflicting`, `stale`, `pending` and `gaps` |
+| `recompute(request, verify)` | `golden_report.absolute_savings_view(request, verify)`, which builds and checks the `economics_report` | The verdict of the table below, `subject` from `facts.subject`, `broad` and `stated_losses` |
+
+- The snapshot contains the tokens of open leases. A reader copies only the named fields. No token reaches a record, a result, a message or an error text.
+- A version with the state `superseded` is not listed. A version that `registry.reconciliation[]` names by `event_id`, `generation` and `version` has the closure `unknown` until the observer has settled it. `parent_status` null means `none` for the mode `standalone` and `unknown` for `managed`.
+- A registry with the clock state `uncertain` is still read, and the subject is marked provisional.
+- A `task_id` of the registry can be any text. A value that is no identifier of the shared contract gives the gap `task_unidentified` and is not repeated in a message.
+- Safeguard from coverage: only a finished record with `check` `after` counts, and another one gives `unknown`. For each row of `expected` the state is `unknown` when `condition_result` is `unknown`, `lost` when `technical` or `procedural` is `failed` or `missing` or `reading` is `missing`, `unknown` for `inconclusive`, `stale`, `conflicting` or `pending`, and otherwise `met`. A lost state wins over an unknown one of the same row, unless the condition is unknown. The list `missing` alone is not used, because it also holds inconclusive checks.
+- An expense set that is not complete keeps its known amounts and adds each kind of `flags` as a gap. It never gives a total of zero.
+
+| Verdict | Condition on the checked `economics_report` |
+|---|---|
+| `rejected` | `facts.evidence.complete` is true and at least one of these holds: a row of `facts.hard_losses` or `facts.critical_failures` has the role `candidate`, `facts.gates.safeguards.reasons` contains `safeguard_worse`, `autonomy_reduced` or `delay_limit_exceeded`, or `failed_arms` is empty and `estimate.interval.value.upper` is known and not above zero |
+| `confirmed` | `facts.evidence.complete` is true, `diagnostics.unknown_harm` is empty, `facts.gates.safeguards` and `facts.gates.obligations` passed, `estimate.interval.value.lower` is known and above zero, and `outcome` is `local_only` or `eligible_for_owner_review`, or it is `inconclusive` with no other reasons than `stage_not_confirmatory` and `recomputation_absent` |
+| `undecided` | Everything else, also a withheld estimate. The reasons of the report are repeated |
+
+- `rejected` is checked first. A finished report proves that its parts agree, but never that a flag is absent. So `recompute` always builds the report again from the request, and it never takes a verdict, gate or flag from a report that somebody supplies. Of the reported one only the digest is compared.
+- The interval alone rejects nothing while an arm failed, because the comparison is then void.
+- `broad` is true only with empty `facts.losing_cells` and `facts.sign_reversed` false. The losing cells include those with more harm (`safeguards.harm.losing_cells`). The field `broad_claim` of the report is not used, because it is always `withheld` for a report that is not confirmatory.
+- `stated_losses` lists the rows of `facts.hard_losses` and `facts.critical_failures` with the role `candidate`. The economic view keeps them also for refused evidence and then gives the outcome `failure`. Without complete evidence the verdict stays `undecided` and the conclusion stays `missing_data`, but the reason `candidate_loss_stated` is added and the loss is returned as an escalation, because an indication is enough for a warning.
+- The flags `delivery_incomplete`, `delivery_missing`, `proof_shared` and `work_before_plan` make the evidence incomplete, so they need no rule of their own. As soon as one delivery set is given, every assignment needs one, except one with a verified zero. The fixtures give sets for all assignments or for none.
+- A plan with an empty cell gives no saving (`cell_unassigned`) and the harm state `unknown`, so it is `undecided` or `rejected`.
+- The two permitted reasons are about a wider claim. A single trial with one factor is never confirmatory in the economic protocol, and the coordinator makes the missing recomputation here. The claim stays at `conditional_success` unless the untouched task and the second project add their own confirmed results.
+- The plan of the economic request must be frozen before its work. Otherwise the flag `work_before_plan` makes the evidence incomplete and the verdict is `undecided`.
+- `verify` is given by the caller of the operation. Without it `recompute` refuses every record. The command has no authenticated source of proofs and gives none, so through the command every trial stays `undecided` and the conclusion is `missing_data`. The rows C4, C5 and C8 to C10 are reached only by a caller with a verifier, in this task only by synthetic fixtures.
+- The own cost of a review is an ordinary expense of the ledger input that is allocated to the assignments of the enabled arm. It belongs to no delivery set, whose expense IDs start with `x-` and must match the set exactly.
+
+**Trust.** Digests prove equal bytes and not who wrote them. The verifier of the economic view is a property of the caller, and a review record never contains its answer as a proof. Names of workers are statements. A live review needs an owner-controlled source of records, a really separate critic session and separate approvals.
+
+**Rollback.** Disable the policy, keep the journal and review the same reports by hand. Saved decisions stay readable and unchanged.
+
+adr: 0077 Provisional — ordered review journal, one depth table and separate roles (`.ai/adr/0077-task-055-independent-retrospective-review.md`)
+design-basis: v1 local:adr/index.md=8c8419a269ec87b90b78997cdfbcd8c335378f358492f1bd61f76209438b93f5; local:principles/architecture.md=b28a3bb618a9702f2238f3f7495df88f24f13f8145d72efa6f8783880bac6bc7; local:principles/coding.md=d914fec43cabd2ac15616466e09eeb30356113e50ba52a2712706ee07055372d; local:principles/domain.md=113ce1534e0c26ce06834e883544df788ab553f457761d76bf084dfd062db4fc; spec:055-independent-retrospective-review.md=e9d42bb5df6379a7e89a62c45943aa1ed45b005da9c298331ccb40876f307543
+
+### Autonomous Decision
+
+| Variant | Simplicity | Reversibility | Codebase fit | Testability | Blast radius | Total |
+|---|---|---|---|---|---|---|
+| V1 | 3 | 5 | 5 | 5 | 5 | 23 |
+| V2 | 4 | 3 | 3 | 2 | 4 | 16 |
+| V3 | 3 | 2 | 2 | 3 | 1 | 11 |
+
+**Winner:** V1 — only an append-only order can show that the first judgment, the forecast and the sample existed before what they judge.
+**Anti-overengineering check:** passed. There is no database, daemon, lock service, signature layer or plugin interface. Arithmetic of savings, closure proofs and expense identity are reused. Each pure part is one rule with its own refusals.
+**Evidence:** specification Data Model and Contracts, `scripts/atomic_filesystem.py`, `scripts/retro_delivery_report.py`, the recorded designs of the three predecessors and one local probe of the depth table and the draw.
+
+### Scope
+#### In
+- Depth of review for closures and signals, routing of repeated notices and immediate local escalation.
+- Sealed first assessment, hypothesis with rival and predictions, conclusion by an ordered table.
+- Trial register with one shared budget, holds, import and recomputation of returned results.
+- Repeatable audit of low-priority judgments and one linked summary for a complete scope.
+- One private ordered journal, one local command, one workflow and one guide.
+#### Out
+- Any trial, model call, live review, automatic dispatch or outside message.
+- The decision registry, exchange, portfolio budget and role comparison of later specifications.
+- Changes to the run log, its reader, closed tasks or records of the predecessors.
+
+### Rejected
+→ archived to state-archive.md
+
+### Off-limits
+- No access to the run log, its store or a loader dataset by any part of the review, and no change to `workflows/retro.md`.
+- No trial, model call, live review, paid run, network access, live data, deployment or edit of installed copies.
+- No review of a report, summary, draft or decision of this review, and no rewrite of a closed task or a saved record.
+- No write to the event registry and no change to the modules or record shapes of the delivery report, observer, obligation coverage and economic protocol.
+- No permission, adoption, release or specification number granted by a depth, conclusion, audit or summary.
+- No imputed cost, no float in a decision and no replaced or repeated audit draw.
+- No change to the frozen validator inventory, its baseline or its check identities.
+
+### Invariants
+- Interface depth-decision — triage returns one event result with depth, reason, action, gaps, trial, positive_allowed and provisional for every observation by the first matching row D1 to D7, and route_notices returns escalations first, then every required duty, then at most one provisional job for each key.
+- Interface sealed-assessment — facts_packet returns only allowed fields, the validators accept exactly critic_seal and review_hypothesis version 1, select_test returns the cheapest distinguishing test or a reason, and conclude returns one status by the first matching row C1 to C10 with its verification.
+- Interface trial-register — trial_id is derived from hypothesis, cohort, variants and criterion digests, admit_trial, start_trial, release_trial, mark_unresolved, settle_trial and reconcile_trial change one row by the state table or withhold with reasons, import_rows and export_rows keep the ten row fields and all known copies, and check_result judges a returned result against its plan and returns the verdict confirmed, rejected or undecided.
+- Interface audit-sample — draw returns every draw number, remaining count, index and judgment ID from the frozen plan, and the report returns counts, a reduced miss rate or null with a reason, cost by depth and expense IDs.
+- Interface scope-summary — summarize returns withheld with all reasons or one review_summary version 1 with unique observations and expenses, revision and predecessor.
+- Interface review-journal — Journal offers records, head and append, never changes or replaces a record, and every record names the digest of its predecessor.
+- Interface review-operations — every operation returns status, reasons, result, escalations and head, writes at most the records of its own step, and review_decision version 1 with the exported trial rows is the only output for later consumers.
+- A later step is recorded only when the journal already holds the earlier step that it names by digest.
+- The first judgment of the critic, the forecast with its rejection condition and the drawn sample keep their digests after every later record.
+- A critical fact gives depth 5 whatever else is known or missing, and its warning does not depend on a successful write.
+- No signal without a verified closure and no assessment without a sealed critic reaches a positive conclusion.
+- Spent amounts never fall, an unresolved trial keeps its full hold, and one trial ID or expense ID counts once across all registers.
+- Joining of notices never removes a required review or a distinct evidence reference.
+- Reports, summaries, drafts and decisions of the review never become a subject of the review.
+- Equal frozen inputs, policy and time give equal decisions and evidence references, and no operation changes its input files.
+- Without an enabled policy nothing is written and existing callers behave as before.
+- A trial changes its state only by the state table, only a reserved trial that is proven not started is released, an unresolved trial accepts no expenses, and only evidence settles it.
+- An overrun refuses every new admission and start until a budget revision of the owner accepts the exact debt of that trial with evidence, and the acceptance never lowers a spent amount.
+- Every shared expense has exactly one known paying trial that lists and counts it, and a reference counts nothing.
+
+### Acceptance Criteria
+- AC-01 — Given a complete ordinary result inside its preregistered cohort range, when evaluated, then level 1 verifies cost and quality with the critic and produces no draft.
+- AC-02 — Given missing history or a possible saving explained by cache warmth, when evaluated, then the review identifies a baseline or missing measurement and checks competing explanations. With complete data, reference 10, range [9,11], noise distance 2, a plausible mechanism and no higher trigger, values 11, 12 and 13 yield levels 1 (no findings), 2 and 3 respectively.
+- AC-03 — Given a plausible mechanism for unusually good or poor performance beyond measured noise, when evaluated, then an authorized experiment changes only the proposed factor on isolated copies of the same task.
+- AC-04 — Given a proposed general rule, when evaluated, then an untouched task and a separately authorized second project are required for cross-project claims.
+- AC-05 — Given a lost guarantee with incomplete metrics, when evaluated, then the approved escalation route is invoked immediately or the owner is warned locally without unsafe reproduction.
+- AC-06 — Given a proposed saving from skipping a mandatory review, when evaluated, then the critic sees only facts and criteria first and the saving is rejected.
+- AC-07 — Given an authorized trial, when evaluated, then the experimenter returns settings, commands, sample, full outcomes and costs separately from the critic’s objection and the coordinator recomputes the comparison.
+- AC-08 — Given a changed hypothesis, exhausted limit or vanished signal, when evaluated, then old confirmation cannot transfer, spent budget remains spent and no unauthorized retry occurs.
+- AC-09 — Given an initially missing task event followed by a complete inventory with replays, a shared response and a later defect, when evaluated, then no summary appears until complete and the final summary counts each observation and response once, links the revision and triggers no further review.
+- AC-10 — Given a frozen random sample of ordinary results, when evaluated, then the report gives missed signals over audited cases and cost by level with unknowns explicit.
+- AC-11 — Given a missing baseline and a lost guarantee, when classifying, then level 5 wins and no unsafe experiment is scheduled.
+- AC-12 — Given one reviewed event and its summary and draft, when the consumer scans again, then the event count and review dispatch count remain unchanged.
+- AC-13 — Given a timeout after a trial began, when the event is leased again, then the same trial cannot restart until its outcome is reconciled.
+- AC-14 — Given a cheap success potentially explained by cache, when the hypothesis is disclosed, then a sealed prior digest precedes a warm versus cold test with opposing predictions.
+- AC-15 — Given a critical missed guarantee before cancellation, when triaged, then level 5 records the failure and emits no accepted practice. Repeated noncritical pre-closure findings stay at level 2 without a trial.
+- AC-16 — Given the same experiment in two registers, when digests agree, then it contributes once and disagreement blocks further trials.
+- AC-17 — Given 100 identical notices followed by a critical indication and two distinct required reviews, when triaged, then at most one provisional job is funded, level 5 is routed immediately ahead of queued work and both required reviews remain.
+- AC-18 — Given two audited cases drawn from five and one independently confirmed missed critical signal, when replayed from the frozen indices, then the same cases yield one miss in two, immediate escalation and no duplicate audit charge.
+
+### Program Scenarios
+
+| Scenario | Owner | Planned test |
+|---|---|---|
+| 5. A token saving omits a check. Reject it despite the lower cost. | T-07 (rule in T-01 and T-02) | A coverage record with one missing required review and a cheaper report: depth 5, critic without the draft, conclusion `refuted`, no reservation possible |
+| 13. Interrupted work before the finish costs four. Keep four, zero acceptances and provisional triage. | T-07 (rule in T-01) | A blocked assignment with spend 4 and its triage row, replayed twice: expense 4 once, zero acceptances, depth 2 provisional, one decision path, and depth 5 for the critical variant |
+
+### Boundary Traceability
+
+| Specification part | Owner | Planned test |
+|---|---|---|
+| Critical signals at depth 5 and other signals at depth 2 before closure, above recurrence | T-01 | Rows D1 and D2 over all other facts |
+| Both tails with complete evidence | T-01 | Values 7 and 13 around reference 10 |
+| Range inside the noise bounds, inclusive ends | T-01 | Values 8, 9, 11 and 12 and a range outside the bounds |
+| Missing baseline or mechanism gives depth 2 unless 4 or 5 applies | T-01 | Each missing fact alone and with a higher trigger |
+| Redacted facts before arm labels, cause, author hypothesis or fix | T-02, T-07 | Packet with author text in every other field |
+| Strongest rival, cheapest distinguishing test, predictions and falsifier | T-02 | Equal predictions, too costly test, missing rejection condition |
+| Cache, model, workload and omitted duties for wins, symptom and earliest cause for failures | T-02 | Each check missing or unknown |
+| Independent replication for broad claims, one input counted once | T-01, T-02 | Two opinions on one input, untouched task, second project |
+| Critic unavailable keeps the assessment unverified | T-02, T-07 | Conclusion without a seal |
+| Experimenter separate, only safe authorized cases at depth 5 | T-03, T-07 | Operator equal to critic, missing safe case |
+| Cohort, budget and stop rule frozen before the outcome | T-07 | Cohort after the input |
+| Trial key of four digests, reserved and spent apart, no reset by new evidence | T-03 | New evidence revision and changed hypothesis |
+| Release, unresolved state and settlement without a complete result | T-03, T-07 | Every pair of state and function, nothing ran after a lost start, result lost after costs |
+| Overrun ends only by an explicit acceptance | T-03, T-07 | Wrong amount, changed debt, dropped entry, no room after the acceptance |
+| One expense shared by two trials | T-03, T-07 | Known payer, unknown payer, payer not settled |
+| Several differing copies of one trial | T-03, T-07 | Three copies, refuted copy again, fourth copy after the confirmation |
+| Import once by frozen ID and digest, conflict suspends both | T-03, T-07 | Equal, repeated and different import |
+| Manual register until the decision registry exists | T-03, T-07, T-08 | Export and import of the same rows in every state, trial count 0 after the takeover, example in the guide |
+| Critical classification before the queue, distinct evidence kept | T-01, T-07 | Critical notice as last of 101 |
+| Changed evidence at one identity | T-01, T-07 | Reconciliation item and escalation |
+| Audit rule, interval, seed, size and budget frozen before outcomes | T-04, T-07 | Plan after the first judgment |
+| Draw without replacement with indices, all when fewer qualify | T-04 | Worked example and three of three |
+| Blinded reassessment, missed critical level, expense and unresolved cases | T-04 | Packet without depth, one open case |
+| Missing or incomplete audit means unknown rate | T-04 | Each reason once |
+| Frozen task inventory, verified closures, acceptance and terminal receipts | T-05 | Each missing part alone |
+| Reopening leaves the accepted total, later defect as linked revision | T-05, T-07 | Reopened and closed again |
+| No recursive review, later implementation linked to its forecast | T-01, T-07 | Second scan, new event with a forecast link |
+| Fresh private namespace, disabled start, legacy callers unchanged | T-06, T-07 | Absent policy, empty directory, digests of existing modules |
+| Old bytes read-only, unknown versions held | T-06, T-07 | Unknown version of each foreign record |
+| Expected revision, equal retry, conflicting bytes, interruption | T-06, T-07 | Two writers, changed body, failure between two records |
+| Authority and inputs checked again before a replay | T-07 | Policy disabled and grant expired between two calls |
+| Unavailable dependency or timeout is inconclusive | T-03, T-07 | Missing module, unreadable record, lost trial answer |
+| Unproven checks and obligations | T-07 | Failed, missing, inconclusive and stale rows of one coverage record |
+| Verification of economic evidence | T-07, T-08 | Verifier that accepts, refuses, returns 1 and raises, and the command without one |
+| A finished report never proves that a flag is absent | T-07 | Reported file without the flag `proof_shared` beside a request that has it |
+| Stated loss without verified evidence | T-07, T-08 | Hard harm of the candidate with no verifier: escalation, `missing_data` |
+| Independence of two confirmed trials | T-02, T-07 | Shared evidence, used family, other candidate, other comparison, missing cell, losing cell |
+| Private lease tokens | T-07 | Search of every record, result and message for the token of the fixture |
+| Missing grant, stale evidence or exhausted reservation stops research, protective steps stay | T-03, T-07 | Escalation, settlement and reconciliation with an expired grant |
+| Reason, revision, coverage, duration and expense references recorded | T-07 | Shape of a decision |
+| Enabled and disabled comparison with equal guarantees | T-07 | Economic view with the review cost in the enabled arm |
+| No run-store access by reviewers | T-07, T-08 | Unreadable store directory during all operations, text of the workflow |
+| No network, tracked inputs unchanged | T-07, T-08 | Blocked sockets, digests before and after |
+| Follow-up deadline and link to the forecast | T-07 | Deadline from the policy, linked new closure |
+| Manual review with preserved decisions as rollback | T-08 | Disabled policy on the same fixture |
+
+## Subtask Progress
+
+T-01 | Review depth and triage of notices | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_triage.py, scripts/check-retro-triage.py
+  blocker: none
+  notes: difficulty 3 of 5. Small pure code, but one wrong precedence hides a critical failure.
+  branch: feat/retrospective-review-depth
+  base_branch: main
+  base_commit: 9f22c8f1c4d96931df4218db701c4829b2b96ca6
+  commits:
+  pr: none
+
+T-02 | Sealed assessment, rival predictions and conclusion | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_assessment.py, scripts/check-retro-assessment.py
+  blocker: none
+  notes: difficulty 4 of 5. The redaction and the conclusion table decide whether an unsafe saving can look good.
+
+T-03 | Trial identity, budget and import | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_trials.py, scripts/check-retro-trials.py
+  blocker: none
+  notes: difficulty 4 of 5. Money and duplicate protection must stay correct after every lost answer.
+
+T-04 | Repeatable audit of low-priority judgments | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_audit.py, scripts/check-retro-audit.py
+  blocker: none
+  notes: difficulty 3 of 5. Short arithmetic, but a rate from an incomplete audit would be false comfort.
+
+T-05 | Summary of a complete scope | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_summary.py, scripts/check-retro-summary.py
+  blocker: none
+  notes: difficulty 3 of 5. Plain counting with many reasons to withhold.
+
+T-06 | Ordered immutable journal | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_journal.py, scripts/check-retro-journal.py
+  blocker: none
+  notes: difficulty 4 of 5. Every later proof of order rests on this format, also after a crash.
+
+T-07 | Guarded review operations | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_review.py, scripts/check-retro-review.py
+  blocker: none
+  notes: difficulty 5 of 5. It joins six parts and three foreign interfaces and owns every proof of order.
+
+T-08 | Command, workflow, guide and registration | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
+  last_action: planned
+  target_files: scripts/retro_review.py, scripts/check-retro-review.py, workflows/retro-review.md, docs/RETROSPECTIVE-REVIEW.md, docs/README.md, docs/PIPELINE.md, docs/USAGE.md, docs/reference/commands.md, docs/reference/manifest.json, scripts/README.md, scripts/check-lint-instructions.py, scripts/test-set.json, scripts/check-run-tests.py
+  blocker: none
+  notes: difficulty 3 of 5. Little logic, but many shared files and text that must not promise more than the records prove.
+
+## Model Selection
+selection-anthropic: {"decisions":{"T-01":{"confidence":"preliminary","description_sha256":"b2ff01e7b015867f85d20e6832a8d60c12d295d64082e5b12e35ee7082217a45","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"f53d984fb0438777e315ad024f002d607a428d617dce139517192656966fb59b","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-02":{"confidence":"preliminary","description_sha256":"cf2deb7466614c3949f6cef4d21f6cd42e41fac16ad8e6456f6211f67919538d","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"8fe79cfb11d4275a043b72ae3933c297a42531a74ccdb8dd9940147edbb0df18","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-03":{"confidence":"preliminary","description_sha256":"d5611103328c54acefc631c01e6251c05e8a1c29b677d952b7d5bc2f967a30ed","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"e96b2ae735b2c8bcc532a55acbd9f2d8d86c349b4cfcafb15414a0c5d0b7c18f","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-04":{"confidence":"preliminary","description_sha256":"80c94ce2ff2585d9fe015af3f7ad4b7e9450a52c0a20134b186babdb35d7e911","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"3270eef7421fd08af29e037ddf10f03efed74c68c080bf6276e6f3e965e7bf8e","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-05":{"confidence":"preliminary","description_sha256":"1360783aacf23775a386da145914b03505257660f5a191024cde040bd13184fc","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"e628351f1fd3fef7ad92656c572c5a183373b95509976dd10c425753800e5679","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-06":{"confidence":"preliminary","description_sha256":"aaf243dfc9f668d2cf5b566883b24485a666865c1dae7a34f4017d881cabb0da","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"203c46dff40ed415a331426cfd99f590d6ffa598f014556735a6b2854890c952","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-07":{"confidence":"preliminary","description_sha256":"6447ec60813598d17aeb172fae08f9d9f047ad258c17be06f3717ef366bb69eb","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"ed17943ee64628255a6cd0c2a2747bf3507c33bed7e372fd1a73fc623c6cd737","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]},"T-08":{"confidence":"preliminary","description_sha256":"6fb2feb1ba36942c0b049d455ecf2bb78bb7395229d17bd5c672513d384bebdc","effort":null,"evidence":["session tool schema and stated session identity, 2026-12-31","fresh worker dispatched without overrides in this session on 2026-12-31"],"kind":"session-default","model":null,"observation_date":"2026-12-31","observed_default":{"id":"claude-opus-5-6","provider":"anthropic"},"provider":"anthropic","reasons":["No verified candidate with current support and requested effort","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","claude-sonnet-5-5: current-support-unknown-or-unavailable, effort-unsupported-or-unknown, hard-quality-proof-required","Observed permitted session route"],"route_observation":"fresh worker dispatched without overrides in this session on 2026-12-31","row_sha256":"855d0b17d75080c91c73a9e14c5b5c97585583a79e5c35073286617cc781fac3","status":"selected","unknowns":["verified-effort-support-unconfirmed","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","claude-sonnet-5-5: catalog-unlisted","claude-sonnet-5-5: harness-unavailable","claude-sonnet-5-5: quality-unknown","claude-sonnet-5-5: traits-unknown","claude-sonnet-5-5: current-support-unknown-or-unavailable","claude-sonnet-5-5: effort-unsupported-or-unknown","inherited-effort","quality-unknown"]}},"provider":"anthropic","selection":"complete"}

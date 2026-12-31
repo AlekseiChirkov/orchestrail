@@ -1,0 +1,462 @@
+{
+  "contract_revision": "adb44629032567613a9d8609c11a1fa5fa5fa51c0e45e638f20a15bab1c53262",
+  "evidence_revision": "65563b19e9121ec595badbe8dc7269b5057db57d0d86d15fe540103ac689e8cc",
+  "gates": [],
+  "leaves": [
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-triage.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "depth-decision"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-triage.py"
+        ],
+        "writes": [
+          "scripts/retro_triage.py",
+          "scripts/check-retro-triage.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-05",
+        "AC-11",
+        "AC-12",
+        "AC-15",
+        "AC-17"
+      ],
+      "dependencies": [],
+      "description_digest": "b2ff01e7b015867f85d20e6832a8d60c12d295d64082e5b12e35ee7082217a45",
+      "id": "T-01",
+      "invariants": [
+        "INV-1",
+        "INV-10",
+        "INV-13",
+        "INV-14",
+        "INV-15"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-05",
+        "REQ-11",
+        "REQ-12",
+        "REQ-15",
+        "REQ-17"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-assessment.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "sealed-assessment"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-assessment.py"
+        ],
+        "writes": [
+          "scripts/retro_assessment.py",
+          "scripts/check-retro-assessment.py"
+        ]
+      },
+      "criteria": [
+        "AC-04",
+        "AC-06",
+        "AC-14"
+      ],
+      "dependencies": [],
+      "description_digest": "cf2deb7466614c3949f6cef4d21f6cd42e41fac16ad8e6456f6211f67919538d",
+      "id": "T-02",
+      "invariants": [
+        "INV-2",
+        "INV-9",
+        "INV-11",
+        "INV-15"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-04",
+        "REQ-06",
+        "REQ-14"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-trials.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "trial-register"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-trials.py"
+        ],
+        "writes": [
+          "scripts/retro_trials.py",
+          "scripts/check-retro-trials.py"
+        ]
+      },
+      "criteria": [
+        "AC-03",
+        "AC-07",
+        "AC-08",
+        "AC-13",
+        "AC-16"
+      ],
+      "dependencies": [],
+      "description_digest": "d5611103328c54acefc631c01e6251c05e8a1c29b677d952b7d5bc2f967a30ed",
+      "id": "T-03",
+      "invariants": [
+        "INV-3",
+        "INV-12",
+        "INV-15",
+        "INV-17",
+        "INV-18",
+        "INV-19"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-03",
+        "REQ-07",
+        "REQ-08",
+        "REQ-13",
+        "REQ-16"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-audit.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "audit-sample"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-audit.py"
+        ],
+        "writes": [
+          "scripts/retro_audit.py",
+          "scripts/check-retro-audit.py"
+        ]
+      },
+      "criteria": [
+        "AC-10",
+        "AC-18"
+      ],
+      "dependencies": [],
+      "description_digest": "80c94ce2ff2585d9fe015af3f7ad4b7e9450a52c0a20134b186babdb35d7e911",
+      "id": "T-04",
+      "invariants": [
+        "INV-4",
+        "INV-9",
+        "INV-15"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-10",
+        "REQ-18"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-summary.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "scope-summary"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-summary.py"
+        ],
+        "writes": [
+          "scripts/retro_summary.py",
+          "scripts/check-retro-summary.py"
+        ]
+      },
+      "criteria": [
+        "AC-09"
+      ],
+      "dependencies": [],
+      "description_digest": "1360783aacf23775a386da145914b03505257660f5a191024cde040bd13184fc",
+      "id": "T-05",
+      "invariants": [
+        "INV-5",
+        "INV-12",
+        "INV-14",
+        "INV-15"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-09"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-journal.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "review-journal"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-journal.py"
+        ],
+        "writes": [
+          "scripts/retro_journal.py",
+          "scripts/check-retro-journal.py"
+        ]
+      },
+      "criteria": [],
+      "dependencies": [],
+      "description_digest": "aaf243dfc9f668d2cf5b566883b24485a666865c1dae7a34f4017d881cabb0da",
+      "id": "T-06",
+      "invariants": [
+        "INV-6",
+        "INV-8",
+        "INV-15"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": []
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-review.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "audit-sample",
+          "depth-decision",
+          "review-journal",
+          "review-operations",
+          "scope-summary",
+          "sealed-assessment",
+          "trial-register"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-review.py"
+        ],
+        "writes": [
+          "scripts/retro_review.py",
+          "scripts/check-retro-review.py"
+        ]
+      },
+      "criteria": [
+        "AC-01",
+        "AC-02",
+        "AC-03",
+        "AC-04",
+        "AC-05",
+        "AC-06",
+        "AC-07",
+        "AC-08",
+        "AC-09",
+        "AC-10",
+        "AC-11",
+        "AC-12",
+        "AC-13",
+        "AC-14",
+        "AC-15",
+        "AC-16",
+        "AC-17",
+        "AC-18"
+      ],
+      "dependencies": [
+        "T-01",
+        "T-02",
+        "T-03",
+        "T-04",
+        "T-05",
+        "T-06"
+      ],
+      "description_digest": "6447ec60813598d17aeb172fae08f9d9f047ad258c17be06f3717ef366bb69eb",
+      "id": "T-07",
+      "invariants": [
+        "INV-1",
+        "INV-2",
+        "INV-3",
+        "INV-4",
+        "INV-5",
+        "INV-6",
+        "INV-7",
+        "INV-8",
+        "INV-9",
+        "INV-10",
+        "INV-11",
+        "INV-12",
+        "INV-13",
+        "INV-14",
+        "INV-15",
+        "INV-16",
+        "INV-17",
+        "INV-18",
+        "INV-19"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-07",
+        "REQ-08",
+        "REQ-09",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-16",
+        "REQ-17",
+        "REQ-18"
+      ]
+    },
+    {
+      "checks": [
+        {
+          "argv": [
+            "python3",
+            "-I",
+            "-B",
+            "scripts/check-retro-review.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "claims": {
+        "evidence": "Target files and interface tags of the subtask description, compared with the examined sources in the task analysis.",
+        "interfaces": [
+          "review-operations"
+        ],
+        "resources": [],
+        "test_writes": [
+          "scripts/check-retro-review.py",
+          "scripts/check-lint-instructions.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ],
+        "writes": [
+          "scripts/retro_review.py",
+          "scripts/check-retro-review.py",
+          "workflows/retro-review.md",
+          "docs/RETROSPECTIVE-REVIEW.md",
+          "docs/README.md",
+          "docs/PIPELINE.md",
+          "docs/USAGE.md",
+          "docs/reference/commands.md",
+          "docs/reference/manifest.json",
+          "scripts/README.md",
+          "scripts/check-lint-instructions.py",
+          "scripts/test-set.json",
+          "scripts/check-run-tests.py"
+        ]
+      },
+      "criteria": [
+        "AC-05"
+      ],
+      "dependencies": [
+        "T-07"
+      ],
+      "description_digest": "6fb2feb1ba36942c0b049d455ecf2bb78bb7395229d17bd5c672513d384bebdc",
+      "id": "T-08",
+      "invariants": [
+        "INV-7",
+        "INV-10",
+        "INV-15",
+        "INV-16"
+      ],
+      "parent": null,
+      "repository": ".",
+      "requirements": [
+        "REQ-05"
+      ]
+    }
+  ],
+  "plan_revision": "2e6fc43032d9849b7c16e3a45e8051729793ab55542bd89ccde5562ab463432d",
+  "schema_version": 1
+}
