@@ -3174,11 +3174,11 @@ class ControllerRecoveryRepairTests(unittest.TestCase):
 
 
 CHECKPOINT_RULES = {
-    "contract-checkpoints": "Helper route",
-    "contract-checkpoint-stops": "Stop classes",
-    "contract-checkpoint-manual": "Manual route",
-    "contract-delta-operations": "Delta operations",
-    "contract-delta-policy": "Operation policy",
+    "contract-checkpoints": ["Helper route"],
+    "contract-checkpoint-stops": ["Stop classes"],
+    "contract-checkpoint-manual": ["Manual route", "External effects"],
+    "contract-delta-operations": ["Delta operations"],
+    "contract-delta-policy": ["Operation policy"],
 }
 CHECKPOINT_REGISTRIES = {
     "Checkpoint kinds": ("contract-checkpoints", "checkpoint_kinds"),
@@ -3279,11 +3279,11 @@ class ControllerWorkflowTests(unittest.TestCase):
         return result.stdout.decode("utf-8").strip()
 
     def test_rule_owners_have_exact_single_sections_and_bounded_on_demand_bodies(self) -> None:
-        for name, heading in CHECKPOINT_RULES.items():
+        for name, headings in CHECKPOINT_RULES.items():
             with self.subTest(rule=name):
                 text = self.rule(name)
                 self.assertRegex(text, r"\A---\ndescription: [^\n]+\nload: on-demand\n---\n")
-                self.assertEqual(re.findall(r"^## (.+)$", text, re.M), [heading])
+                self.assertEqual(re.findall(r"^## (.+)$", text, re.M), headings)
                 self.assertLessEqual(len(text.split()), 700, name + ": rule-size-exceeded")
 
     def test_public_registry_and_workflow_anchors_match_exactly(self) -> None:

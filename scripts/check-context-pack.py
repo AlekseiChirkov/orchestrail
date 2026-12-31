@@ -2375,6 +2375,11 @@ class ContextWorkflowContractTests(unittest.TestCase):
         )
         self.assertEqual(resume.count(quick_recovery), 1)
         resume = resume.replace(quick_recovery, "", 1)
+        heading, following = "### Verified recovery\n", "---\n\nAt every leaf stop and close also emit"
+        self.assertEqual((resume.count(heading), resume.count(following)), (1, 1))
+        self.assert_preserved(resume, heading, following,
+                              "ed67af43a59034101840226bc0519a8c3ebfc2f01f5c54d11038c4218489c39d")
+        resume = resume.replace(self.between(resume, heading, following), "", 1)
         additions = (
             ("On a non-dry-run manual stopped composite resume,",
              "For a single-repository, non-dry run"),
