@@ -21,6 +21,17 @@ Statements that this module takes as given, because the records cannot show them
 - that the caller passes all rows, all known copies and the current budget
 - that the names in `roles` belong to different persons
 - that the list of expenses is complete when `evidence_digest` says so
+
+Limits that the caller has to cover:
+
+- One register does not see another one. Two registers that both know a reserved trial can
+  each start it, and their equal started rows then merge without a trace. The caller lets
+  exactly one register start a trial.
+- A shorter task list changes the plan digest but not the trial ID, so it can hide a missing
+  outcome. The caller compares the plan digest with the row before `check_result`, which
+  itself compares the plan with the supplied grant only.
+- A confirmed older reserved copy can bring back a released trial without a new admission.
+  Its start is bound by the limit of the budget but not by a positive trial count.
 """
 from __future__ import annotations
 
@@ -73,6 +84,8 @@ BASIS_MISMATCH = "basis_mismatch"
 EVIDENCE_MISSING = "evidence_missing"
 EXPENSE_KNOWN = "expense_known"
 EXPENSE_MISMATCH = "expense_mismatch"
+GRANT_MISMATCH = "grant_mismatch"
+GRANT_MISSING = "grant_missing"
 PAYER_UNKNOWN = "payer_unknown"
 PLAN_MISMATCH = "plan_mismatch"
 TRIAL_CONFLICT = "trial_conflict"
@@ -326,16 +339,22 @@ def _check_roles(roles: Any) -> None:
         _optional(name, contract._identifier)
 
 
+def _is_other_grant(grant: Json, trial: Json) -> bool:
+    return any(grant[name] != trial[name] for name in ("trial_id", "plan_digest", "cap"))
+
+
+def _role_reasons(operator: str, roles: Json) -> set[str]:
+    names = set(roles.values())
+    return _applying({"operator_not_separate": None in names or operator in names})
+
+
 def _grant_reasons(grant: Json | None, row: Json, roles: Json, now: str) -> set[str]:
     """Compare a grant with the trial of a row. An unknown role is not separate."""
     if grant is None:
-        return {"grant_missing"}
-    names = set(roles.values())
-    return _applying({
-        "grant_mismatch": any(grant[name] != row[name]
-                              for name in ("trial_id", "plan_digest", "cap")),
-        "grant_expired": contract._instant(now) >= contract._instant(grant["expires_at"]),
-        "operator_not_separate": None in names or grant["operator"] in names})
+        return {GRANT_MISSING}
+    return _role_reasons(grant["operator"], roles) | _applying({
+        GRANT_MISMATCH: _is_other_grant(grant, row),
+        "grant_expired": contract._instant(now) >= contract._instant(grant["expires_at"])})
 
 
 def _check_authority(grant: Any, roles: Any, now: Any) -> None:
@@ -808,6 +827,16 @@ def _missing_parts(plan: Json, result: Json) -> set[str]:
         or any(amounts.get(basis) is None for amounts in costs)})
 
 
+def _operator_reasons(plan: Json, result: Json, grant: Json | None, roles: Json) -> set[str]:
+    """Check who ran the trial. An expired grant still names its operator."""
+    if grant is None:
+        return {GRANT_MISSING}
+    trial = {"trial_id": _plan_id(plan), "plan_digest": contract.content_id(plan),
+             "cap": plan["cap"]}
+    return _role_reasons(result["operator"], roles) | _applying(
+        {GRANT_MISMATCH: _is_other_grant(grant, trial) or grant["operator"] != result["operator"]})
+
+
 def _is_other_plan(plan: Json, result: Json) -> bool:
     planned = {name: plan["variants"][name]["settings"] for name in _VARIANTS}
     tasks = set(plan["tasks"])
@@ -827,29 +856,34 @@ def _check_recomputation(answer: Any) -> None:
     _json({"subject": answer["subject"], "stated_losses": answer["stated_losses"]})
 
 
-def check_result(plan: Any, result: Any, recompute: Callable[[Json], Json]) -> Json:
+def check_result(plan: Any, result: Any, recompute: Callable[[Json], Json], *, grant: Any,
+                 roles: Any) -> Json:
     """Judge a returned result against its plan with a recomputation of the caller.
 
+    A result is complete with all its parts and from the separate operator of the grant.
     The verdict, its reasons, the subject, the breadth and the stated losses are statements
-    of `recompute`. Derived here are the missing parts and the two digest comparisons.
+    of `recompute`. Derived here are the missing parts, the operator and the two digest
+    comparisons, whose own values are read before `recompute` runs.
     """
     _check_plan(plan)
     _check_result(result)
-    missing = _missing_parts(plan, result)
+    _optional(grant, _check_grant)
+    _check_roles(roles)
+    missing = _missing_parts(plan, result) | _operator_reasons(plan, result, grant, roles)
     verdict = {"complete": not missing, "reasons": sorted(missing), "recomputation_digest": None,
                "verdict": "undecided", "subject": None, "broad": False, "stated_losses": []}
     if missing:
         return verdict
     if _is_other_plan(plan, result):
         return {**verdict, "reasons": [PLAN_MISMATCH]}
+    frozen, reported = plan["criterion"]["frozen_digest"], result["reported_digest"]
     try:
         answer = recompute(copy.deepcopy(result["request"]))
     except ValueError:
         return {**verdict, "reasons": ["recomputation_missing"]}
     _check_recomputation(answer)
-    reasons = _applying({
-        PLAN_MISMATCH: answer["frozen_digest"] != plan["criterion"]["frozen_digest"],
-        "recomputation_conflict": answer["report_digest"] != result["reported_digest"]})
+    reasons = _applying({PLAN_MISMATCH: answer["frozen_digest"] != frozen,
+                         "recomputation_conflict": answer["report_digest"] != reported})
     return copy.deepcopy({
         **verdict, "reasons": sorted(reasons | set(answer["reasons"])),
         "recomputation_digest": answer["report_digest"],
