@@ -769,6 +769,41 @@ class ReportTests(AuditCase):
                                  (0, 0, 0))
 
 
+class UncountedTests(AuditCase):
+    """The caller can name answers of workers who may not audit."""
+
+    def result(self, example: Audit, *uncounted: Json) -> Json:
+        return call("audit_report", example.plan, example.judgments, example.record,
+                    example.reassessments, example.expenses,
+                    uncounted=[content_digest(row) for row in uncounted])
+
+    def test_uncounted_answer_leaves_its_case_open_and_stays_visible(self) -> None:
+        example = worked_example()
+        self.assertEqual(self.result(example), example.result())
+        found = self.result(example, example.reassessments[0])
+        report = found["report"]
+        call("validate_report", report)
+        self.assertEqual((report["audited"], report["missed"], report["unresolved"]), (1, 0, 1))
+        self.assertEqual(report["miss_rate"], unknown("audit_incomplete"))
+        self.assertEqual([row["confirmed"] for row in found["escalations"]], [False])
+        self.assertEqual(report["expense_ids"], ["cost-1", "cost-2"])
+
+    def test_equal_judgment_of_another_auditor_still_counts(self) -> None:
+        example = worked_example()
+        first = example.reassessments[0]
+        example.answer(1, 5, reviewer=person("auditor-2"))
+        found = self.result(example, first)
+        self.assertEqual((found["report"]["audited"], found["report"]["missed"]), (2, 1))
+        self.assertEqual([row["confirmed"] for row in found["escalations"]], [True])
+
+    def test_malformed_names_of_uncounted_answers_are_refused(self) -> None:
+        example = worked_example()
+        for value in (None, 7, MARKER, {MARKER: 1}, [None], [MARKER], [[MARKER]]):
+            self.refused(repr(value), lambda value=value: call(
+                "audit_report", example.plan, example.judgments, example.record,
+                example.reassessments, example.expenses, uncounted=value))
+
+
 class CostTests(AuditCase):
     def rate(self, first: str | None, second: str | None, answered: int = 2,
              limit: str = "10") -> Json:

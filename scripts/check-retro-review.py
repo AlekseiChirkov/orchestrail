@@ -113,7 +113,7 @@ def make_cohort(**changes: Any) -> Json:
     return {"schema_version": 1, "kind": "review_cohort", "cohort_id": "cohort-1", "revision": 1,
             "metric": "cost_per_result", "unit": "USD", "direction": "lower",
             "members": ["member-1", "member-2"], "reference": known("10"),
-            "range": known(["9", "11"]), "noise": known("2"), "budget": money(5),
+            "range": known(["9", "11"]), "noise": known("2"), "budget": money(100),
             "stop_rule": "Stop after two trials.", "frozen_at": "2030-01-01T00:00:00Z", **changes}
 
 
@@ -141,7 +141,7 @@ def make_hypothesis(seal: Json, **changes: Any) -> Json:
             "tests": [{"test_id": "warm-cold", "cost": money(2), "predictions": {
                 "author": {"warm": "lower", "cold": "lower"},
                 "rival": {"warm": "lower", "cold": "unchanged"}}}],
-            "cap": money(5), "remaining_trials": 2, "stop_rule": "Stop after the first pair.",
+            "cap": money(5), "remaining_trials": 10, "stop_rule": "Stop after the first pair.",
             "checks": {"cache": "possible", "model": "excluded", "workload": "excluded",
                        "omitted_duties": "excluded"},
             "evidence_digests": [sha("evidence")], **changes}
@@ -3122,7 +3122,8 @@ class RivalTests(ReviewCase):
     """Whoever saves a record between two steps of a call, its guards have read every one."""
 
     def meanwhile(self, operation: str, parts: Json, *others: tuple[str, Json],
-                  is_repeated: bool = False, is_process: bool = False) -> Json:
+                  is_repeated: bool = False, is_process: bool = False,
+                  at: int = 300) -> Json:
         """Run other calls after this one has read the journal and before its first record.
 
         With `is_repeated` a rival also saves the first record of this call after them.
@@ -3130,11 +3131,11 @@ class RivalTests(ReviewCase):
         def rival(name: str, given: Json) -> str:
             if not is_process:
                 return getattr(review.Review(lambda: self.policy), name)(
-                    now=later(300), **given)["status"]
+                    now=later(at), **given)["status"]
             return subprocess.run(
                 [sys.executable, "-I", "-B", "-c", _RIVAL, str(SCRIPTS)], check=True, text=True,
                 timeout=60, stdout=subprocess.PIPE, input=json.dumps({
-                    "policy": self.policy, "operation": name, "now": later(300),
+                    "policy": self.policy, "operation": name, "now": later(at),
                     "parts": given})).stdout.strip()
 
         real, begun = retro_journal.Journal.append, []
@@ -3147,11 +3148,11 @@ class RivalTests(ReviewCase):
                     for name, given in others:
                         self.assertIn(rival(name, given), ("done", "conflict"))
                     if is_repeated:
-                        real(journal, kind, key, revision, body, later(300), self.head())
+                        real(journal, kind, key, revision, body, later(at), self.head())
             return real(journal, kind, key, revision, body, now, head)
 
         with mock.patch.object(retro_journal.Journal, "append", slow):
-            return self.do(operation, now=later(400), **parts)
+            return self.do(operation, now=later(at + 100), **parts)
 
     def refuses(self, answer: Json, *reasons: str) -> None:
         self.assertEqual((answer["status"], answer["reasons"]), ("refused", sorted(reasons)))
@@ -3317,17 +3318,21 @@ class ReopenedTests(DisputeTests):
                 self.conclude(counted[0][0], input_revision=2)
                 self.assertEqual(self.counted(), counted)
 
-    def test_only_a_success_waits_for_the_latest_input(self) -> None:
+    def test_no_failure_stands_in_for_the_latest_input(self) -> None:
         self.at_stage("started")
         self.settle()
         self.assertEqual(self.conclude()["decision"]["status"], "refuted")
         self.next_input()
+        self.refused("summarize", "input_not_decided", **self.scope(scope_id="scope-2"))
+        self.conclude(input_revision=2)
         self.assertEqual(self.counted(), (["finding-1"], []))
         self.at_stage("settled")
         self.conclude()
         self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
         self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
         self.next_input()
+        self.refused("summarize", "input_not_decided", **self.scope(scope_id="scope-2"))
+        self.conclude(input_revision=2)
         self.assertEqual(self.counted(), (["finding-1"], []))
 
     def test_opened_finding_takes_its_last_hypothesis_again_without_a_budget(self) -> None:
@@ -3496,13 +3501,17 @@ class ReopenedTests(DisputeTests):
         self.assertLessEqual({"candidate_loss_stated", "other_hypothesis_tried",
                               "trial_missing"}, set(decision["gaps"]))
 
-    def test_summary_names_a_finding_that_waits_beside_a_decided_one(self) -> None:
+    def test_summary_waits_for_a_finding_beside_a_decided_one(self) -> None:
         self.at_stage("settled")
         self.conclude()
         self.done("summarize", **self.scope(scope_id="scope-2"))
         self.next_input(observation("finding-0"), observation())
         self.conclude("finding-0", input_revision=2)
-        self.assertEqual(self.counted(), (["finding-0"], [("finding_not_repeated", "finding-1")]))
+        answer = self.refused("summarize", "input_not_decided", **self.scope(scope_id="scope-2"))
+        self.assertEqual(answer["result"]["undecided"], [
+            {"event_id": event_name(), "finding_ids": ["finding-1"]}])
+        self.conclude(input_revision=2)
+        self.assertEqual(self.counted(), (["finding-0", "finding-1"], []))
 
     def test_repeated_hypothesis_gives_no_right_to_a_trial(self) -> None:
         self.at_stage("started")
@@ -3989,9 +3998,9 @@ class ClosedKeyTests(ReviewCase):
     def test_closed_event_takes_no_further_offer(self) -> None:
         self.at_stage("disclosed")
         self.conclude()
-        offer = {**self.key("finding-1"), "duration_ms": 5}
+        offer = {**self.key("finding-1"), "cause": "reproduced"}
         self.assertEqual(self.do("conclude", **offer)["status"], "conflict")
-        self.refused("conclude", "key_conflicted", **{**offer, "duration_ms": 6})
+        self.refused("conclude", "key_conflicted", **{**offer, "cause": "suspected"})
 
     def test_equal_call_with_several_records_and_the_same_head_is_a_repeat(self) -> None:
         for stage, operation in (("proposed", "reserve_trial"), ("settled", "conclude")):
@@ -4437,6 +4446,720 @@ class SecondAnswerTests(AuditTests):
         self.refused("record_audit", "authority_missing", confirmed_by="coordinator", **withdrawal)
         self.assertEqual(self.report()["result"]["withdrawn"], [])
         self.done("record_audit", confirmed_by="owner-1", **withdrawal)
+
+
+class LaterFactTests(DisputeTests, RivalTests):
+    """No step rests on something that a later record of the journal already contradicts."""
+
+    # The tests of the base classes run once.
+    locals().update({name: None for name in {*dir(DisputeTests), *dir(RivalTests)}
+                     if name.startswith("test_")})
+
+    ORDINARY = {"value": "10"}
+    NO_SOURCES = {"envelope": None, "report": None, "coverage": None, "interrupted": None}
+
+    def take(self, *observations: Json, revision: int = 1, **changes: Any) -> str:
+        """Take an input without a draft and return the digest of its packet."""
+        parts = {**self.intake_parts(*observations, draft_digest=None), **changes,
+                 "input_revision": revision}
+        answer = self.do("intake", **parts)
+        self.assertEqual(answer["status"], "done", answer["reasons"])
+        return answer["result"]["packet_digest"]
+
+    def judge(self, packet: str, finding_id: str = "event", revision: int = 1,
+              **parts: Any) -> str:
+        """Seal an input, decide one of its findings and return the status."""
+        self.done("seal", **self.key(revision=revision),
+                  seal=make_seal(packet, critic=worker(f"critic-{revision}")))
+        return self.conclude(finding_id, input_revision=revision, **parts)["decision"]["status"]
+
+    def waits(self, reason: str, *events: str, task: str = "task-1", **changes: Any) -> Json:
+        """Require a refused summary that names exactly these events."""
+        answer = self.silent("summarize", "refused", reason, **self.scope(**changes))
+        self.assertEqual(answer["result"]["withheld"], [
+            {"reason": reason, "task_id": task, "references": [event]} for event in events])
+        return answer["result"]
+
+    def summary(self, **changes: Any) -> Json:
+        return self.done("summarize", **self.scope(**changes))["summary"]
+
+    # Latest input
+
+    def test_every_earlier_decision_waits_for_the_latest_input(self) -> None:
+        problem = {"nature": "problem"}
+        for status, first, name, statement in (
+                ("no_signal", self.ORDINARY, "event", {}),
+                ("missing_data", {}, "finding-1", {}),
+                ("local_problem", problem, "finding-1", {"cause": "reproduced"})):
+            with self.subTest(status):
+                self.at_stage("cohort")
+                packet = self.take(observation(**first))
+                self.assertEqual(self.judge(packet, name, **statement), status)
+                before = self.summary()
+                packet = self.take(observation(**{**first, "critical": "yes"}), revision=2)
+                found = self.waits("input_not_decided", event_name())
+                self.assertEqual(found["undecided"], [
+                    {"event_id": event_name(), "finding_ids": ["finding-1"]}])
+                self.judge(packet, "finding-1", 2)
+                after = self.summary()
+                self.assertEqual((after["revision"], after["predecessor"]),
+                                 (2, content_id(before)))
+                self.assertEqual([row["finding_id"] for row in after["observations"]],
+                                 ["finding-1"])
+
+    def test_every_finding_of_the_latest_input_needs_a_decision(self) -> None:
+        self.at_stage("cohort")
+        name = "safeguard:tester:tests:write-tests"
+        packet = self.take(observation(value="12"), sources=make_sources(coverage=unproven()))
+        self.judge(packet, "finding-1")
+        self.waits("input_not_decided", event_name())
+        self.conclude(name)
+        self.assertEqual({row["finding_id"] for row in self.summary()["observations"]},
+                         {name, "finding-1"})
+
+    def test_conclusion_without_a_critic_ends_the_wait_for_a_decision(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.take(observation(critical="yes"), revision=2)
+        self.waits("input_not_decided", event_name())
+        self.conclude(input_revision=2, without_critic=True)
+        self.waits("review_missing", event_name())
+        self.judge(self.take(observation(critical="yes"), revision=3), "finding-1", 3)
+        self.summary()
+
+    def test_undecided_input_of_a_replaced_closure_has_a_way_on(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.take(observation(critical="yes"), revision=2)
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.silent("conclude", "inconclusive", "inputs_changed", without_critic=True,
+                    **self.key("finding-1", revision=2))
+        self.refused("summarize", "input_not_decided", "review_missing", **self.scope())
+        self.judge(self.take(observation(critical="yes"), revision=3), "finding-1", 3)
+        self.summary()
+
+    def test_replication_that_waits_is_no_undecided_input(self) -> None:
+        self.at_stage("proposed")
+        self.conclude()
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.assertTrue(self.done("summarize", **self.scope())["undecided"])
+
+    def test_undecided_notice_of_a_task_holds_back_only_its_scope(self) -> None:
+        self.at_stage("cohort")
+        self.register(proof("task-3"))
+        for task in ("task-1", "task-3"):
+            packet = self.take(observation(**self.ORDINARY), sources=make_sources(task),
+                               event_id=event_name(task))
+            self.done("seal", **self.key(task=task), seal=make_seal(packet))
+            self.conclude("event", **self.key(task=task))
+        notice = self.signal()
+        self.link("task-1")
+        self.take(observation(critical="yes"), event_id=notice, cohort_digest=None,
+                  sources=self.NO_SOURCES)
+        found = self.waits("input_not_decided", notice)
+        self.assertEqual([row["event_id"] for row in found["undecided"]], [notice])
+        self.summary(scope_id="scope-3", inventory=["task-3"])
+        self.conclude(event_id=notice, without_critic=True)
+        self.assertIn(notice, [row["event_id"] for row in self.summary()["observations"]])
+
+    def test_notice_that_loses_its_task_still_holds_back_its_first_one(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        notice = self.signal()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.link()
+        self.take_notice(notice, 2, is_decided=False)
+        self.waits("input_not_decided", notice)
+        self.conclude(event_id=notice, input_revision=2, without_critic=True)
+        self.summary()
+
+    # Notices that are linked late
+
+    def interrupted(self) -> Json:
+        """Return stopped work of `result-1` that has cost 4."""
+        found = SourceTests().interrupted("result-1")
+        return {**self.NO_SOURCES, "interrupted": {**found, "expenses": [
+            {"expense_id": "cost-1", "costs": expense("cost-1", 4)["costs"]}]}}
+
+    def take_notice(self, notice: str, revision: int = 1, *, is_decided: bool = True) -> None:
+        self.take(observation(), event_id=notice, revision=revision, cohort_digest=None,
+                  sources=self.interrupted())
+        if is_decided:
+            self.conclude(event_id=notice, input_revision=revision, without_critic=True)
+
+    def notices(self) -> list[tuple[str, list[str]]]:
+        return [(row["event_id"], row["undecided"]) for row in self.done("scan")["signals"]]
+
+    def amounts(self, **changes: Any) -> dict[str, str]:
+        return {row["unit"]: row["value"] for row in self.summary(**changes)["totals"]}
+
+    def test_cost_of_interrupted_work_reaches_the_summary_of_its_task(self) -> None:
+        for is_decided in (True, False):
+            with self.subTest(is_decided=is_decided):
+                self.at_stage("cohort")
+                notice = self.signal()
+                self.take_notice(notice, is_decided=is_decided)
+                self.judge(self.take(observation(**self.ORDINARY)))
+                self.assertEqual(self.amounts(), {"unit-1": "2"})
+                self.assertEqual(self.notices(),
+                                 [] if is_decided else [(notice, ["finding-1"])])
+                self.link("task-1")
+                self.assertEqual(self.notices(), [(notice, ["finding-1"])])
+                self.waits("review_missing", notice)
+                self.take_notice(notice, 2, is_decided=False)
+                self.assertEqual(self.notices(), [(notice, ["finding-1"])])
+                self.waits("input_not_decided", notice)
+                self.conclude(event_id=notice, input_revision=2, without_critic=True)
+                self.assertEqual(self.notices(), [])
+                self.assertEqual(self.amounts(), {"USD": "4", "unit-1": "2"})
+
+    def test_notice_holds_back_only_the_task_that_it_is_linked_to(self) -> None:
+        self.at_stage("cohort")
+        notice = self.signal()
+        self.take_notice(notice)
+        self.judge(self.take(observation(**self.ORDINARY)))
+        for number, tasks in enumerate(((), ("task-2",), ("task-1", "task-2")), 1):
+            with self.subTest(tasks=tasks):
+                self.link(*tasks)
+                found = self.done("summarize", **self.scope(scope_id=f"scope-{number}"))
+                self.assertEqual(found["unassigned"], [notice])
+                self.assertEqual(self.notices(), [(notice, ["finding-1"])]
+                                 if tasks == ("task-2",) else [])
+
+    def test_notice_without_a_review_is_new_work_and_holds_back_nothing(self) -> None:
+        self.at_stage("cohort")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        notice = self.signal()
+        self.link("task-1")
+        self.assertEqual(self.notices(), [(notice, [])])
+        self.summary()
+
+    def test_notice_that_was_counted_for_a_task_is_not_asked_for_another_one(self) -> None:
+        """Two names in the reviews of one event are a conflict that no later review can end."""
+        self.at_stage("cohort")
+        notice = self.signal()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.link("task-2")
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.assertEqual(self.notices(), [])
+        self.assertEqual(self.amounts(), {"USD": "4", "unit-1": "2"})
+
+    def test_undecided_notice_that_moves_to_another_task_has_a_way_on(self) -> None:
+        self.at_stage("cohort")
+        notice = self.signal()
+        self.link("task-2")
+        self.take_notice(notice, is_decided=False)
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.link("task-1")
+        self.waits("review_missing", notice)
+        answer = self.do("summarize", **self.scope(scope_id="scope-2", inventory=["task-2"]))
+        self.assertNotIn(notice, json.dumps(answer["result"]["withheld"]))
+        self.take_notice(notice, 2)
+        self.assertEqual(self.amounts(), {"USD": "4", "unit-1": "2"})
+
+    # Decided inputs
+
+    def test_seal_after_a_decision_without_a_critic_needs_a_further_input(self) -> None:
+        for name, value in (("event", "10"), ("finding-1", "6")):
+            with self.subTest(name):
+                self.at_stage("cohort")
+                packet = self.take(observation(value=value))
+                first = self.conclude(name, without_critic=True)
+                self.refused("seal", "decision_exists", **self.key(), seal=make_seal(packet))
+                self.assertEqual(self.done("status")["conflicts"], [])
+                again = self.unchanged("conclude", without_critic=True, **self.key(name))
+                self.assertEqual(again, first)
+                packet = self.take(observation(value=value), revision=2)
+                self.judge(packet, name, 2)
+                self.assertEqual(self.conflicts(), 0)
+                self.assertEqual(self.records("review_decision")[-1]["body"]["decision"][
+                    "verification"], "verified")
+                self.summary()
+
+    def conflicts(self) -> int:
+        return len(self.records("conflict"))
+
+    def test_seal_of_a_partly_decided_input_is_refused_as_well(self) -> None:
+        self.at_stage("cohort")
+        packet = self.take(observation("finding-0"), observation())
+        self.conclude("finding-0", without_critic=True)
+        self.refused("seal", "decision_exists", **self.key(), seal=make_seal(packet))
+        self.conclude("finding-1", without_critic=True)
+
+    def test_seal_of_a_vanished_finding_leaves_no_conflict_behind(self) -> None:
+        self.at_stage("started")
+        packet = self.done("intake", **{**self.kept["intake"], "input_revision": 2})[
+            "packet_digest"]
+        self.conclude(input_revision=2, without_critic=True)
+        self.done("intake", **{**self.kept["intake"], "input_revision": 3,
+                               "observations": [observation(value="10")]})
+        self.settle()
+        seal, key = make_seal(packet, critic=worker("critic-2")), self.key(revision=2)
+        self.done("seal", **key, seal=seal)
+        self.refused("conclude", "decision_exists", **key, finding_id="finding-1")
+        self.done("disclose", **key, draft=DRAFT)
+        self.done("propose", **key, finding_id="finding-1", hypothesis=make_hypothesis(seal))
+        self.assertEqual(self.conclude(input_revision=2)["decision"]["status"], "refuted")
+
+    def test_opened_finding_without_a_critic_goes_on_with_a_further_input(self) -> None:
+        self.at_stage("started")
+        packet = self.done("intake", **{**self.kept["intake"], "input_revision": 2})[
+            "packet_digest"]
+        self.conclude(input_revision=2, without_critic=True)
+        self.settle()
+        self.refused("seal", "decision_exists", **self.key(revision=2),
+                     seal=make_seal(packet, critic=worker("critic-2")))
+        self.assertEqual(self.gaps(), ["result_not_decided"])
+        packet = self.done("intake", **{**self.kept["intake"], "input_revision": 3})[
+            "packet_digest"]
+        seal, key = make_seal(packet, critic=worker("critic-2")), self.key(revision=3)
+        self.done("seal", **key, seal=seal)
+        self.done("disclose", **key, draft=DRAFT)
+        self.done("propose", **key, finding_id="finding-1", hypothesis=make_hypothesis(seal))
+        self.assertEqual(self.conclude(input_revision=3)["decision"]["status"], "refuted")
+        self.assertEqual(self.gaps(), [])
+        self.summary()
+
+    def test_repeated_conclusion_with_another_duration_is_unchanged(self) -> None:
+        for first, second in ((5, 6), (None, 6), (5, None)):
+            with self.subTest(first=first, second=second):
+                self.at_stage("disclosed")
+                saved = self.conclude(duration_ms=first)
+                again = self.unchanged("conclude", duration_ms=second, **self.key("finding-1"))
+                self.assertEqual(again, saved)
+        for wrong in (True, -1, "5"):
+            self.silent("conclude", "invalid", "input_invalid", duration_ms=wrong,
+                        **self.key("finding-1"))
+        answer = self.do("conclude", **self.key("finding-1"), remedy=True, duration_ms=7)
+        self.assertEqual((answer["status"], self.conflicts()), ("conflict", 1))
+
+    # Limits of a cohort and of a hypothesis
+
+    def with_limits(self, budget: Json | None = None, remaining: int = 10,
+                    *observations: Json) -> None:
+        """Reach a hypothesis whose cohort and own limit are given."""
+        self.at_stage("empty")
+        cohort = make_cohort(budget=budget or money(100))
+        self.done("record_cohort", cohort=cohort)
+        self.kept["cohort"] = cohort
+        self.kept["intake"] = self.intake_parts(*observations,
+                                                cohort_digest=content_id(cohort))
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+        self.reach_sealed()
+        self.reach_disclosed()
+        self.kept["hypothesis"] = make_hypothesis(self.kept["seal"], remaining_trials=remaining)
+        self.done("propose", **self.key("finding-1"), hypothesis=self.kept["hypothesis"])
+
+    def limited(self, number: int, cap: Any = 5, **changes: Any) -> Json:
+        """Return a trial of the limited cohort. The first one is the original."""
+        plan = make_trial_plan(self.kept["hypothesis"], content_id(self.kept["cohort"]),
+                               make_request(), f"task {number}", cap=money(cap))
+        return {**self.key("finding-1"), "plan": plan, "grant": make_grant(plan),
+                "role": "replication" if number else "original", **changes}
+
+    def test_held_and_spent_amounts_of_a_cohort_stay_within_its_budget(self) -> None:
+        self.with_limits(money(9))
+        first = self.limited(0)
+        self.done("reserve_trial", **first)
+        self.unchanged("reserve_trial", **first)
+        self.refused("reserve_trial", "cohort_budget_exhausted", **self.limited(1))
+        self.done("reserve_trial", **self.limited(1, 4))
+        self.refused("reserve_trial", "cohort_budget_exhausted", **self.limited(2, 1))
+        self.done("start_trial", **self.start_parts(first))
+        self.done("settle_trial", **self.settlement_parts(first))
+        self.refused("reserve_trial", "cohort_budget_exhausted", **self.limited(2, 3))
+        self.done("reserve_trial", **self.limited(2, 2))
+
+    def test_released_trial_gives_its_hold_back_to_the_cohort(self) -> None:
+        self.with_limits(money(5), remaining=1)
+        first = self.limited(0)
+        self.done("reserve_trial", **first)
+        self.refused("reserve_trial", "cohort_budget_exhausted", "hypothesis_trials_exhausted",
+                     **self.limited(1))
+        self.done("release_trial", trial_id=trial_name(first["plan"]), proof_digest=sha("proof"),
+                  reason="It never started.")
+        self.done("reserve_trial", **self.limited(1))
+
+    def test_budget_of_a_cohort_that_cannot_be_compared_refuses(self) -> None:
+        for change in ({"unit": "EUR"}, {"basis": "list-price"}):
+            with self.subTest(change):
+                self.with_limits({**money(100), **change})
+                self.refused("reserve_trial", "basis_mismatch", **self.limited(0))
+                self.conclude()
+
+    def test_trials_of_every_event_count_for_their_own_cohort(self) -> None:
+        other = make_cohort(cohort_id="cohort-2", budget=money(5))
+        for name, budget, second, reasons in (
+                ("too much", 9, None, ["cohort_budget_exhausted"]), ("enough", 10, None, []),
+                ("another cohort", 5, other, [])):
+            with self.subTest(name):
+                self.with_limits(money(budget), remaining=1)
+                self.done("reserve_trial", **self.limited(0))
+                self.register(proof("task-3"))
+                if second is not None:
+                    self.kept["cohort"] = second
+                    self.done("record_cohort", cohort=second)
+                key = self.key(task="task-3")
+                packet = self.done("intake", **self.intake_parts(
+                    task="task-3", cohort_digest=content_id(self.kept["cohort"])))
+                seal = make_seal(packet["packet_digest"], critic=worker("critic-2"))
+                self.done("seal", **key, seal=seal)
+                self.done("disclose", **key, draft=DRAFT)
+                self.kept["hypothesis"] = make_hypothesis(seal, remaining_trials=1)
+                self.done("propose", **key, finding_id="finding-1",
+                          hypothesis=self.kept["hypothesis"])
+                answer = self.do("reserve_trial", **{**self.limited(1), **key})
+                self.assertEqual(answer["reasons"], reasons)
+
+    def test_trials_of_another_finding_use_none_of_this_one(self) -> None:
+        self.with_limits(None, 1, observation("finding-0"), observation())
+        other = {"finding_id": "finding-0"}
+        self.done("propose", **self.key("finding-0"), hypothesis=self.kept["hypothesis"])
+        self.done("reserve_trial", **self.limited(0, **other))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(1, **other))
+        self.done("reserve_trial", **self.limited(1))
+
+    def test_hypothesis_without_a_remaining_trial_needs_a_new_statement(self) -> None:
+        self.with_limits(remaining=0)
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(0))
+        self.propose_again(2, 0)
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(0))
+        self.propose_again(3, 1)
+        self.done("reserve_trial", **self.limited(0))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(1))
+
+    def propose_again(self, revision: int, remaining: int, **changes: Any) -> None:
+        self.kept["hypothesis"] = {**self.kept["hypothesis"], "revision": revision,
+                                   "remaining_trials": remaining, **changes}
+        self.done("propose", **self.key("finding-1"), hypothesis=self.kept["hypothesis"])
+
+    def test_repeated_statement_renews_no_trial(self) -> None:
+        """Only another number is a new statement about the trials that are left."""
+        self.with_limits(remaining=2)
+        self.done("reserve_trial", **self.limited(0))
+        self.propose_again(2, 2, evidence_digests=[sha("later evidence")])
+        self.done("reserve_trial", **self.limited(1))
+        old = self.kept["hypothesis"]["forecast"]
+        self.propose_again(3, 2, forecast="The cost halves.")
+        self.done("reserve_trial", **self.limited(2))
+        self.propose_again(4, 2, forecast=old)
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(3))
+        self.propose_again(5, 1)
+        self.done("reserve_trial", **self.limited(3))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(4))
+
+    def test_accepted_trial_needs_no_limit_but_counts_for_the_next_one(self) -> None:
+        self.with_limits(money(1), remaining=0)
+        trial = self.limited(0)
+        roles = {name: name for name in ("critic", "coordinator", "author")}
+        row = trials.admit_trial(
+            [], budget=make_budget(), plan=trial["plan"], grant=trial["grant"], roles=roles,
+            signal={"trial": "eligible", "current": True, "evidence_digest": sha("signal")},
+            now=later(50))["row"]
+        self.done("import_trials", rows=[row], origin="register-b")
+        self.done("reserve_trial", **trial)
+        self.unchanged("reserve_trial", **trial)
+        self.propose_again(2, 1)
+        self.refused("reserve_trial", "cohort_budget_exhausted", **self.limited(1, 1))
+        self.with_limits(remaining=1)
+        self.done("import_trials", rows=[row], origin="register-b")
+        self.done("reserve_trial", **self.limited(0))
+        self.refused("reserve_trial", "hypothesis_trials_exhausted", **self.limited(1))
+
+    def test_opened_finding_takes_its_hypothesis_again_although_both_limits_are_used(self
+                                                                                     ) -> None:
+        self.with_limits(money(5), remaining=1)
+        trial = self.limited(0)
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        self.conclude()
+        self.kept["trial"] = trial
+        self.settle()
+        self.propose_again(2, 1)
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+        self.assertEqual(self.gaps(), [])
+
+    # Rivals
+
+    def test_rival_between_reading_and_saving_never_passes_a_guard(self) -> None:
+        ordinary = observation(**self.ORDINARY)
+
+        def seal() -> Json:
+            packet = self.take(ordinary)
+            return self.meanwhile("seal", {**self.key(), "seal": make_seal(packet)}, (
+                "conclude", {**self.key("event"), "without_critic": True}))
+
+        def summarize() -> Json:
+            self.judge(self.take(ordinary))
+            critical = self.intake_parts(observation(critical="yes"), draft_digest=None)
+            return self.meanwhile("summarize", self.scope(),
+                                  ("intake", {**critical, "input_revision": 2}))
+
+        def reserve(budget: Any, remaining: int) -> Json:
+            self.with_limits(money(budget), remaining)
+            return self.meanwhile("reserve_trial", self.limited(1),
+                                  ("reserve_trial", self.limited(0)))
+
+        for name, run, reason, kind, count in (
+                ("seal", seal, "decision_exists", "critic_seal", 0),
+                ("summary", summarize, "input_not_decided", "review_summary", 0),
+                ("cohort", lambda: reserve(9, 10), "cohort_budget_exhausted",
+                 "trial_reservation", 1),
+                ("hypothesis", lambda: reserve(100, 1), "hypothesis_trials_exhausted",
+                 "trial_reservation", 1)):
+            with self.subTest(name):
+                self.at_stage("cohort")
+                self.refuses(run(), reason)
+                self.assertEqual(len(self.records(kind)), count)
+
+    def test_rival_conclusion_with_another_duration_is_a_repeat(self) -> None:
+        self.at_stage("disclosed")
+        answer = self.meanwhile("conclude", {**self.key("finding-1"), "duration_ms": 5}, (
+            "conclude", {**self.key("finding-1"), "duration_ms": 6}))
+        self.assertEqual((answer["status"], self.conflicts()), ("unchanged", 0))
+        self.assertEqual(answer["result"]["decision"]["duration_ms"], known(6))
+
+
+class AuditMissTests(AuditTests, LaterFactTests):
+    """An audit has the independence of a seal, and what it has found reaches every reader."""
+
+    # The tests of the base classes run once.
+    locals().update({name: None for name in {*dir(AuditTests), *dir(LaterFactTests)}
+                     if name.startswith("test_")})
+
+    ROLES = ("author", "coordinator", "experimenter")
+
+    def audited(self, depth: int = 5, **changes: Any) -> Json:
+        """Decide an ordinary event, audit it with this depth and return the drawn packets."""
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.given = {**self.answer(drawn, 0, depth), **changes}
+        self.confirm_answer(self.given)
+        return drawn
+
+    def confirm_answer(self, answer: Json) -> None:
+        self.done("record_audit", audit_id="audit-1", answer=answer, confirmed_by=(
+            None if answer["confirmation_digest"] is None else "owner-1"))
+
+    def withdraw(self, answer: Json) -> None:
+        self.done("record_audit", audit_id="audit-1", withdrawn=content_id(answer),
+                  confirmed_by="owner-1")
+
+    def misses(self) -> list[int]:
+        """Return the depths of the listed misses, which open their event in every listing."""
+        found, scanned = self.done("status"), self.done("scan")
+        listed = found.get("audit_misses")
+        self.assertIsNotNone(listed, "the status names no audit")
+        self.assertEqual(scanned["audit_misses"], listed)
+        names = [["event"]] if listed else []
+        self.assertEqual([row["finding_ids"] for row in found["undecided"]
+                          if row["event_id"] == event_name()], names)
+        self.assertEqual([row["undecided"] for row in scanned["closures"]
+                          if row["task_id"] == "task-1"], names)
+        return [row["depth"] for row in listed]
+
+    # Independence
+
+    def test_nobody_with_a_role_gets_a_packet_or_gives_an_answer(self) -> None:
+        drawn = self.judged()
+        for role in self.ROLES:
+            same_session = {**worker("somebody"), "session_digest": worker(role)["session_digest"]}
+            same_name = {**worker("somebody"), "worker_id": role}
+            for reviewer in (worker(role), same_session, same_name):
+                with self.subTest(reviewer=reviewer):
+                    self.refused("draw_audit", "critic_not_independent", audit_id="audit-1",
+                                 reviewer=reviewer)
+                    for depth in (2, 5, None):
+                        answer = self.refused(
+                            "record_audit", "critic_not_independent", audit_id="audit-1",
+                            answer={**self.answer(drawn, 0, depth), "reviewer": reviewer},
+                            confirmed_by=depth and "owner-1")
+                        self.assertEqual(len(answer["escalations"]), int(depth == 5))
+        self.policy["roles"]["experimenter"] = None
+        self.done("record_audit", audit_id="audit-1", confirmed_by="owner-1",
+                  answer={**self.answer(drawn), "reviewer": worker("experimenter")})
+
+    def test_draw_is_not_saved_for_a_reviewer_with_a_role(self) -> None:
+        self.judged()
+        self.audited_twice = make_audit_plan(audit_id="audit-2", start=later(2010),
+                                             end=later(2020), frozen_at=later(2005))
+        self.minute = 2005
+        self.done("freeze_audit", plan=self.audited_twice)
+        self.refused("draw_audit", "critic_not_independent", audit_id="audit-2",
+                     now=later(2030), reviewer=worker("author"))
+        self.done("draw_audit", audit_id="audit-2", now=later(2030))
+
+    def test_answer_of_a_worker_who_has_a_role_is_shown_and_not_counted(self) -> None:
+        drawn = self.judged()
+        given = self.answer(drawn, 0, 3)
+        parts = {"audit_id": "audit-1", "answer": given, "confirmed_by": "owner-1",
+                 "expenses": [{**expense("audit-cost-1", 1), "case": 1}]}
+        self.done("record_audit", **parts)
+        found = self.done("audit_report", audit_id="audit-1")
+        self.assertEqual((found["report"]["audited"], found.get("not_counted")), (1, []))
+        for role in self.ROLES:
+            with self.subTest(role):
+                self.policy["roles"] = {**make_policy(self.base)["roles"],
+                                        role: worker("auditor")}
+                found = self.done("audit_report", audit_id="audit-1")
+                report = found["report"]
+                audit.validate_report(report)
+                self.assertEqual((report["audited"], report["missed"], report["unresolved"]),
+                                 (0, 0, 2))
+                self.assertEqual(report["expense_ids"], ["audit-cost-1"])
+                self.assertEqual(found["not_counted"], [{
+                    "case": 1, "depth": 3, "answer_digest": content_id(given),
+                    "reason": "critic_not_independent"}])
+        self.policy["roles"] = make_policy(self.base)["roles"]
+        self.unchanged("record_audit", **parts)
+
+    # Confirmed misses
+
+    def test_confirmed_miss_opens_its_event_until_a_later_input_is_decided(self) -> None:
+        for depth in (3, 5):
+            with self.subTest(depth=depth):
+                self.audited(depth)
+                judged = self.records("review_decision")
+                self.assertEqual(self.misses(), [depth])
+                [row] = self.done("status")["audit_misses"]
+                self.assertEqual(row, {
+                    "audit_id": "audit-1", "case": 1, "answer_digest": content_id(self.given),
+                    **self.key("event"), "judged_depth": 1, "depth": depth})
+                self.waits("audit_miss_confirmed", event_name())
+
+                packet = self.take(observation(critical="yes"), revision=2)
+                found = self.done("status")
+                self.assertEqual(len(found["audit_misses"]), 1)
+                self.assertEqual(found["undecided"], [
+                    {"event_id": event_name(), "finding_ids": ["finding-1", "event"]}])
+                answer = self.refused("summarize", "audit_miss_confirmed", "input_not_decided",
+                                      **self.scope())
+                self.assertEqual(len(answer["result"]["withheld"]), 2)
+                self.judge(packet, "finding-1", 2)
+                self.assertEqual(self.misses(), [])
+                self.summary()
+                self.assertEqual(self.records("review_decision")[:1], judged)
+                report = self.done("audit_report", audit_id="audit-1")["report"]
+                self.assertEqual((report["audited"], report["missed"]), (1, 1))
+
+    def test_answer_that_shows_no_confirmed_miss_opens_nothing(self) -> None:
+        for name, depth, changes in (
+                ("equal", 1, {}), ("unknown", None, {}),
+                ("not confirmed", 5, {"confirmation_digest": None})):
+            with self.subTest(name):
+                self.audited(depth, **changes)
+                self.assertEqual(self.misses(), [])
+                self.summary()
+
+    def test_withdrawn_miss_has_no_effect_until_it_is_given_again(self) -> None:
+        drawn = self.audited()
+        second = {**self.answer(drawn, 0, 4), "reviewer": worker("auditor-2")}
+        self.confirm_answer(second)
+        self.assertEqual(self.misses(), [5, 4])
+        self.withdraw(self.given)
+        self.assertEqual(self.misses(), [4])
+        self.withdraw(second)
+        self.assertEqual(self.misses(), [])
+        self.summary()
+        self.confirm_answer(self.given)
+        self.assertEqual(self.misses(), [5])
+        self.waits("audit_miss_confirmed", event_name())
+
+    def test_saved_summary_stays_and_the_next_one_waits(self) -> None:
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        self.judge(self.take(observation(**self.ORDINARY)))
+        first = self.summary()
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.confirm_answer(self.answer(drawn, 0, 5))
+        self.waits("audit_miss_confirmed", event_name())
+        self.assertEqual(self.records("review_summary")[0]["body"]["summary"], first)
+
+    def test_miss_of_an_input_that_was_reviewed_again_opens_nothing(self) -> None:
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.minute = 1500
+        self.judge(self.take(observation(value="12"), revision=2), "finding-1", 2)
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.confirm_answer(self.answer(drawn, 0, 5))
+        self.assertEqual(self.done("status").get("audit_misses"), [])
+        self.summary()
+
+    def test_later_hypothesis_of_the_same_input_leaves_the_miss_open(self) -> None:
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        packet = self.take(observation(value="12"))
+        self.judge(packet, "finding-1")
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.confirm_answer(self.answer(drawn, 0, 5))
+        seal = self.records("critic_seal")[-1]["body"]["seal"]
+        self.done("propose", **self.key("finding-1"), hypothesis=make_hypothesis(seal))
+        self.conclude()
+        self.waits("audit_miss_confirmed", event_name())
+        self.assertEqual(self.done("status")["undecided"], [
+            {"event_id": event_name(), "finding_ids": ["finding-1"]}])
+
+    def test_miss_stays_open_when_its_auditor_gets_a_role(self) -> None:
+        self.audited()
+        self.policy["roles"]["author"] = worker("auditor")
+        self.assertEqual(self.misses(), [5])
+        self.waits("audit_miss_confirmed", event_name())
+
+    def test_miss_of_another_task_holds_back_nothing(self) -> None:
+        self.audited()
+        self.register(proof("task-3"))
+        packet = self.take(observation(**self.ORDINARY), sources=make_sources("task-3"),
+                           event_id=event_name("task-3"))
+        self.done("seal", **self.key(task="task-3"), seal=make_seal(packet))
+        self.conclude("event", **self.key(task="task-3"))
+        self.summary(scope_id="scope-3", inventory=["task-3"])
+        self.waits("audit_miss_confirmed", event_name(), inventory=["task-1", "task-3"])
+
+    def test_miss_of_a_notice_is_listed_and_waits_only_with_its_task(self) -> None:
+        self.at_stage("cohort")
+        self.done("freeze_audit", plan=make_audit_plan())
+        self.minute = 20
+        notice = self.signal()
+        self.take_notice(notice)
+        self.minute = 1200
+        self.judge(self.take(observation(**self.ORDINARY)))
+        self.minute = 2000
+        drawn = self.done("draw_audit", audit_id="audit-1", reviewer=worker("auditor"))
+        self.confirm_answer(self.answer(drawn, 0, 5))
+        self.assertEqual(self.notices(), [(notice, ["finding-1"])])
+        self.assertEqual(self.done("summarize", **self.scope())["unassigned"], [notice])
+        self.link("task-1")
+        self.refused("summarize", "audit_miss_confirmed", "review_missing", **self.scope())
+        self.take_notice(notice, 2)
+        self.assertEqual(self.notices(), [])
+        self.assertEqual(self.amounts(), {"USD": "4", "unit-1": "2"})
+
+    def test_miss_is_readable_under_a_disabled_policy(self) -> None:
+        self.audited()
+        self.policy["enabled"] = False
+        self.assertEqual(len(self.done("status").get("audit_misses", [])), 1)
+
+    def test_miss_that_a_rival_confirms_holds_back_the_summary(self) -> None:
+        drawn = self.audited(1)
+        miss = {**self.answer(drawn, 0, 5), "reviewer": worker("auditor-2")}
+        self.refuses(self.meanwhile("summarize", self.scope(), (
+            "record_audit", {"audit_id": "audit-1", "answer": miss, "confirmed_by": "owner-1"}),
+            at=3000), "audit_miss_confirmed")
+        self.assertEqual(self.records("review_summary"), [])
 
 
 class TakeoverTests(DisputeTests, RivalTests):

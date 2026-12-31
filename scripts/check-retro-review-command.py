@@ -712,7 +712,7 @@ class EscalationTests(CommandCase):
             self.assertEqual(answer["status"], status)
 
         def decide_twice() -> None:
-            decide("done", duration_ms=5)
+            decide("done", cause="reproduced")
             decide("conflict")
 
         lose_journal, journal = self.failing(retro_journal.Journal, "records")

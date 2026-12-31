@@ -550,6 +550,46 @@ class BudgetTests(TrialCase):
         self.assert_done(self.unresolved(rows, plan_id(waiting)), "unresolved", 1, 0)
 
 
+class CohortBudgetTests(TrialCase):
+    """A cohort has a budget of its own inside the shared one."""
+
+    def reasons(self, rows: list[Json], budget: Any, cap: Any = 5) -> list[str]:
+        found = getattr(trials, "cohort_reasons", None)
+        self.assertIsNotNone(found, "no function compares the budget of a cohort")
+        return found(rows, budget=budget if isinstance(budget, dict) else money(budget),
+                     cap=cap if isinstance(cap, dict) else money(cap))
+
+    def test_spent_held_and_new_amounts_together_fit(self) -> None:
+        rows = [make_row("held", "started", 3), make_row("spent", "settled", 5, 2),
+                make_row("free", "released"), make_row("lost", "unresolved", "0.5")]
+        self.assertEqual(self.reasons(rows, "10.5"), [])
+        self.assertEqual(self.reasons(rows, "10.499999999999999999"),
+                         ["cohort_budget_exhausted"])
+        self.assertEqual(self.reasons([], 5), [])
+        self.assertEqual(self.reasons([], 0), ["cohort_budget_exhausted"])
+
+    def test_overrun_and_conflict_count_in_full(self) -> None:
+        for row in (make_row("over", "settled", 5, 8),
+                    make_row("two", "conflicted", 5, 3, held=money(5))):
+            self.assertEqual(self.reasons([row], 13), [])
+            self.assertEqual(self.reasons([row], 12), ["cohort_budget_exhausted"])
+
+    def test_other_basis_or_unit_is_never_compared(self) -> None:
+        other = {**money(100), "unit": "EUR"}
+        foreign = {name: {**money(value), "basis": "estimate"}
+                   for name, value in (("cap", 5), ("held", 0), ("spent", 0))}
+        for rows, budget, cap in (([], other, 5), ([], 100, other),
+                                  ([{**make_row("x"), **foreign}], 100, 5)):
+            self.assertEqual(self.reasons(rows, budget, cap), ["basis_mismatch"])
+
+    def test_malformed_amounts_and_rows_are_refused(self) -> None:
+        for rows, budget, cap in (([], {"amount": "5"}, 5), ([], 5, {**money(5), "amount": 5}),
+                                  ([], 5, {"amount": "5"}), ([], 5, 0), ([{}], 5, 5),
+                                  (None, 5, 5)):
+            with self.subTest(rows=rows, budget=budget, cap=cap), self.assertRaises(ValueError):
+                self.reasons(rows, budget, cap)
+
+
 class AcceptanceTests(TrialCase):
     """The rule for a reserved row of another register."""
 
