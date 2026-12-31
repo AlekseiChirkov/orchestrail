@@ -11,6 +11,9 @@
 | T-07 | Guarded review operations | read policy and foreign records → scan closures → guard the order → save each step → reserve and settle → conclude → summarize → audit | T-01, T-02, T-03, T-04, T-05, T-06 | reviewed | @session-default |
 | T-08 | Command, workflow, guide and registration | parse arguments first → print escalations first → map exit codes → write workflow and guide → register suites → refresh references | T-07 | reviewed | @session-default |
 | T-09 | Reservation record of an imported trial | import the reserved row → check it like an own reservation → save the record without a new hold → judge its later result | T-08 | reviewed | @session-default |
+| T-10 | Guards between the parts of a review | reproduce each gap → hold back summaries with open work → check the auditor → show a confirmed miss → enforce both limits → keep the way to a sealed review open | T-09 | not-started | @session-default |
+| T-11 | Metric of the bounds in the packet of the critic | reproduce the misleading bounds → name metric, unit and direction → give the gap of the depth table → keep the other fields withheld | T-02 | not-started | @session-default |
+| T-12 | Reading a saved decision and explained reasons | read a saved decision → say whether it is still the present one → complete the status rows → explain every reason code → name the missing limits | T-10, T-11 | not-started | @session-default |
 
 ## Execution Strategy
 
