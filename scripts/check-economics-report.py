@@ -8,6 +8,7 @@ are synthetic.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 import builtins
 import contextlib
@@ -1662,6 +1663,257 @@ class UnknownHarmTest(ViewCase):
                     self.assertEqual(report["diagnostics"]["evidence_flags"], ["harm_unknown"])
 
 
+def with_harm(request: Json, harmed: Mapping[str, Iterable[int]], safeguard: str = "safeguard-2",
+              count: Json | None = None) -> Json:
+    """Report harm of every task of an arm in these blocks. The second safeguard is soft."""
+    request = copy.deepcopy(request)
+    places = {(arm, block) for arm, blocks in harmed.items() for block in blocks}
+    names = {row["assignment_id"] for row in planned_rows(request)
+             if (row["arm_id"], block_number(row)) in places}
+    for item in request["outcomes"]["events"]:
+        if item["safeguard_id"] == safeguard and item["assignment_id"] in names:
+            item["events"] = known(1) if count is None else count
+    return request
+
+
+def claiming(claim: str, *, hard: bool = False, plan: Json | None = None) -> Json:
+    """Return a complete series whose second safeguard makes this claim."""
+    plan = make_plan() if plan is None else plan
+    plan["safeguards"][1].update(claim=claim, hard=hard)
+    return confirmed(make_request(plan))
+
+
+class MoreHarmTest(ViewCase):
+    """More harm of the candidate than of ordinary work withholds support."""
+
+    CLAIMS = ("absolute", "comparative")
+
+    def shown(self, report: Json, safeguard: str = "safeguard-2") -> Json:
+        """Return the state of a safeguard and the harmed and open blocks of every arm."""
+        row = next(row for row in report["safeguards"]["harm"]["safeguards"]
+                   if row["safeguard_id"] == safeguard)
+        return {"state": row["state"], **{arm["arm_id"]: (arm["harmed"], arm["unknown"])
+                                          for arm in row["arms"]}}
+
+    def test_more_harmed_blocks_of_the_candidate_withhold_support(self) -> None:
+        for claim in self.CLAIMS:
+            request = claiming(claim)
+            for harmed in ({CANDIDATE: [1]}, {CONTROL: [1], CANDIDATE: [1, 2]},
+                           {CONTROL: [1, 2], CANDIDATE: [4, 5, 6]},
+                           {SHADOW: [1, 2, 3], CANDIDATE: [1]}):
+                with self.subTest(claim, harmed=harmed):
+                    report = view(confirmed_events(with_harm(request, harmed)))
+
+                    self.assertWithheld(report, "safeguard_worse")
+                    self.assertEqual(report["failed_arms"], [])
+                    self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_equal_or_less_harm_of_the_candidate_keeps_support(self) -> None:
+        for claim in self.CLAIMS:
+            request = claiming(claim)
+            for harmed in ({}, {CONTROL: [1], CANDIDATE: [6]}, {CONTROL: [1, 2], CANDIDATE: [3]},
+                           {CONTROL: [4]}, {SHADOW: [1, 2, 3, 4, 5, 6]}):
+                with self.subTest(claim, harmed=harmed):
+                    report = view(confirmed_events(with_harm(request, harmed)))
+
+                    self.assertEqual((report["outcome"], report["reasons"]),
+                                     ("local_only", ["replication_missing"]))
+                    self.assertEqual(report["broad_claim"], "allowed")
+                    self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_blocks_count_and_not_their_events_or_tasks(self) -> None:
+        many = with_harm(claiming("absolute"), {CANDIDATE: [1]}, count=known(9))
+        self.assertEqual(view(confirmed_events(with_harm(many, {CONTROL: [2]})))["outcome"],
+                         "local_only")
+        for unit in ("team", "project"):
+            request = claiming("absolute", plan=unit_plan(unit, "mixed"))
+            names = Counter((row["arm_id"], block_number(row)) for row in planned_rows(request))
+            single = next(block for block in range(1, 7) if names[CONTROL, block] == 1)
+            several = next(block for block in range(1, 7) if names[CANDIDATE, block] > 1)
+            for blocks, state in ([several], "kept"), ([several, single], "worse"):
+                with self.subTest(unit, blocks=blocks):
+                    report = view(confirmed_events(with_harm(
+                        request, {CONTROL: [single], CANDIDATE: blocks})))
+
+                    self.assertEqual(self.shown(report), {
+                        "state": state, CONTROL: (1, 0), SHADOW: (0, 0),
+                        CANDIDATE: (len(blocks), 0)})
+                    self.assertEqual("safeguard_worse" in report["reasons"], state == "worse")
+
+    def test_one_worse_safeguard_is_not_balanced_by_another_one(self) -> None:
+        plan = make_plan()
+        for safeguard in plan["safeguards"]:
+            safeguard["hard"] = False
+        request = confirmed(make_request(plan))
+        for better, worse in (("safeguard-1", "safeguard-2"), ("safeguard-2", "safeguard-1")):
+            with self.subTest(worse):
+                value = with_harm(request, {CONTROL: [1, 2, 3]}, better)
+
+                report = view(confirmed_events(with_harm(value, {CANDIDATE: [1]}, worse)))
+
+                self.assertWithheld(report, "safeguard_worse")
+                self.assertEqual([self.shown(report, name)["state"] for name in (better, worse)],
+                                 ["kept", "worse"])
+
+    def test_loss_under_a_hard_safeguard_stays_a_failure(self) -> None:
+        for claim, harmed, failed, reasons in (
+                ("absolute", {CANDIDATE: [1]}, [CANDIDATE], ["safeguard_worse"]),
+                ("absolute", {CONTROL: [1], CANDIDATE: [2]}, [CONTROL, CANDIDATE], []),
+                ("absolute", {SHADOW: [1]}, [SHADOW], []),
+                ("comparative", {CONTROL: [1], CANDIDATE: [2, 3]}, [CANDIDATE],
+                 ["safeguard_worse"])):
+            with self.subTest(claim, harmed=harmed):
+                report = view(confirmed_events(with_harm(claiming(claim, hard=True), harmed)))
+
+                self.assertEqual((report["outcome"], report["reasons"]),
+                                 ("failure", ["hard_safeguard_loss", *reasons]))
+                self.assertEqual([arm["arm_id"] for arm in report["failed_arms"]], failed)
+                self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_unknown_count_is_read_against_every_statement(self) -> None:
+        for harmed, unclear, state in (
+                ({}, {CANDIDATE: [1]}, "unknown"),
+                ({}, {CONTROL: [1]}, "kept"),
+                ({CONTROL: [1]}, {CANDIDATE: [2]}, "kept"),
+                ({CONTROL: [1], CANDIDATE: [1]}, {CANDIDATE: [2]}, "unknown"),
+                ({CANDIDATE: [1]}, {CONTROL: [2]}, "unknown"),
+                ({CANDIDATE: [1, 2]}, {CONTROL: [2]}, "worse"),
+                ({CANDIDATE: [1]}, {SHADOW: [1, 2]}, "worse")):
+            for claim in self.CLAIMS:
+                with self.subTest(claim, harmed=harmed, unclear=unclear):
+                    request = with_harm(claiming(claim), harmed)
+
+                    report = view(confirmed_events(with_harm(
+                        request, unclear, count=unknown("timeout"))))
+
+                    self.assertEqual(self.shown(report), {"state": state, **{
+                        arm: (len(harmed.get(arm, [])), len(unclear.get(arm, [])))
+                        for arm in ARMS}})
+                    self.assertEqual(report["outcome"], "inconclusive")
+                    self.assertIn("evidence_incomplete", report["reasons"])
+                    self.assertEqual("safeguard_worse" in report["reasons"], state == "worse")
+                    self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_known_harm_counts_beside_an_unknown_count_of_its_block(self) -> None:
+        plan, table = mixed_plan()
+        request = with_harm(make_request(plan, calibration=table), {CANDIDATE: [1]})
+        name = row_of(request, CANDIDATE)["assignment_id"]
+        next(item for item in request["outcomes"]["events"] if (
+            item["safeguard_id"], item["assignment_id"]) == ("safeguard-2", name))[
+                "events"] = unknown("timeout")
+
+        report = view(request)
+
+        self.assertEqual(self.shown(report), {
+            "state": "worse", CONTROL: (0, 0), SHADOW: (0, 0), CANDIDATE: (1, 0)})
+        self.assertIn("safeguard_worse", report["reasons"])
+
+    def test_report_shows_the_harm_of_every_arm_in_one_order(self) -> None:
+        request = with_harm(claiming("absolute"), {CONTROL: [1], SHADOW: [2, 3], CANDIDATE: [4]})
+        mixed = copy.deepcopy(request)
+        mixed["outcomes"]["events"].reverse()
+        mixed["plan"]["safeguards"].reverse()
+
+        report, other = view(confirmed_events(request)), view(confirmed_events(mixed))
+
+        def arms(*harmed: int) -> list[Json]:
+            return [{"arm_id": arm, "blocks": 6, "harmed": count, "unknown": 0}
+                    for arm, count in zip(ARMS, harmed)]
+
+        self.assertEqual(report["safeguards"]["harm"], {
+            "gate": {"passed": True, "reasons": []}, "safeguards": [
+                {"safeguard_id": "safeguard-1", "state": "kept", "arms": arms(0, 0, 0)},
+                {"safeguard_id": "safeguard-2", "state": "kept", "arms": arms(1, 2, 1)}]})
+        self.assertEqual(canonical(report["safeguards"]), canonical(other["safeguards"]))
+
+    def test_component_with_more_harm_is_doubtful(self) -> None:
+        request = confirmed(make_request(make_plan("single_factor")))
+        self.assertEqual(view(request)["component"], "supported")
+
+        report = view(confirmed_events(with_harm(request, {CANDIDATE: [1]})))
+
+        self.assertEqual(report["component"], "doubtful")
+        self.assertEqual(report["reasons"], ["safeguard_worse", "stage_not_confirmatory"])
+
+    def test_replication_with_more_harm_speaks_against_the_candidate(self) -> None:
+        request, _ = winning()
+        for name, others in (("alone", []), ("beside a success", [replication("3")])):
+            with self.subTest(name):
+                request["replications"] = [trial("harm"), *others]
+
+                report = view(confirmed_events(request))
+
+                self.assertEqual((report["outcome"], report["reasons"]),
+                                 ("local_only", ["replication_failed"]))
+                self.assertEqual((report["export_allowed"], report["export_blockers"]),
+                                 (False, ["replication-2"]))
+                row = report["portability"]["rows"][0]
+                self.assertEqual((row["state"], row["reasons"]), ("failed", ["safeguard_worse"]))
+
+
+class ShownHarmTest(ViewCase):
+    """The check of a finished report derives the comparison of the harm again."""
+
+    PLACE = ("safeguards", "harm")
+
+    def assertContradicts(self, report: Json, cases: Mapping[str, tuple[str, Json]]) -> None:
+        for name, (message, changes) in cases.items():
+            with self.subTest(name):
+                value = report
+                for path, new in changes.items():
+                    value = changed(value, *path, value=new)
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    golden.validate_savings_view({**value, **decision.decide(value["facts"])})
+
+    def test_report_without_its_reason_is_refused(self) -> None:
+        passed = {"passed": True, "reasons": []}
+        gate, rows = (*self.PLACE, "gate"), (*self.PLACE, "safeguards")
+        fact, state = ("facts", "gates", "safeguards"), (*rows, 1, "state")
+        for claim in ("absolute", "comparative"):
+            report = view(confirmed_events(with_harm(claiming(claim), {CANDIDATE: [1]})))
+            self.assertIs(golden.validate_savings_view(report), report)
+            self.assertContradicts(report, {
+                f"{claim} fact": ("a gate contradicts the values", {fact: passed}),
+                f"{claim} gate": ("a harm contradicts its state", {fact: passed, gate: passed}),
+                f"{claim} state": ("a harm contradicts its state", {
+                    fact: passed, gate: passed, state: "kept"}),
+                f"{claim} count": ("a harm count contradicts its limit", {
+                    fact: passed, gate: passed, state: "kept",
+                    (*rows, 1, "arms", 2, "harmed"): 0}),
+                f"{claim} arm": ("the harm has other arms", {
+                    fact: passed, gate: passed, state: "kept",
+                    (*rows, 1, "arms"): report["safeguards"]["harm"]["safeguards"][1]["arms"][:2]}),
+                f"{claim} safeguard": ("the harm has other safeguards", {
+                    fact: passed, gate: passed,
+                    rows: report["safeguards"]["harm"]["safeguards"][:1]})})
+        with self.assertRaises(ValueError):
+            golden.validate_savings_view(plans.without(report, self.PLACE))
+
+    def test_count_must_fit_the_blocks_and_the_flag(self) -> None:
+        _, report = winning()
+        arms = (*self.PLACE, "safeguards", 1, "arms")
+        self.assertContradicts(report, {
+            "blocks": ("the harm has other blocks", {(*arms, 1, "blocks"): 7}),
+            "harmed": ("the harm has other blocks", {(*arms, 1, "harmed"): 7}),
+            "both": ("the harm has other blocks", {
+                (*arms, 1, "harmed"): 4, (*arms, 1, "unknown"): 3}),
+            "unknown": ("a harm count contradicts its flag", {(*arms, 1, "unknown"): 1}),
+            "loss of the shadow": ("a loss without its harm", {("facts", "hard_losses"): [
+                {"arm_id": SHADOW, "role": "shadow", "safeguard_id": "safeguard-1"}]})})
+        for field, value in (("blocks", 0), ("harmed", -1), ("unknown", -1), ("harmed", False)):
+            with self.subTest(field, value=value), self.assertRaises(ValueError):
+                golden.validate_savings_view(changed(report, *arms, 1, field, value=value))
+
+    def test_loss_under_a_comparison_needs_more_harm_than_the_control(self) -> None:
+        report = view(confirmed_events(with_harm(claiming("comparative", hard=True), {
+            CONTROL: [1], SHADOW: [2], CANDIDATE: [3]})))
+        self.assertEqual(report["failed_arms"], [])
+        self.assertContradicts(report, {arm: ("a loss without its harm", {
+            ("facts", "hard_losses"): [{"arm_id": arm, "role": role,
+                                        "safeguard_id": "safeguard-2"}]})
+            for arm, role in ((SHADOW, "shadow"), (CANDIDATE, "candidate"))})
+
+
 def unit_plan(unit: str, tasks: str) -> Json:
     """Build a series of teams or projects whose arms have the same tasks, other ones or both."""
     blocks = [plans.team_block(number) for number in range(1, 7)]
@@ -2944,16 +3196,16 @@ OPEN_FIELDS = (
     "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
     "plan_digest", "planning.calibration.gaps.*.value",
     "planning.precision.safeguards.*.minimum_units",
-    "planning.precision.safeguards.*.safeguard_id", "planning.precision.safeguards[]",
     "planning.sensitivity.cases.*.interval.value.upper", "planning.sizing.selection.budget",
     "planning.sizing.selection.sizes.*.cost", "planning.sizing.selection.target_power",
     "planning.sizing.simulated.effect", "realized.effect_ids.*", "realized.effect_ids[]",
     "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision",
-    "safeguards.comparison.max_mean_delay_ms.value")
+    "safeguards.comparison.max_mean_delay_ms.value",
+    "safeguards.harm.safeguards.*.arms.*.harmed")
 
 OPEN_TROUBLED_FIELDS = (
     "denominators.minimum_blocks.complex+simple", "diagnostics.exposure.*.cache.reason",
-    "diagnostics.unknown_harm.*.arm_id", "exclusions.*.reasons.*", "exclusions.*.reasons[]",
+    "exclusions.*.reasons.*", "exclusions.*.reasons[]",
     "facts.critical_failures.*.event_id", "facts.evidence.missing_ids[]",
     "facts.subject.cells.*", "ledger.arms.*.one_time_expense_ids[]",
     "ledger.investment.costs.*.reasons.*", "ledger.investment.pilot_spend.*.reasons.*",
@@ -4332,6 +4584,9 @@ def _trial_report(name: str, kind: str) -> bytes:
         for row in request["outcomes"]["rows"]:
             if row["arm_id"] == CANDIDATE:
                 row["rework"] = unknown("timeout")
+    if kind.startswith("harm"):
+        request = with_harm(request, {CANDIDATE: [1]},
+                            count=unknown("timeout") if kind == "harm unknown" else known(1))
     if kind.endswith("incomplete"):
         def verify(record: Json) -> bool:
             return record.get("group") != "audit"
@@ -4425,6 +4680,7 @@ class KeptFindingTest(CommandCase):
         self.assertIn(low, self.reasons(trial(f"saving {CONTROL}")))
         for before, after in (
                 ("worse", "good"), ("worse", "worse unknown"), ("saving low", "good"),
+                ("harm", "good"), ("harm", "harm unknown"), ("harm", "harm incomplete"),
                 ("saving low", "saving unknown"), (CANDIDATE, "good"), (CONTROL, "good"),
                 (CONTROL, CANDIDATE), (f"worse {CANDIDATE}", "worse"),
                 (f"worse {CANDIDATE}", CANDIDATE),
@@ -4492,6 +4748,7 @@ class KeptFindingTest(CommandCase):
                 ("a finished trial", [running], [good]), ("a stopped trial", [running], [
                     replication("2", reason="stopped")]),
                 ("a new finding", [good], [trial("worse")]),
+                ("a new finding of harm", [good], [trial("harm")]),
                 ("a second finding", [trial("worse")], [trial(f"worse {CANDIDATE}")]),
                 ("a proven finding", [trial("worse incomplete")], [trial("worse")])):
             with self.subTest(name):
