@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 058-workflow-economics-pilot
+completed_at: 2026-12-31
+---
 # Controlled pilot for workflow economics
 
 ## Source
@@ -87,6 +92,8 @@ Before disclosure freeze ascending sample sizes with stratum allocations and bud
 Repeat all assigned arms of the affected block once for an external disruption only within budget and retain all incurred costs.
 
 Freeze one primary combined contrast and holdout family before evaluation. Use every assigned task for both primary and first-pass acceptance rates and the fraction completed without unscheduled help. Report required approvals separately. Define delay as mean elapsed time per started assignment including waiting. Compare mean delay increase to the frozen maximum. Use equal follow-up cutoffs for every arm. Report rework and confirmed regressions per assignment and hidden defect detection per seeded defect. Require no deterioration on any safeguard. Undefined required metrics block promotion. Rank outcomes by priority: failure for an unsafe arm or zero verified acceptances, inconclusive for incomplete evidence or unmet thresholds, local-only for a supported first-project result awaiting or failing replication, eligible for owner review only after successful independent replication.
+
+The implementation keeps the view and its parts in separate modules. `scripts/golden_report.py` offers `absolute_savings_view` and `validate_savings_view` and loads them only when one is called. The optional command `scripts/workflow-economics.py` confirms only the authority of the plan, so its reports never support a saving. Support needs a host with an authenticated verifier. `docs/WORKFLOW-ECONOMICS.md` describes use, limits and rollback.
 
 ### Continuous improvement boundary
 
@@ -207,6 +214,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Use `scripts/golden_report.py:715–760` as a reference for clustered resampling. Test a hand-computed savings distribution, incomplete cohorts and a reversed outlier result. Fixtures require no production records. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-31 — Reconciled 29 criteria with the contract check of task 058-workflow-economics-pilot. All are met. One implemented-differently delta: the view is a module of its own that the golden report module loads on demand, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -149,6 +149,34 @@ A later comparison of one role needs its own confirmatory plan after its single-
 - `scripts/economics_decision.py`
 - `scripts/workflow-economics.py`
 
+### Decision 6: What a replication, a revision and a delivery must show
+
+**What was decided**
+
+A replication counts only when it repeats the frozen comparison: basis, unit, look, draws, simulations, target power, all safeguards, the delay limit and the follow-up are equal, which `comparison_digest` shows. It also needs its own project, authority, reserve and evidence, so a trial that shares an accepted proof, a coverage record, a delivery report or a provider response with the series or with a counted trial is no success, while its failure still counts.
+
+Every revision of a series keeps the first `frozen_at` and the frozen content of its plan, which `frozen_digest` names without revision and authority. Other content needs a new series that is frozen before its own work, and any recorded work before `frozen_at` withholds support.
+
+Every gap of a given delivery report withholds support, and once one delivery is given, so does every assignment without its own, except one with a verified zero. Without any delivery, expenses are taken as stated. No acceptance counts when two results share its proof. A larger share of harmed blocks of the candidate than of the control withholds support under every safeguard, and a larger share in one cell withholds only the broad claim.
+
+**Why**
+
+Two reviews of the whole specification built reports in which a plan written after its results, lost gaps of a delivery or more harm under a soft safeguard supported a saving, copied evidence widened its scope, and harm in one cell left the broad claim allowed.
+
+**Alternatives**
+
+Refusing every request with such a fact hides the records that show it. Counting it with a warning still supports the saving.
+
+**Consequences**
+
+A finished report proves that its parts agree, and never that a flag is absent. Only the view that is computed from the records shows every flag. A bill that two deliveries share is not compared, because it can be legitimate.
+
+**Related files**
+
+- `scripts/economics_view.py`
+- `scripts/economics_decision.py`
+- `scripts/economics_ledger.py`
+
 ## Questions and Answers
 
 | Question | Answer | Impact on implementation |
@@ -164,4 +192,6 @@ A later comparison of one role needs its own confirmatory plan after its single-
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-31 with synthetic data on macOS. Independent reviews of the whole specification found every invariant, criterion and limit met after five repairs. The contract validator passed with 1010 checks, 0 failures and 2 skipped, and the 1033 tests of the six new suites passed on Python 3.13 and 3.12. The offline golden suite fails 43 of 323 tests on macOS. With Bash 5.3 42 of them pass, and the last one fails in the same way without this change. Four other suites failed only in their comparison with the file count of the architecture record, which Finalization updates.
+
+Not verified: Linux, a real or paid trial, a real verifier and an owner-controlled authority. No saving of any workflow has been measured.
