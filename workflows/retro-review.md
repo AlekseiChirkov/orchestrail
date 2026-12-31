@@ -105,6 +105,7 @@ Skip this step without a finding, without a seal, or if `trial` of the finding i
 
 1. Run `propose` with one factor, a rival, a forecast and a rejection condition.
 2. No grant of the owner for exactly this plan → continue with Step 5. Nothing is reserved.
+   If another register has taken over, the end of this step replaces items 3 to 5.
 3. Run `reserve-trial`. If the event is claimed, run `start-effect` of the observer with the trial ID
    as effect. Only its exit code 0 permits the start. After any other code run `release-trial` with
    proof that nothing began. An effect that was saved stays open until it is settled.
@@ -124,6 +125,12 @@ Skip this step without a finding, without a seal, or if `trial` of the finding i
 The command has no verifier of economic evidence. A settled trial therefore stays undecided,
 and only a loss that its evidence states is reported, as a warning.
 
+If another register has taken over, follow [the order in the
+guide](../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register) instead of items 3 to 5. Never run
+`start-trial` or `release-trial` here for a trial of the later register. If the event is claimed, run
+`start-effect` after `reserve-trial` and before that register starts the trial. After any other exit
+code than 0 that register must not start the trial and has to release it. Item 6 applies as before.
+
 ## Step 5 — Conclude and hand over
 
 1. Run `conclude` for every finding, or for the finding `event` if there is none.
@@ -140,7 +147,8 @@ and only a loss that its evidence states is reported, as a warning.
 
 ## End early with a claimed event
 
-1. Release a reserved trial that did not start, and settle a started one as in Step 4. Then settle its
+1. Release a reserved trial that did not start, and settle a started one as in Step 4. If another
+   register reserved it, leave it to that register, and import the row when it has ended. Then settle its
    effect. If the review journal does not answer, leave the trial and the effect as they are.
 2. Do not save a result for a review that is not finished. After the lease a stored result closes the
    event as done.

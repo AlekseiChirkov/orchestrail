@@ -298,6 +298,9 @@ every trial that was not released. An overrun is a debt. It stops every reservat
 a higher budget revision names the trial, exactly this amount and evidence in `accepted_debts`. The
 acceptance makes no room. A lower amount, time or a higher limit does not clear a debt.
 
+`reserve-trial` can also accept a trial that [another register](#handing-over-the-register) has
+reserved. This holds nothing, so `limit`, `max_trials` and an open debt do not refuse it.
+
 The command has no verifier of economic evidence. So every recomputed trial stays undecided here,
 and a decision that rests on it is `missing_data`. A loss that the evidence states is still an
 escalation. Only a program that calls [the operations](../scripts/retro_review.py) with its own
@@ -313,9 +316,10 @@ Exactly one register may start trials. The order of a takeover is fixed:
 3. Import its `rows` into the later register with `import-trials`.
 
 An export before step 1 can miss a trial that starts afterwards. A row that came from another
-register is never started here. After the import only the later register changes a trial: it settles the
-trials that the old one had started. If the old review settles or releases such a trial as well, the next
-import finds another copy, and the trial is in conflict. The old review can still conclude its findings.
+register is never started here. After the import only the later register changes a trial: it also settles
+the trials that the old one had started. The old review never releases such a trial, and it settles it only
+as in the steps 6 and 7 below. Otherwise the next import can find another copy, and the trial is in
+conflict. The old review can still conclude its findings.
 
 Save this as `rows.json`:
 
@@ -339,7 +343,35 @@ python3 -I -B "$REVIEW" export-trials --policy policy.json
 ```
 
 Two copies of a trial with other content are both kept, and the trial is in conflict. This stops
-every reservation and start until `reconcile-trial` confirms one of the copies with evidence.
+every own reservation and every start until `reconcile-trial` confirms one of the copies with evidence.
+
+If the old review shall judge a trial that the later register reserves, keep this order:
+
+1. Save the seal and run `propose` in the old review. The trial needs both.
+2. Settle the final grant. It cannot be renewed in the old review once the trial is accepted.
+3. Reserve the trial in the later register, but do not start it yet.
+4. Bring the reserved row into the old review with `import-trials`. Then run `reserve-trial` there
+   with the same plan and grant. This accepts the trial. It adds no hold and no trial to the budget and
+   saves only `trial_reservation`, so it works with `max_trials` 0.
+5. Start the trial in the later register, and settle it there. In the old review `start-trial` stays
+   refused with `trial_not_local`.
+6. Import the settled row into the old review and confirm it with `reconcile-trial`.
+7. Run `settle-trial` in the old review with exactly the parts of the settlement in the later
+   register. It leaves the row as it is and brings the experiment, which `conclude` needs. This is
+   the one trial step that is repeated here.
+8. Run `conclude`.
+
+If the old review sees the row as started or ended before step 4, it can no longer accept the
+trial, and the trial does not count. The journal proves only that seal and hypothesis were saved
+before the trial was accepted. When it began is a statement of the later register.
+
+Only the later register watches the start. It has to check that the signal is still present, that
+the finding has no decision yet, that the grant is valid and that a required safe case exists.
+
+A renewed grant with the same operator does no harm. If another operator runs the trial, the
+decision stays `missing_data` with `grant_mismatch`. Do not offer another grant, role or project
+for an accepted trial. That is a conflict, and it closes the event until the owner rules with
+`reconcile`.
 
 ## Findings that open again
 
