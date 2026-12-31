@@ -53,6 +53,39 @@ compared work, the end of a follow-up and a request for a repeat. One older reco
 costs may be older than the plan: one-time expenses, which are the investment, an expense with a
 share for every registered assignment, and the calibration.
 
+**Deliveries.** `delivery_sets` holds the finished results of `delivery_expenses` in
+[the ledger](../scripts/economics_ledger.py), one row for each delivery report:
+
+| Field | Content |
+|---|---|
+| `assignment_ids` | Every assignment that the delivery belongs to. All have the task of the set |
+| `set` | The finished result, unchanged. The amounts come only from here |
+| `expenses` | For each expense of the set its `expense_id`, `purpose`, `category`, `allocations` and `observed_at` |
+
+- Give an expense of a delivery only here and not in `ledger_input` too. Two sources of one
+  expense are refused.
+- A gap, a conflict or an unpriced attempt of the report counts for every assignment of the row.
+  It gives the flag `delivery_incomplete`, and the series has no support. `deliveries.strata` of
+  the report shows the flags of every arm and stratum.
+- Stopped work needs a recorded rejection. Without a decision its delivery is incomplete.
+- An expense with the ID of a delivery but without its set gives the flag `delivery_missing`.
+  As soon as one set is given, every assignment needs one, or it has the same flag. Only an
+  assignment that verifiably never started needs none.
+- Without any set all expenses are taken as stated, gaps of their deliveries included. The list
+  `deliveries.sets` of the report is empty then.
+
+**Proofs.** Each accepted result needs its own coverage record and its own technical proof. When
+two results name the same digest, both lose their acceptance, and the flag is `proof_shared`.
+Split the evidence of a test that covers several results. A delivery for a block and its repeat may
+share its costs, but not its proofs. A `failure` because an arm has no accepted result becomes
+`inconclusive` when only shared proofs are the cause, because the evidence is not complete.
+
+**Realized costs.** A charge in `realized` with the ID of a ledger expense needs the same purpose
+and the whole amount of this expense in the same basis. Otherwise the call is refused, and the
+view says "a realized charge contradicts the ledger". Correct the entry in `realized` or
+the expense, whichever is wrong. If the ledger does not know the amount, state it as unknown in
+`realized` too.
+
 **Authority.** The plan and the document name each other. `authority.digest` in the plan is the
 SHA-256 of the canonical document. `plan_digest` in the document is the digest of the plan
 while `authority.digest` consists of 64 zeros. ID, operations, budget and expiry are equal in
@@ -326,7 +359,8 @@ Save this as `evidence.json`:
     "tested": {"value": null, "reason": "not_measured"}, "basis": "basis-1", "unit": "unit-1",
     "levels": []
   },
-  "realized": [], "recomputation": {"value": null, "reason": "not_supplied"}, "repeats": []
+  "realized": [], "recomputation": {"value": null, "reason": "not_supplied"}, "repeats": [],
+  "delivery_sets": []
 }
 ```
 
@@ -517,9 +551,15 @@ one reserve needs one ID everywhere.
 
 Two replications are in conflict when they share a project, an authority or a family, or when
 the history of either one names the family of the other. Replications are judged in the order of
-their IDs, and one in conflict with a counted one is excluded. So of two the one with the
-lowest `replication_id` counts, and all counted replications are independent of each other. When
-one is in conflict with several, another naming can change how many count.
+their IDs, and one in conflict with a counted one is excluded. So all counted replications are
+independent of each other. Of two that are otherwise successful and in conflict with no other
+one, the one with the lowest `replication_id` counts. When one is in conflict with several,
+another naming can change how many count.
+
+An unknown count of harm makes a replication only incomplete, and it does not close the export
+beside a successful one. This holds also for confirmed harm of the candidate under a soft
+safeguard, as long as the unknown blocks of the ordinary work could be as many. Confirmed harm
+that a hard safeguard does not permit is still a failure.
 
 The ordinary release of a replication may differ from the one here. `portability` shows it for
 each replication as `control_digest`, and `facts.subject.control_digest` is the own one. A saving
@@ -544,6 +584,18 @@ before you rely on a replication.
 - The check of a saved report requires `work_before_plan` only where the follow-up or the cutoff
   shows it. The report does not hold the times of the records.
 - It cannot find a record, an expense or a replication that a first revision leaves out.
+- An expense of a delivery that is given under another ID and source, and a delivery that is left
+  out, are not found. A set does not say which result a gap or an attempt belongs to, so its
+  assignments and shares are taken as stated.
+- A copy of a coverage record with a new `record_id` has another digest, so it is not seen as the
+  same proof.
+- A coverage record shows only its cutoff. Evidence inside it that is older than the frozen plan
+  is not seen.
+- A realized charge with an ID that the ledger does not have is not compared, and an expense that
+  no charge names is not reported.
+- The check of a saved report takes the flags of a delivery set as stated when all parts of the
+  report agree with them. It also takes the number of harmed blocks of an arm with an unknown
+  count as stated.
 - The check of a saved report derives the tasks of every block again from their assignments,
   results and costs. It cannot see that two tasks with equal values were swapped between two
   blocks.

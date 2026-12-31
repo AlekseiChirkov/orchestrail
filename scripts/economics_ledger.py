@@ -31,6 +31,8 @@ Limits, because the records cannot show it:
   the exception, because the report cites no file for them. It is not visible whether the real
   verifier would refuse evidence that the report calls confirmed, or whether it confirmed a
   record that the report leaves out.
+- A delivery set does not say which result a gap or an attempt belongs to. `expenses_of_delivery`
+  takes the named assignments and the shares as stated.
 - The ledger does not know which arm is the control, so it states no difference or saving.
 """
 from __future__ import annotations
@@ -40,6 +42,7 @@ from collections.abc import Callable, Iterable
 import copy
 from fractions import Fraction
 from pathlib import Path
+import re
 import sys
 from typing import Any, NamedTuple
 
@@ -74,6 +77,21 @@ _MEASURE_FIELDS = {"measure_id", "assignment_id", "measure", "unit", "quantity",
                    "observed_at"}
 _DECISION_FIELDS = {"result_id", "kind", "state", "sequence", "evidence_digest", "observed_at"}
 _NONSTART_FIELDS = {"assignment_id", "evidence_digest", "observed_at"}
+_SET_KIND = "delivery_expense_set"
+_ROW_FIELDS = {"assignment_ids", "set", "expenses"}
+_SET_FIELDS = {"schema_version", "kind", "project_id", "task_id", "input_digest", "expenses",
+               "flags", "complete"}
+_ITEM_FIELDS = {"expense_id", "kind", "reference", "attempt_ids", "costs"}
+_BOOKED_FIELDS = {"expense_id", "purpose", "category", "allocations", "observed_at"}
+# The fields of a reference by the kind of its expense
+_REFERENCES = {"response": delivery._RESPONSE_KEY, "aggregate": ("subtotal_id",),
+               "shared_expense": ("expense_id",)}
+# The names of a flag by its kind. An unpriced attempt has its own ID as name.
+_FLAG_NAMES = {"coverage": frozenset(delivery._FLAG_REASONS),
+               "gap": frozenset(delivery._INPUT_GAPS + delivery._REPORT_GAPS),
+               "conflict": delivery._CONFLICT_KINDS}
+FLAG_KINDS = (*_FLAG_NAMES, "unpriced_attempt")
+_DELIVERY_EXPENSE = re.compile(r"x-[0-9a-f]{32}\Z")
 
 
 # Validation
@@ -737,3 +755,105 @@ def delivery_expenses(envelope: Any, report: Any) -> Json:
         "task_id": envelope["task_id"], "input_digest": report["input_digest"],
         "expenses": sorted(expenses, key=lambda item: item["expense_id"]),
         "flags": flags, "complete": not flags})
+
+
+# Finished sets of deliveries
+
+def is_delivery_expense(identifier: str) -> bool:
+    """Tell whether an expense has the form of a name that `delivery_expenses` gives."""
+    return _DELIVERY_EXPENSE.fullmatch(identifier) is not None
+
+
+def check_flag_name(kind: Any, name: Any) -> None:
+    """Require a flag that a delivery report can have."""
+    contract._choice(kind, frozenset(FLAG_KINDS))
+    contract._identifier(name)
+    if kind in _FLAG_NAMES:
+        contract._choice(name, _FLAG_NAMES[kind])
+
+
+def _check_identifiers(values: Any) -> None:
+    for value in delivery._records(values):
+        contract._identifier(value)
+    delivery._unique(values, "repeated ID")
+
+
+def _check_reference(reference: Any, fields: Iterable[str]) -> None:
+    contract._fields(reference, set(fields))
+    for value in reference.values():
+        contract._identifier(value)
+
+
+def _check_claim(claim: Any) -> None:
+    contract._fields(claim, {"kind", "reference", "attempt_ids", "costs"})
+    contract._choice(claim["kind"], frozenset(delivery._CLAIM_REFERENCES))
+    # The parent of an attempt is optional in a claim.
+    fields = [name for name in delivery._CLAIM_REFERENCES[claim["kind"]]
+              if name != "parent_attempt_id" or name in claim["reference"]]
+    _check_reference(claim["reference"], fields)
+    _refuse(not delivery._records(claim["attempt_ids"]), "a claim names no attempt")
+    _check_identifiers(claim["attempt_ids"])
+    delivery._validate_costs(claim["costs"])
+
+
+def _check_flag(flag: Any) -> None:
+    contract._fields(flag, {"kind", "name", "details"})
+    check_flag_name(flag["kind"], flag["name"])
+    details = delivery._records(flag["details"])
+    if flag["kind"] == "conflict":
+        _refuse(not details, "a conflict without a claim")
+        for claim in details:
+            _check_claim(claim)
+        return
+    _refuse(flag["kind"] == "unpriced_attempt" and bool(details), "an attempt with details")
+    _check_identifiers(details)
+
+
+def _check_set(found: Any) -> None:
+    """Check a finished set. Only its origin stays open, which the caller has to verify."""
+    contract._fields(found, _SET_FIELDS)
+    contract._version(found["schema_version"])
+    contract._choice(found["kind"], frozenset({_SET_KIND}))
+    contract._identifier(found["project_id"])
+    contract._identifier(found["task_id"])
+    contract._hash(found["input_digest"])
+    for item in delivery._records(found["expenses"]):
+        contract._fields(item, _ITEM_FIELDS)
+        contract._choice(item["kind"], frozenset(_REFERENCES))
+        _check_reference(item["reference"], _REFERENCES[item["kind"]])
+        _refuse(not delivery._records(item["attempt_ids"]), "an expense names no attempt")
+        _check_identifiers(item["attempt_ids"])
+        _refuse(item["expense_id"] != _expense_id(item["kind"], found["project_id"],
+                                                  item["reference"]),
+                "an expense has another ID than its reference")
+    delivery._unique((item["expense_id"] for item in found["expenses"]), "repeated expense")
+    for flag in delivery._records(found["flags"]):
+        _check_flag(flag)
+    _refuse(found["complete"] is not (not found["flags"]), "a set contradicts its flags")
+
+
+def expenses_of_delivery(row: Any) -> list[Json]:
+    """Return the ledger expenses of one booked delivery, or raise ValueError.
+
+    A row names the assignments of a finished set and gives every expense of it a purpose, a
+    category, shares and a time. The amounts come only from the set, whose digest is the source.
+    """
+    contract._fields(row, _ROW_FIELDS)
+    _refuse(not delivery._records(row["assignment_ids"]), "a delivery names no assignment")
+    _check_identifiers(row["assignment_ids"])
+    _check_set(row["set"])
+    booked: dict[str, Json] = {}
+    for item in delivery._records(row["expenses"]):
+        contract._fields(item, _BOOKED_FIELDS)
+        contract._identifier(item["expense_id"])
+        _refuse(item["expense_id"] in booked, "an expense is booked twice")
+        booked[item["expense_id"]] = item
+    costs = {item["expense_id"]: item["costs"] for item in row["set"]["expenses"]}
+    _refuse(booked.keys() != costs.keys(), "the booked expenses are not those of the set")
+    expenses = [{**item, "costs": costs[name], "source_digest": row["set"]["input_digest"]}
+                for name, item in booked.items()]
+    for expense in expenses:
+        _check_expense(expense)
+        _refuse(bool((_shares(expense) or {}).keys() - set(row["assignment_ids"])),
+                "a share lies outside the delivery")
+    return copy.deepcopy(expenses)

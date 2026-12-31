@@ -34,6 +34,22 @@ How records count:
   assignment, with the reason.
 - An outcome contradicts the ledger with another acceptance, or with any sign of work beside
   a verified nonstart or an outcome that says "not started". The flag is `outcome_differs`.
+- A row of `delivery_sets` holds one finished result of `delivery_expenses`, the assignments of
+  this delivery, and purpose, category, shares and time of each of its expenses. The amounts
+  come only from the set. The view adds these expenses to those of `ledger_input`, so all rules
+  about expenses hold for them too. A set has no flag exactly when it is complete.
+- A set does not say which result a gap belongs to. So every flag of it counts for each assignment
+  that the row names. `deliveries.strata` shows them by arm and sampling stratum. A set with
+  a flag gives `delivery_incomplete`, which withholds support.
+- `delivery_missing` withholds support for an expense with an ID of a delivery that is in no
+  set. As soon as there is one set, it does so too for every assignment without a set, except
+  one with a verified zero. A series without any set stays possible: `deliveries.sets` is empty
+  then, and all expenses are taken as stated.
+- One proof counts for one result. When two assignments name the same digest of a coverage record
+  or of an accepted decision, no acceptance of either counts. A rejection or a withdrawal stays.
+  The flag is `proof_shared`. One digest for both kinds of acceptance of one result is allowed.
+- A charge in `realized` with the ID of a ledger expense must have its purpose and its whole amount
+  in the same basis. Otherwise the request is refused. An unknown charge is not compared.
 - The follow-up has its longest frozen length after the frozen plan and after the last of these
   records about a started assignment. Without a time in any of them it is incomplete.
 - An observation before `frozen_at` has the flag `work_before_plan` and withholds support,
@@ -52,7 +68,7 @@ How records count:
 
 Statements: `verify` is asked about every ledger record, repeat, earlier trial, replication,
 realized entry, channel statement and recomputation, and about the authority of the plan. The
-records of eight groups have no evidence of their own. Each group is asked about once, also
+records of nine groups have no evidence of their own. Each group is asked about once, also
 when it is empty, with this closed record:
 
     {"schema_version": 1, "kind": "economics_statement", "plan_digest": <digest of the plan>,
@@ -60,7 +76,9 @@ when it is empty, with this closed record:
 
 The names are `outcomes`, `deliveries`, `events` and `critical_failures` for the four parts of
 `outcomes`, `exposure`, `controls` for the controls of the plan, `comparisons` for those of the
-coverage records, and `audit`, whose levels are the rows. A refused group withholds support with
+coverage records, `audit`, whose levels are the rows, and `delivery_sets`. The last one asks
+whether these are all delivery reports of the series, whether each belongs to its assignments,
+and whether no other expense comes from a delivery. A refused group withholds support with
 the flag `<name>_unverified`, a refused authority with `authority_unverified`. The report keeps
 the values as stated, and a confirmed harm or critical failure still counts. A refusal permits
 nothing more, but a failure for missing accepted results needs complete evidence, so a refusal
@@ -74,6 +92,13 @@ Limits:
   of harmed blocks and on the selected size, so they can also end a call later. There is no
   smaller result for a request that is too large.
 - A record that the caller leaves out is not discovered, except where an assignment has none.
+- An expense of a delivery that is given under another ID and source is not recognized, and
+  neither is a delivery that is left out. A copy of a coverage record with a new `record_id` has
+  another digest and is not seen as the same proof.
+- A charge in `realized` with an ID that the ledger does not have is not compared, and an expense
+  that no charge names is not reported.
+- A coverage record shows only its cutoff here. Evidence inside it that is older than the frozen
+  plan is not seen.
 - The view cannot know when a plan was really frozen. A plan with other content and the old
   `frozen_at` is found only by the verifier of the authority, or by a comparison of
   `frozen_digest`, which names the plan without `revision` and `authority`. The purpose and the
@@ -103,7 +128,9 @@ Limits:
     missing assignments and joint keys of the cells
   - the number of harmed blocks of an arm that no limit uses. Under a hard safeguard its loss
     shows whether the number is above the permitted share
-  - the number of blocks with an unknown count, for an arm that `unknown_harm` names
+  - the number of harmed blocks and of blocks with an unknown count, for an arm that
+    `unknown_harm` names
+  - the digest of a delivery set and its flags, when set, strata and evidence flags agree
   - reasons of an unknown amount, an exclusion, a comparison or a control, and the number of
     repeats, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
@@ -163,7 +190,7 @@ EXPOSURES = protocol.EXPOSURE_GROUPS
 _REQUEST_FIELDS = {
     "schema_version", "kind", "plan", "register_digest", "calibration", "ledger_input", "exposure",
     "outcomes", "coverage", "history", "replications", "channel", "audit", "realized",
-    "recomputation", "repeats"}
+    "recomputation", "repeats", "delivery_sets"}
 _REPLICATION_FIELDS = {
     "schema_version", "kind", "replication_id", "project_id", "candidate_digest", "managed",
     "authority_digest", "registered_at", "plan", "report"}
@@ -177,6 +204,8 @@ _PLACE_FIELDS = ("arm_id", "cell_id", "block_id")
 _TASK_FIELDS = ("task_id", "input_digest", "repetition")
 # The ledger gives this reason for a missing price although the costs are known.
 _NO_RESULTS = "no_accepted_results"
+# The reason and the flag of a proof that two results name
+_SHARED = "proof_shared"
 _EPOCH = datetime(1970, 1, 1)
 _PLANNING_GATES = ("threshold", "sizing", "sensitivity", "precision")
 
@@ -376,6 +405,59 @@ def _hard_losses(harm: list[Json], safeguards: list[Json], roles: list[Json],
     return sorted(losses, key=canonical_json)
 
 
+def _without_allocations(finished: Json) -> set[str]:
+    """Return the IDs of all expenses that end in no row and in no arm."""
+    gaps = {gap["kind"]: gap["ids"] for gap in finished["gaps"]}
+    disputed = [item["id"] for item in finished["conflicts"] if item["kind"] == "expense_identity"]
+    return {*finished["unresolved_expense_ids"], *finished["unallocated_expense_ids"], *disputed,
+            *gaps.get(ledger._WITHHELD["unlisted"], [])}
+
+
+def _ledger_expenses(finished: Json) -> set[str]:
+    """Return the ID of every expense that a ledger shows, wherever it ends."""
+    return {*chain(*(row["expense_ids"] for row in finished["rows"])),
+            *finished["investment"]["expense_ids"], *_without_allocations(finished)}
+
+
+def _deliveries(sets: list[Json], finished: Json, strata: dict[str, str]) -> Json:
+    """Join the shown sets to the ledger and count their flags in every arm and stratum.
+
+    `strata` names the stratum of every assignment.
+    """
+    by_name: dict[str, list[Json]] = {name: [] for name in strata}
+    for found in sets:
+        for name in found["assignment_ids"]:
+            by_name[name].append(found)
+    groups: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for row in finished["rows"]:
+        groups[row["arm_id"], strata[row["assignment_id"]]].append(row["assignment_id"])
+    booked = {name for found in sets for name in found["expense_ids"]}
+    idle = {row["assignment_id"] for row in finished["rows"]
+            if row["cost_state"] == "verified_zero"}
+
+    def flags(names: list[str]) -> list[Json]:
+        counts = Counter(flag for name in names for flag in {
+            (flag["kind"], flag["name"]) for found in by_name[name] for flag in found["flags"]})
+        return [{"kind": kind, "name": flag, "assignments": count}
+                for (kind, flag), count in sorted(counts.items())]
+
+    return {"sets": sets, "missing": {
+        "expense_ids": sorted(name for name in _ledger_expenses(finished) - booked
+                              if ledger.is_delivery_expense(name)),
+        "assignment_ids": sorted(name for name, found in by_name.items()
+                                 if sets and not found and name not in idle)},
+        "strata": [{"arm_id": arm, "stratum_id": stratum, "assigned": len(names),
+                    "delivered": sum(bool(by_name[name]) for name in names),
+                    "incomplete": sum(any(not found["complete"] for found in by_name[name])
+                                      for name in names), "flags": flags(names)}
+                   for (arm, stratum), names in sorted(groups.items())]}
+
+
+def _delivery_flags(shown: Json) -> dict[str, bool]:
+    return {"delivery_incomplete": any(not found["complete"] for found in shown["sets"]),
+            "delivery_missing": any(shown["missing"].values())}
+
+
 def _harm_state(control: Json, candidate: Json) -> str:
     """Compare two arms. Only a difference that no unknown count can change is a state."""
     if _least_harm(candidate) > _most_harm(control):
@@ -555,6 +637,59 @@ def _check_replication(item: Json) -> None:
              "a replication was registered after its result")
 
 
+def _requested_tasks(request: Json) -> dict[str, str]:
+    """Return the task of every assignment of the plan and of all requested repeats."""
+    plan = request["plan"]
+    repeated = {item["block_id"] for item in request["repeats"]}
+    rows = chain(protocol.build_register(plan)["rows"],
+                 *(protocol._repeat_rows(plan, block) for block in sorted(repeated)))
+    return {row["assignment_id"]: row["task_id"] for row in rows}
+
+
+def _check_delivery_sets(request: Json) -> None:
+    """Check every finished set and refuse a second source of its expenses."""
+    rows, tasks = delivery._records(request["delivery_sets"]), _requested_tasks(request)
+    expenses = list(chain(*map(ledger.expenses_of_delivery, rows)))
+    digests = delivery._unique((row["set"]["input_digest"] for row in rows),
+                               "a delivery is given twice")
+    _require(all(row["set"]["project_id"] == request["plan"]["project_id"] for row in rows),
+             "a delivery describes another project")
+    _require(all(tasks.get(name, row["set"]["task_id"]) == row["set"]["task_id"]
+                 for row in rows for name in row["assignment_ids"]),
+             "a delivery describes another task")
+    given = request["ledger_input"]["expenses"]
+    names = {expense["expense_id"] for expense in expenses}
+    _require(not any(expense["expense_id"] in names or expense["source_digest"] in digests
+                     for expense in given), "an expense of a delivery has two sources")
+
+
+def _joined_request(request: Json) -> Json:
+    """Return the request with the expenses of its deliveries among those of the ledger."""
+    given = request["ledger_input"]
+    booked = chain(*map(ledger.expenses_of_delivery, request["delivery_sets"]))
+    return {**request, "ledger_input": {**given, "expenses": [*given["expenses"], *booked]}}
+
+
+def _check_charges(entries: list[Json], expenses: list[Json]) -> None:
+    """Require the purpose and the amount of the ledger for every known charge of its expenses.
+
+    The text of the refusal is fixed, because an amount or an ID could be private.
+    """
+    claims: dict[str, list[Json]] = defaultdict(list)
+    for expense in expenses:
+        claims[expense["expense_id"]].append(expense)
+    for entry in entries:
+        amount = _read(entry["amount"])
+        if entry["kind"] not in planning._CHARGES or amount is None:
+            continue
+        for expense in claims[entry["entry_id"]]:
+            costs = {delivery._basis(cost): _read({name: cost[name] for name in (
+                "value", "reason")}) for cost in expense["costs"]}
+            _require((entry["kind"], amount) == (
+                expense["purpose"], costs.get((entry["basis"], entry["unit"]))),
+                "a realized charge contradicts the ledger")
+
+
 def _read(observation: Json) -> Fraction | None:
     """Return the exact amount of an observation. The reason of an unknown one is no value."""
     return (planning._signed(observation["value"])
@@ -595,6 +730,7 @@ def _check_request(request: Any, verify: Any) -> None:
     protocol._checked_exposure(request["exposure"], listed)
     _check_coverage(request["coverage"])
     _check_repeats(request["repeats"], plan)
+    _check_delivery_sets(request)
     protocol._checked_history(plan, request["history"])
     _check_rows(request["replications"], _REPLICATION_FIELDS, "replication_id")
     for item in request["replications"]:
@@ -603,6 +739,7 @@ def _check_request(request: Any, verify: Any) -> None:
     decision.feedback_value(request["audit"])
     planning.realized_net(request["realized"], basis=plan["contrast"]["basis"],
                           unit=plan["contrast"]["unit"])
+    _check_charges(request["realized"], _joined_request(request)["ledger_input"]["expenses"])
     _check_recomputation(request["recomputation"])
 
 
@@ -624,10 +761,11 @@ def _follow_up_length(terms: Json) -> Fraction:
 # Statements about groups of records
 
 _GROUPS = ("outcomes", "deliveries", "events", "critical_failures", "exposure", "controls",
-           "comparisons", "audit")
+           "comparisons", "audit", "delivery_sets")
 # Every reason beside missing and extra IDs that makes the evidence incomplete
 _FLAGS = {"ledger_incomplete", "outcome_differs", "outcome_unknown", "harm_unknown",
           "repeat_refused", "follow_up_incomplete", "work_before_plan", "authority_unverified",
+          "delivery_incomplete", "delivery_missing", "proof_shared",
           *(f"{name}_unverified" for name in _GROUPS)}
 
 
@@ -640,8 +778,13 @@ def _statements(request: Json) -> Json:
     given, audit = request["outcomes"], request["audit"]
     groups = (given["rows"], given["deliveries"], given["events"], given["critical_failures"],
               request["exposure"], request["plan"]["controls"], request["coverage"]["comparisons"])
+    # A set is a finished record too. Its assignments and bookings are rows of the caller.
+    sets = [{**row, **{name: sorted(row[name], key=canonical_json)
+                       for name in ("assignment_ids", "expenses")}}
+            for row in request["delivery_sets"]]
     contents = [*(sorted(rows, key=canonical_json) for rows in groups),
-                {**audit, "levels": sorted(audit["levels"], key=canonical_json)}]
+                {**audit, "levels": sorted(audit["levels"], key=canonical_json)},
+                sorted(sets, key=canonical_json)]
     return dict(zip(_GROUPS, contents))
 
 
@@ -717,6 +860,7 @@ _NO_WORK = {
     "ledger_input.assignments": "The list repeats the register.",
     "ledger_input.nonstarts": "It is the claim that there was no work.",
     "exposure": "It describes the setting that an assignment has also without a start.",
+    "delivery_sets": "Its expenses count as expenses, and it does not say whose attempt it has.",
     "coverage.comparisons": "It needs the coverage records of both assignments, which count."}
 
 
@@ -862,8 +1006,10 @@ class _Evidence:
         self.failures = self._failures(given["critical_failures"])
         self.records = {name: row["record"]
                         for name, row in self._join(request["coverage"]["records"]).items()}
+        self.sharing = self._sharing(request["ledger_input"]["decisions"])
         self.proofs = self._proofs()
         self.ledger = self._ledger(request["ledger_input"])
+        self.deliveries = self._delivery_part(request["delivery_sets"])
         self.amounts = _Amounts(self.ledger)
         self.entries = self.amounts.entries
         self.work = _work_records(request, trial.rows)
@@ -942,8 +1088,45 @@ class _Evidence:
             "revision_unknown": is_unknown,
             "revision_differs": not is_unknown and delivered != covered})
 
+    def _sharing(self, decisions: list[Json]) -> set[str]:
+        """Return the assignments that name a proof of another one.
+
+        Neither of them can count, because nothing shows whose proof it is. An acceptance that
+        a later decision replaces has used its proof too.
+        """
+        results = {row["result_id"]: name for name, row in self.trial.rows.items()}
+        users: dict[str, set[str]] = defaultdict(set)
+        for name, record in self.records.items():
+            users[record["record_digest"]].add(name)
+        for item in decisions:
+            if item["state"] == "accepted" and item["result_id"] in results:
+                users[item["evidence_digest"]].add(results[item["result_id"]])
+        sharing = set(chain(*(names for names in users.values() if len(names) > 1)))
+        self.exclusions += [_exclusion("proof", name, [_SHARED]) for name in sorted(sharing)]
+        self.unproven = {self.trial.rows[name]["result_id"] for name in sharing}
+        return sharing
+
+    def _delivery_part(self, rows: list[Json]) -> Json:
+        """Show every set with its registered assignments and the kinds and names of its flags."""
+        sets = []
+        for row in rows:
+            named, found = set(row["assignment_ids"]), row["set"]
+            self.extra |= named - self.trial.rows.keys()
+            flags = {(flag["kind"], flag["name"]) for flag in found["flags"]}
+            sets.append({
+                "input_digest": found["input_digest"], "task_id": found["task_id"],
+                "assignment_ids": sorted(named & self.trial.rows.keys()),
+                "expense_ids": sorted(item["expense_id"] for item in found["expenses"]),
+                "complete": found["complete"],
+                "flags": [{"kind": kind, "name": name} for kind, name in sorted(flags)]})
+        return _deliveries(sorted(sets, key=lambda item: cast(str, item["input_digest"])),
+                           self.ledger, {name: row["stratum_id"]
+                                         for name, row in self.trial.rows.items()})
+
     def _is_evidence(self, record: Json) -> Any:
         """Verify a ledger record. A procedural acceptance must also name its proof."""
+        if record.get("result_id") in self.unproven and record["state"] == "accepted":
+            return False
         is_procedural = "result_id" in record and (
             (record["kind"], record["state"]) == ("procedural", "accepted"))
         if is_procedural and self.proofs.get(record["result_id"]) != record["evidence_digest"]:
@@ -1001,8 +1184,8 @@ class _Evidence:
             "ledger_incomplete": not self.ledger["complete"],
             "outcome_differs": any(map(self._differs, self.outcomes)),
             "harm_unknown": bool(self.unknown_harm()),
-            "repeat_refused": bool(self.trial.refused),
-            "work_before_plan": self.is_older,
+            "repeat_refused": bool(self.trial.refused), "proof_shared": bool(self.sharing),
+            **_delivery_flags(self.deliveries), "work_before_plan": self.is_older,
             "follow_up_incomplete": not self._is_followed(follow_up["value"])})
 
     def _differs(self, row: Json) -> bool:
@@ -1168,7 +1351,7 @@ def _input_digest(request: Json) -> str:
     given, covered = request["ledger_input"], request["coverage"]
     whole = {name: value for name, value in request.items()
              if name not in ("recomputation", "coverage", "replications", "channel", "plan",
-                             "calibration", "ledger_input")}
+                             "calibration", "ledger_input", "delivery_sets")}
     records = [{**row, "record": row["record"]["record_digest"]} for row in covered["records"]]
     comparisons = [{**row, "comparison": {
         **row["comparison"], "arms": {arm: record["record_digest"] for arm, record
@@ -1190,7 +1373,9 @@ def _input_digest(request: Json) -> str:
     # The register digest covers the plan, and the plan binds the calibration table.
     return cast(str, contract.content_id({
         **_without_order({**whole, "records": records, "comparisons": comparisons,
-                          "replications": replications,
+                          "replications": replications, "delivery_sets": [
+                              {**row, "expenses": _without_times(row["expenses"], deciding)}
+                              for row in request["delivery_sets"]],
                           "ledger_input": _without_times(given, deciding)}),
         "channel": request["channel"]}))
 
@@ -1354,7 +1539,7 @@ def build_report(request: Any, verify: Any) -> Json:
         return verify(copy.deepcopy(record)) is True
 
     trial = _Trial(request["plan"], request["repeats"], is_verified)
-    evidence = _Evidence(trial, request, is_verified)
+    evidence = _Evidence(trial, _joined_request(request), is_verified)
     results = _Results(trial, evidence, request["calibration"])
     judged = _judgements(trial, evidence, results, request, is_verified)
     facts = _facts(trial, evidence, results, judged)
@@ -1371,7 +1556,8 @@ def build_report(request: Any, verify: Any) -> Json:
         "exposure_groups": {
             name: results.amounts.group(trial.role_rows(), judged["exposure"]["groups"][name])
             for name in EXPOSURES},
-        "ledger": evidence.ledger, "estimate": results.estimate, "planning": results.planning,
+        "ledger": evidence.ledger, "deliveries": evidence.deliveries,
+        "estimate": results.estimate, "planning": results.planning,
         "safeguards": {
             "outcomes": judged["outcomes"],
             "comparison": judged["safeguards"], "harm": judged["harm"],
@@ -1559,6 +1745,23 @@ def _planning_shape() -> Schema:
         "precision": {"gate": _GATE, "safeguards": _Array(safeguard)}}
 
 
+def _check_shown_flag(value: Any) -> None:
+    contract._fields(value, {"kind", "name"})
+    ledger.check_flag_name(value["kind"], value["name"])
+
+
+def _deliveries_shape() -> Schema:
+    return {
+        "sets": _Array({
+            "input_digest": _DIGEST, "task_id": _ID, "assignment_ids": _IDS, "expense_ids": _IDS,
+            "complete": _boolean, "flags": _Array(_rule(_check_shown_flag))}),
+        "missing": {"expense_ids": _IDS, "assignment_ids": _IDS},
+        "strata": _Array({
+            "arm_id": _ID, "stratum_id": _ID, "assigned": _POSITIVE, "delivered": _COUNT,
+            "incomplete": _COUNT, "flags": _Array({
+                "kind": _choice(*ledger.FLAG_KINDS), "name": _ID, "assignments": _POSITIVE})})}
+
+
 def _safeguards_shape() -> Schema:
     arm: dict[str, Schema] = {"assigned": _COUNT,
                               "rates": dict.fromkeys(decision._RATES, _OBSERVED)}
@@ -1630,7 +1833,8 @@ def _report_shape() -> dict[str, Schema]:
             "repeats": _Array({"assignment_id": _ID, "repeat_of": _ID}),
             "blocks": _Array({"block_id": _ID, "task_ids": _IDS})},
         "exposure_groups": dict.fromkeys(EXPOSURES, group),
-        "ledger": _ledger_shape(), "estimate": _ESTIMATE, "planning": _planning_shape(),
+        "ledger": _ledger_shape(), "deliveries": _deliveries_shape(),
+        "estimate": _ESTIMATE, "planning": _planning_shape(),
         "safeguards": _safeguards_shape(), "diagnostics": _diagnostics_shape(),
         "feedback": _feedback_shape(),
         "realized": {"basis": _ID, "unit": _ID, "credited": _OBSERVED, "charged": _OBSERVED,
@@ -1644,8 +1848,9 @@ def _report_shape() -> dict[str, Schema]:
             "minimum_blocks": _by_id(_POSITIVE), "blocks": _Array({
                 "block_id": _ID, "stratum_id": _ID,
                 "rows": _Array({"arm_id": _ID, "cell_id": _ID, **sums})})},
-        "exclusions": _Array({"kind": _choice("assignment", "coverage", "repeat"), "id": _ID,
-                              "reasons": _CODES})}
+        "exclusions": _Array({
+            "kind": _choice("assignment", "coverage", "proof", "repeat"), "id": _ID,
+            "reasons": _CODES})}
 
 
 _REPORT = _report_shape()
@@ -1745,14 +1950,16 @@ def _check_evidence(shown: _Shown) -> None:
     exclusions: dict[str, list[str]] = defaultdict(list)
     for row in report["exclusions"]:
         exclusions[row["kind"]].append(row["id"])
-        _require((row["kind"] == "assignment") is (row["reasons"] == ["not_registered"]),
-                 "an exclusion with another reason")
+        _require(all((row["kind"] == kind) is (row["reasons"] == [reason]) for kind, reason in (
+            ("assignment", "not_registered"), ("proof", _SHARED))),
+            "an exclusion with another reason")
     _require(evidence["complete"] is (not flags) and flags <= _FLAGS,
              "the evidence contradicts its flags")
     derived = {
         "ledger_incomplete": not report["ledger"]["complete"],
         "harm_unknown": bool(report["diagnostics"]["unknown_harm"]),
-        "repeat_refused": bool(exclusions["repeat"]),
+        "repeat_refused": bool(exclusions["repeat"]), "proof_shared": bool(exclusions["proof"]),
+        **_delivery_flags(report["deliveries"]),
         "outcome_unknown": _has_unknown_outcome(outcomes["arms"], shown.compared.values())}
     _require(all((name in flags) is applies for name, applies in derived.items()),
              "a flag contradicts the records")
@@ -1765,10 +1972,53 @@ def _check_evidence(shown: _Shown) -> None:
     _require(set(evidence["missing_ids"]) <= names and not names & set(extra)
              and sorted(exclusions["assignment"]) == extra, "the IDs contradict the exclusions")
     _require(all(name in names and not shown.amounts.entries[name]["accepted"]
-                 for name in exclusions["coverage"]), "an accepted result without its proof")
+                 for name in (*exclusions["coverage"], *exclusions["proof"])),
+             "an accepted result without its proof")
+    _require(len(set(exclusions["proof"])) != 1, "a shared proof of one result")
     _require(set(exclusions["repeat"]) <= {block["block_id"] for block in shown.blocks}
              and names >= {row[name] for row in report["populations"]["repeats"]
                            for name in ("assignment_id", "repeat_of")}, "an unknown repeat")
+
+
+def _check_proofs(shown: _Shown) -> None:
+    """Require another proof for every accepted decision of another result."""
+    users: dict[str, set[str]] = defaultdict(set)
+    for name, row in shown.amounts.entries.items():
+        for settled in row["decisions"].values():
+            if settled["state"] == "accepted":
+                for digest in settled["evidence"]:
+                    users[digest].add(name)
+    _require(all(len(names) == 1 for names in users.values()), "one proof for two results")
+
+
+def _check_deliveries(shown: _Shown) -> None:
+    """Join the shown sets to the ledger again and derive every count of their flags."""
+    report, entries = shown.report, shown.amounts.entries
+    part, finished = report["deliveries"], report["ledger"]
+    tasks = {row["assignment_id"]: row["task_id"] for row in report["populations"]["tasks"]}
+    digests = [found["input_digest"] for found in part["sets"]]
+    _require(digests == sorted(set(digests)), "a repeated delivery")
+    one_time = {arm["arm_id"]: set(arm["one_time_expense_ids"]) for arm in finished["arms"]}
+    listed = _ledger_expenses(finished)
+    for found in part["sets"]:
+        names, booked = found["assignment_ids"], set(found["expense_ids"])
+        flags = [(flag["kind"], flag["name"]) for flag in found["flags"]]
+        _require(flags == sorted(set(flags)) and found["complete"] is (not flags),
+                 "a delivery contradicts its flags")
+        _require(booked <= listed and all(map(ledger.is_delivery_expense, booked)),
+                 "a delivery has another expense")
+        arms = {entries[name]["arm_id"] for name in names if name in entries}
+        _require(all(tasks.get(name) == found["task_id"] for name in names)
+                 and all(name in names or not booked & set(row["expense_ids"])
+                         for name, row in entries.items())
+                 and all(arm in arms or not booked & paid for arm, paid in one_time.items()),
+                 "a delivery has another assignment")
+    blocks = {task: block["block_id"] for block in report["populations"]["blocks"]
+              for task in block["task_ids"]}
+    strata = {block["block_id"]: block["stratum_id"] for block in shown.blocks}
+    _same(part, _deliveries(part["sets"], finished, {
+        name: strata[blocks[task]] for name, task in tasks.items()}),
+        "the deliveries contradict their sets")
 
 
 def _check_frozen_time(shown: _Shown, end: str | None) -> None:
@@ -2481,7 +2731,8 @@ def _check_realized(shown: _Shown) -> None:
 
 
 _RELATIONS = (
-    _check_series, _check_terms, _check_evidence, _check_ledger, _check_populations, _check_tasks,
+    _check_series, _check_terms, _check_evidence, _check_ledger, _check_proofs,
+    _check_populations, _check_tasks, _check_deliveries,
     _check_estimate, _check_precision, _check_harm, _check_calibration_rows, _check_planning,
     _check_archives, _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison,
     _check_pairs, _check_diagnostics, _check_exposure, _check_gates, _check_feedback,
