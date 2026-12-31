@@ -415,6 +415,12 @@ class PacketTests(AssessmentCase):
                 self.assert_refused(self.packet, make_input(
                     observations=[observation(**{name: MARKER})]))
 
+    def test_reason_of_an_unknown_value_is_a_code(self) -> None:
+        self.assert_refused(self.packet, make_input(
+            observations=[observation(value=unknown(MARKER))]))
+        cohort = make_cohort(noise=unknown(MARKER))
+        self.assert_refused(self.packet, make_input(cohort), cohort)
+
     def test_renamed_or_reordered_label_gives_an_equal_packet(self) -> None:
         rows = [observation("control", value=known("9")), observation("candidate"),
                 observation("zz", metric="defects", value=unknown())]
@@ -1113,6 +1119,17 @@ class ConclusionTests(AssessmentCase):
                 self.assertEqual(result["status"], "conditional_success")
                 self.assertIn(gap, result["gaps"])
 
+    def test_original_without_a_subject_supports_no_general_claim(self) -> None:
+        result = self.conclude(original(result=make_result(subject=None)), replication())
+        self.assertEqual((result["status"], result["gaps"]),
+                         ("conditional_success", ["subject_missing"]))
+
+    def test_other_control_stays_named_beside_a_refused_replication(self) -> None:
+        other = make_result("b", subject=make_subject("b", control_digest=sha("x")))
+        result = self.conclude(original(), replication(inputs=[sha("task a")], result=other))
+        self.assertEqual((result["status"], result["gaps"]),
+                         ("conditional_success", ["control_differs", "untouched_task_missing"]))
+
     def test_one_supporting_replication_is_enough_beside_a_dependent_one(self) -> None:
         used = replication("c", inputs=[sha("task a")])
         for trials in ([original(), used, replication()], [replication(), used, original()]):
@@ -1192,6 +1209,21 @@ class ConclusionTests(AssessmentCase):
             record, ("escalations", 0, "losses", 0, "count"), True))
         self.assert_survives_junk(assessment.validate_conclusion, assessment.conclude(make_facts()))
 
+    def test_deeply_nested_value_raises_only_value_error(self) -> None:
+        deep: Json = {}
+        for _ in range(sys.getrecursionlimit() * 2):
+            deep = {"more": deep}
+        record = assessment.conclude(make_facts())
+        cohort = make_cohort(members=[deep])
+        for name, call in {
+                "cohort": lambda: assessment.facts_packet(make_input(), cohort),
+                "loss": lambda: assessment.conclude(make_facts(original(
+                    result=make_result(stated_losses=[deep])))),
+                "record": lambda: assessment.validate_conclusion(
+                    {**record, "escalations": [deep]})}.items():
+            with self.subTest(name):
+                self.assert_refused(call)
+
     def test_malformed_facts_are_refused(self) -> None:
         for changes in (
                 {"depth": 0}, {"depth": 6}, {"depth": True}, {"depth": "3"}, {"nature": "draft"},
@@ -1215,6 +1247,12 @@ class ConclusionTests(AssessmentCase):
         self.assert_exact_fields(assessment.conclude, make_facts())
         self.assert_survives_junk(assessment.conclude, make_facts(original(result=make_result(
             stated_losses=[{"arm_id": "B", "role": "candidate"}]))))
+
+    def test_escalation_and_facts_of_one_conclusion_are_separate(self) -> None:
+        result = self.conclude(original(result=make_result(stated_losses=[{"arm_id": "B"}])))
+        result["escalations"][0]["losses"][0]["arm_id"] = "changed"
+        self.assertEqual(result["facts"]["trials"][0]["result"]["stated_losses"],
+                         [{"arm_id": "B"}])
 
     def test_conclusion_shares_no_part_with_its_facts(self) -> None:
         facts = make_facts(
