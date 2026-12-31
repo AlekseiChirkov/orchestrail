@@ -1687,6 +1687,15 @@ def claiming(claim: str, *, hard: bool = False, plan: Json | None = None) -> Jso
     return confirmed(make_request(plan))
 
 
+def resealed(report: Json, *path: Any, value: Any) -> Json:
+    """Change a term of the comparison, every digest of it and the verdict."""
+    report = changed(report, *path, value=value)
+    digest = content_digest(report["comparison"])
+    report = changed(report, "comparison_digest", value=digest)
+    report = changed(report, "facts", "subject", "comparison_digest", value=digest)
+    return {**report, **decision.decide(report["facts"])}
+
+
 class MoreHarmTest(ViewCase):
     """More harm of the candidate than of ordinary work withholds support."""
 
@@ -1907,6 +1916,52 @@ class ShownHarmTest(ViewCase):
         for field, value in (("blocks", 0), ("harmed", -1), ("unknown", -1), ("harmed", False)):
             with self.subTest(field, value=value), self.assertRaises(ValueError):
                 golden.validate_savings_view(changed(report, *arms, 1, field, value=value))
+
+    LOSSES, FAILED = ("facts", "hard_losses"), {"absolute": ARMS, "comparative": ARMS[1:]}
+
+    def test_harm_beyond_a_hard_safeguard_needs_its_loss(self) -> None:
+        for claim, failed in self.FAILED.items():
+            report = view(confirmed_events(with_harm(claiming(claim, hard=True), {
+                CONTROL: [1], SHADOW: [2, 3], CANDIDATE: [4, 5]})))
+            losses = report["facts"]["hard_losses"]
+            self.assertEqual(tuple(row["arm_id"] for row in losses), failed)
+            self.assertIs(golden.validate_savings_view(report), report)
+            self.assertContradicts(report, {f"{claim} {row['arm_id']}": (
+                "a harm without its loss",
+                {self.LOSSES: [item for item in losses if item != row]}) for row in losses})
+            self.assertContradicts(report, {f"{claim} without all": (
+                "a harm without its loss", {self.LOSSES: []})})
+
+    def test_harm_under_a_soft_safeguard_is_no_loss(self) -> None:
+        for claim in self.FAILED:
+            report = view(confirmed_events(with_harm(claiming(claim), {
+                SHADOW: [2, 3], CANDIDATE: [4, 5]})))
+            self.assertEqual(report["facts"]["hard_losses"], [])
+            self.assertContradicts(report, {f"{claim} {arm}": ("a loss without its harm", {
+                self.LOSSES: [{"arm_id": arm, "role": role, "safeguard_id": "safeguard-2"}]})
+                for arm, role in ((SHADOW, "shadow"), (CANDIDATE, "candidate"))})
+
+    def test_open_count_is_no_loss_of_a_finished_report(self) -> None:
+        for claim, harmed, unclear in (("absolute", {}, {SHADOW: [1]}),
+                                       ("comparative", {CANDIDATE: [1]}, {CONTROL: [2]})):
+            value = with_harm(claiming(claim, hard=True), harmed)
+            report = view(confirmed_events(with_harm(value, unclear, count=unknown("timeout"))))
+            self.assertEqual(report["facts"]["hard_losses"], [])
+            self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_changed_kind_of_a_safeguard_needs_other_losses_and_another_digest(self) -> None:
+        reports = {hard: view(confirmed_events(with_harm(
+            claiming("absolute", hard=hard), {CANDIDATE: [1]}))) for hard in (True, False)}
+        path = "comparison", "safeguards", 1, "hard"
+        for hard, message in ((True, "a loss without its harm"),
+                              (False, "a harm without its loss")):
+            with self.subTest(hard=hard), self.assertRaisesRegex(ValueError, f"^{message}$"):
+                golden.validate_savings_view(resealed(reports[hard], *path, value=not hard))
+        # Without the plan nobody sees this change, but it is another comparison.
+        hidden = resealed(changed(reports[True], *self.LOSSES, value=[]), *path, value=False)
+        self.assertIs(golden.validate_savings_view(hidden), hidden)
+        self.assertEqual(hidden["comparison_digest"], reports[False]["comparison_digest"])
+        self.assertNotEqual(hidden["comparison_digest"], reports[True]["comparison_digest"])
 
     def test_loss_under_a_comparison_needs_more_harm_than_the_control(self) -> None:
         report = view(confirmed_events(with_harm(claiming("comparative", hard=True), {
@@ -3113,6 +3168,33 @@ class ComparisonTest(ViewCase):
                           report["export_blockers"]),
                          ("local_only", ["replication_failed"], False, ["replication-2"]))
 
+    def test_trial_worse_only_by_a_soft_safeguard_counts_under_every_exclusion(self) -> None:
+        def harmful(request: Json) -> None:
+            request.update(with_harm(request, {CANDIDATE: [1]}))
+
+        for name, plan in {
+                "same comparison": replication_plan(),
+                "other delay limit": edited_plan("limits", "max_mean_delay_ms", value=known(501)),
+                "other safeguard": edited_plan("safeguards", 1, "margin", value="0.98"),
+                "reserve of the subject": edited_plan("holdout", "family", value="family-new"),
+                "reserve of the history": edited_plan("holdout", "family", value="family-tuned"),
+                }.items():
+            history = [earlier_trial(), earlier_trial(
+                series_id="series-t", holdout_family="family-tuned", report_digest=sha("tuning"))]
+            for others in ([], [replication("3")]):
+                with self.subTest(name, others=len(others)):
+                    item = trial_of(plan, harmful)
+                    self.assertEqual(item["report"]["value"]["reasons"], ["safeguard_worse"])
+                    self.assertEqual(item["report"]["value"]["failed_arms"], [])
+                    report = self.report_with(item, *others, history=history)
+                    row = report["portability"]["rows"][0]
+                    self.assertEqual((row["state"], row["reasons"]),
+                                     ("failed", ["safeguard_worse"]))
+                    self.assertEqual((report["outcome"], report["reasons"],
+                                      report["export_allowed"], report["export_blockers"]),
+                                     ("local_only", ["replication_failed"], False,
+                                      ["replication-2"]))
+
     def test_order_of_the_safeguards_gives_one_comparison(self) -> None:
         plan = make_plan()
         plan["safeguards"].reverse()
@@ -3146,17 +3228,9 @@ class ComparisonTest(ViewCase):
         self.assertEqual(report["portability"]["rows"][0]["reasons"],
                          ["cells_unsupported", "stage_not_replication"])
 
-    def resealed(self, report: Json, *path: Any, value: Any) -> Json:
-        """Change a term of the comparison and every digest of it."""
-        report = changed(report, "comparison", *path, value=value)
-        digest = content_digest(report["comparison"])
-        report = changed(report, "comparison_digest", value=digest)
-        report = changed(report, "facts", "subject", "comparison_digest", value=digest)
-        return {**report, **decision.decide(report["facts"])}
-
     def test_finished_report_with_other_terms_is_refused(self) -> None:
         report = winning()[1]
-        golden.validate_savings_view(self.resealed(report, "look", value="single"))
+        golden.validate_savings_view(resealed(report, "comparison", "look", value="single"))
         safeguards = report["comparison"]["safeguards"]
         for path, value in (
                 (("basis",), "tokens"), (("unit",), "tok"), (("look",), "repeated"),
@@ -3172,7 +3246,7 @@ class ComparisonTest(ViewCase):
                 (("safeguards", 0, "look"), "repeated"),
                 (("safeguards", 0, "follow_up_ms"), True)):
             with self.subTest(path, value=value), self.assertRaises(ValueError):
-                golden.validate_savings_view(self.resealed(report, *path, value=value))
+                golden.validate_savings_view(resealed(report, "comparison", *path, value=value))
 
     def test_digest_that_does_not_name_the_shown_comparison_is_refused(self) -> None:
         report = winning()[1]
@@ -3186,7 +3260,8 @@ class ComparisonTest(ViewCase):
 
     def test_report_that_contradicts_the_frozen_terms_of_its_plan_is_refused(self) -> None:
         item = replication()
-        report = self.resealed(item["report"]["value"], "safeguards", 1, "hard", value=True)
+        report = resealed(item["report"]["value"], "comparison", "safeguards", 1, "hard",
+                          value=True)
         subject = item["report"]["value"]
         forged = {"terms": report}
         for name, value in (("holdout_family", "family-9"), ("control_digest", sha("other")),
@@ -3490,6 +3565,7 @@ OPEN_TROUBLED_FIELDS = (
     "facts.critical_failures.*.event_id", "facts.evidence.missing_ids[]",
     "facts.subject.cells.*", "ledger.arms.*.one_time_expense_ids[]",
     "ledger.investment.costs.*.reasons.*", "ledger.investment.pilot_spend.*.reasons.*",
+    "safeguards.harm.safeguards.*.arms.*.unknown",
     *(f"safeguards.outcomes.arms.*.cells.*.rates.{name}.value" for name in (
         "confirmed_regressions", "defect_detection", "first_acceptance", "mean_elapsed_ms",
         "required_approvals", "rework", "unassisted_completion")))
@@ -3765,8 +3841,9 @@ class FinishedReportTest(ViewCase):
         for path in shapes.paths_of(report):
             name = ".".join("*" if type(step) is int else step for step in path)
             value = functools.reduce(lambda item, step: item[step], path, report)
-            # Every adverse case has rules of its own.
-            place = name, type(value), path[3:4] if "cases" in path else ()
+            # Every adverse case and the harm of every safeguard have rules of their own.
+            is_own = "cases" in path or path[:2] == ("safeguards", "harm")
+            place = name, type(value), path[3:4] if is_own else ()
             if "indices" in path or place in seen:
                 continue
             seen.add(place)
