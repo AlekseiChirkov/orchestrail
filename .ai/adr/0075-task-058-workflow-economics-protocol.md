@@ -12,7 +12,7 @@ Accepted
 
 - Task: 058-workflow-economics-pilot
 - Related pull request: none
-- Related files: [specification](../specs/058-workflow-economics-pilot.md)
+- Related files: [specification](../specs/completed/058-workflow-economics-pilot.md)
 
 ## Summary
 

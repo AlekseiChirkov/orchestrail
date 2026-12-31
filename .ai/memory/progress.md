@@ -782,3 +782,7 @@ and [contract policy](../principles/coding.md#changing-a-contract).
 - **2026-12-31 — Specification 053 archived.** Moved the [verified resume and reuse](../specs/completed/053-verified-resume-and-reuse.md) to the completed archive after integration at `e8b232f8` and corrected its references. One optional finding stays deferred in the task record.
 
 - **2026-12-31 — Finish proof reads saved attempts.** The closure proof of the finalization events now reads the guarded provider attempts of a delivery record. An open attempt gives `stage_open` and an unreadable table `receipt_missing`, so neither counts as a proven finish. This closes the follow-up of the verified recovery. Records without attempts are judged as before. An independent check on a copy found no false alarm in nine real deliveries.
+
+- **2026-12-31 — Workflow economics.** A frozen plan, a cost ledger, exact resampling, planning, safeguards and an ordered verdict give one checked savings report. Two reviews of the whole specification found ways to support a false saving, which five repairs closed. Only a host with an authenticated verifier can get a supporting verdict. Verified with synthetic data on macOS. No trial was run and no saving was measured.
+
+- **2026-12-31 — Specification 058 archived.** Moved the [workflow economics pilot](../specs/completed/058-workflow-economics-pilot.md) to the completed archive after integration at `137d9749` and corrected its references. The offline golden suite still fails 43 of 323 tests on macOS, with and without this change.

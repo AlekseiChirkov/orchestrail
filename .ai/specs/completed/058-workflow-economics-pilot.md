@@ -21,7 +21,7 @@ Determine whether the complete workflow reduces cost per independently accepted 
 
 Freeze the design, measure baseline variability, test individual mechanisms, confirm a locked combination on fresh tasks, then replicate independently.
 
-Prepare the protocol before any experiments. Local measurement needs [050](completed/050-delivery-cost-report.md) and [051](completed/051-role-obligation-coverage.md). Evaluate available candidates from [052](completed/052-targeted-context-requests.md) through [057](057-improvement-decision-registry.md) separately before the joint decision. No candidate depends on a favorable pilot outcome for its fixture tests.
+Prepare the protocol before any experiments. Local measurement needs [050](050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md). Evaluate available candidates from [052](052-targeted-context-requests.md) through [057](../057-improvement-decision-registry.md) separately before the joint decision. No candidate depends on a favorable pilot outcome for its fixture tests.
 
 Delivery order — Validate the protocol and assignment register first. Implement the cost ledger and interval calculation next. Exercise all gates on fixtures before a separately authorized trial. The pilot design can be prepared before the candidate specifications. Independent second-project qualification of the channel on synthetic data precedes real exchange. A specific remedy must separately replicate before general adoption.
 
@@ -101,7 +101,7 @@ Extend scripts/golden_report.py with a separate absolute-savings view. Freeze on
 
 Tag each expense as recurring, one-time or unresolved by purpose. Ongoing monitoring belongs to recurring overhead. Candidate trials, including failed trials, belong to investment. Record subscriber quota and incremental bill separately. For subscription-only evidence keep monetary savings unknown unless measured. A 060 policy may consume eligible-for-owner-review evidence only under the owner's explicit prior grant.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -205,7 +205,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 

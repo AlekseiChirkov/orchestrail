@@ -73,7 +73,7 @@ Record maximum fault-to-fence and fence-to-proven-restore times, number of tasks
 
 ## 3. Economic effect of the entire system
 
-[058](../../.ai/specs/058-workflow-economics-pilot.md) already requires paired trials, full costs, a noise floor, independent holdouts and an absolute savings interval. Preserve those tests. Add an explicit portfolio control to reveal overhead common to the experimental arms.
+[058](../../.ai/specs/completed/058-workflow-economics-pilot.md) already requires paired trials, full costs, a noise floor, independent holdouts and an absolute savings interval. Preserve those tests. Add an explicit portfolio control to reveal overhead common to the experimental arms.
 
 | Arm | Configuration | Decision it informs |
 |---|---|---|
