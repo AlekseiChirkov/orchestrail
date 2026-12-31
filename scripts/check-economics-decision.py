@@ -185,6 +185,7 @@ def replication(name: str = "r1", report: Json | None = None, **changes: Any) ->
             "cells": ["c1", "c2"], "holdout_family": f"family-{name}",
             "earlier_families": ["family-old", f"family-before-{name}"],
             "comparison_digest": COMPARISON, "control_digest": sha(f"ordinary {name}"),
+            "evidence_ids": [sha(f"proof {name}"), f"x-{sha(f'response {name}')[:32]}"],
             "report": finished("local_only", "replication_missing") if report is None else report,
             **changes}
 
@@ -201,7 +202,8 @@ def make_subject(**changes: Any) -> Json:
     return {"project_id": "project-0", "authority_digest": sha("authority 0"),
             "candidate_digest": CANDIDATE, "cells": ["c1", "c2"], "holdout_family": "family-0",
             "earlier_families": ["family-old", "family-older"],
-            "comparison_digest": COMPARISON, "control_digest": sha("ordinary 0"), **changes}
+            "comparison_digest": COMPARISON, "control_digest": sha("ordinary 0"),
+            "evidence_ids": [sha("proof 0"), sha("record 0")], **changes}
 
 
 def make_facts(stage: str = "confirmatory", **changes: Any) -> Json:
@@ -254,6 +256,8 @@ def plain_row(row: Json, subject: Json, used: list[Json]) -> tuple[str, list[str
         weak.append("cells_unsupported")
     if row["comparison_digest"] != subject["comparison_digest"]:
         weak.append("comparison_differs")
+    if [name for item in taken for name in item["evidence_ids"] if name in row["evidence_ids"]]:
+        weak.append("evidence_shared")
     spent = [name for item in taken for name in (item["holdout_family"], *item["earlier_families"])]
     own = row["earlier_families"] or []
     if (row["prior_uses"] or row["holdout_family"] in [*spent, *own]
@@ -458,6 +462,8 @@ def random_facts(source: random.Random) -> Json:
                     holdout_family=f"family-{source.randrange(9)}",
                     earlier_families=source.sample([f"family-{number}" for number in range(9)],
                                                    source.randrange(3)),
+                    evidence_ids=[sha(f"proof {number}") for number in source.sample(
+                        range(12), source.randrange(3))],
                     comparison_digest=sha("other") if source.random() < 0.1 else COMPARISON)
         for number, report in enumerate(chosen_reports)]
     facts.update(channel_qualified=source.random() < 0.7, sign_reversed=source.random() < 0.2,
@@ -1031,6 +1037,8 @@ class ReplicationTest(DecisionCase):
                 ({"holdout_family": "family-older"}, "holdout_used"),
                 ({"holdout_family": "family-before-r1"}, "holdout_used"),
                 ({"comparison_digest": sha("other")}, "comparison_differs"),
+                ({"evidence_ids": [sha("proof 0")]}, "evidence_shared"),
+                ({"evidence_ids": [sha("own"), sha("record 0")]}, "evidence_shared"),
                 ({"stage": "confirmatory"}, "stage_not_replication"),
                 ({"cells": ["c1"]}, "cells_unsupported"), ({"cells": []}, "cells_unsupported")):
             with self.subTest(change):
@@ -1045,14 +1053,16 @@ class ReplicationTest(DecisionCase):
                         "excluded", "candidate_differs", "replication_unverified")
         self.assert_row(replication(project_id="project-0", prior_uses=["use-1"],
                                     stage="confirmatory", cells=["c3"],
-                                    comparison_digest=sha("other")),
-                        "excluded", "cells_unsupported", "comparison_differs",
+                                    comparison_digest=sha("other"),
+                                    evidence_ids=[sha("proof 0")]),
+                        "excluded", "cells_unsupported", "comparison_differs", "evidence_shared",
                         "holdout_used", "project_not_independent", "stage_not_replication")
 
     def test_failure_on_a_dependent_or_unmanaged_project_still_counts(self) -> None:
         for change in ({"project_id": "project-0"}, {"managed": False}, {"cells": ["c1"]},
                        {"prior_uses": ["use-1"]}, {"stage": "confirmatory"},
-                       {"holdout_family": "family-0"}, {"comparison_digest": sha("other")}):
+                       {"holdout_family": "family-0"}, {"comparison_digest": sha("other")},
+                       {"evidence_ids": [sha("proof 0")]}):
             with self.subTest(change):
                 self.assert_row(failing(**change), "failed", "safeguard_worse")
 
@@ -1134,6 +1144,50 @@ class ReplicationTest(DecisionCase):
             result = self.judge(first, replication("r2", holdout_family="family-r1"))
             self.assertEqual(result["rows"][1]["state"], "successful")
 
+    def test_two_trials_with_one_piece_of_evidence_conflict_under_every_naming(self) -> None:
+        for first, second in itertools.permutations(("r1", "r2")):
+            rows = [replication(first, evidence_ids=[sha("own"), sha("shared")]),
+                    replication(second, evidence_ids=[sha("shared"), sha("other")])]
+            for given in (rows, rows[::-1]):
+                with self.subTest(first):
+                    result = self.judge(*given)
+                    self.assertEqual([(row["state"], row["reasons"]) for row in result["rows"]],
+                                     [("successful", []), ("excluded", ["evidence_shared"])])
+
+    def test_chain_of_shared_evidence_never_counts_two_neighbours(self) -> None:
+        links = {"left": ["a"], "middle": ["a", "b"], "right": ["b"]}
+        for naming in itertools.permutations(links):
+            rows = [replication(f"r{number}", evidence_ids=[sha(name) for name in links[place]])
+                    for number, place in enumerate(naming)]
+            judged = self.judge(*rows)["rows"]
+            counted = {place for place, row in zip(naming, judged) if row["state"] == "successful"}
+            with self.subTest(naming):
+                self.assertEqual(counted, {"middle"} if naming[0] == "middle"
+                                 else {"left", "right"})
+                self.assertTrue(all(row["reasons"] == ["evidence_shared"] for row in judged
+                                    if row["state"] == "excluded"))
+
+    def test_evidence_of_a_trial_that_does_not_count_stays_free(self) -> None:
+        for first in (running("r1"), replication("r1", verified=False), failing("r1"),
+                      replication("r1", comparison_digest=sha("other"))):
+            result = self.judge(first, replication("r2", evidence_ids=first["evidence_ids"]))
+            self.assertEqual(result["rows"][1]["state"], "successful")
+
+    def test_shared_evidence_changes_the_verdict_as_little_as_an_absent_trial(self) -> None:
+        shared = replication(evidence_ids=[sha("proof 0")])
+        for own in ([], [replication("r5")], [running("r5")], [failing("r5")]):
+            base = decision.decide(make_facts(replications=own))
+            result = decision.decide(make_facts(replications=[shared, *own]))
+            for name in ("outcome", "reasons", "adoption_scope", "export_allowed", "broad_claim"):
+                self.assertEqual(result[name], base[name])
+        lost = decision.decide(make_facts(replications=[
+            failing(evidence_ids=[sha("proof 0")]), replication("r5")]))
+        self.assertEqual((lost["reasons"], lost["export_allowed"], lost["export_blockers"]),
+                         (["replication_failed"], False, ["r1"]))
+
+    def test_evidence_without_a_finished_report_can_be_unknown(self) -> None:
+        self.assert_row(running(evidence_ids=None), "incomplete", "running")
+
     def test_trial_of_another_comparison_changes_nothing_of_a_verdict(self) -> None:
         for own in ([], [replication("r5")], [running("r5")], [failing("r5")]):
             base = decision.decide(make_facts(replications=own))
@@ -1173,6 +1227,7 @@ class ReplicationTest(DecisionCase):
                    {"project_id": "project-0"}, {"managed": False}, {"prior_uses": ["use-1"]},
                    {"cells": ["c2"]}, {"holdout_family": "family-0"},
                    {"holdout_family": "family-r2"}, {"comparison_digest": sha("other")},
+                   {"evidence_ids": [sha("proof 0")]}, {"evidence_ids": [sha("proof r2")]},
                    NO_PLAN)
         states = set()
         for report in report_table():
@@ -1228,6 +1283,9 @@ class ReplicationTest(DecisionCase):
                        {"report": unknown("running"), "control_digest": None},
                        {**NO_PLAN, "control_digest": None}, {"earlier_families": None},
                        {"earlier_families": ["f", "f"]}, {"earlier_families": ["a family"]},
+                       {"evidence_ids": None}, {"evidence_ids": ["e", "e"]},
+                       {"evidence_ids": [1]}, {"evidence_ids": {"e": 1}}, {"evidence_ids": "e"},
+                       {"report": unknown("running"), "evidence_ids": ["an ID"]},
                        {"report": unknown("running"), "earlier_families": [1]}):
             with self.subTest(repr(change)):
                 self.assert_refused(self.judge, {**replication(), **change})
@@ -1237,7 +1295,9 @@ class ReplicationTest(DecisionCase):
         for change in ({"cells": []}, {"project_id": None}, {"candidate_digest": None},
                        {"cells": ["c1", "c1"]}, {"holdout_family": None},
                        {"comparison_digest": None}, {"control_digest": None},
-                       {"earlier_families": None}, {"earlier_families": ["f", "f"]}):
+                       {"earlier_families": None}, {"earlier_families": ["f", "f"]},
+                       {"evidence_ids": None}, {"evidence_ids": [[]]},
+                       {"evidence_ids": ["e", "e"]}):
             self.assert_refused(decision.judge_replication, [], make_subject(**change))
 
 
@@ -1728,6 +1788,7 @@ class OneMoreFactTest(DecisionCase):
                 for change in ({"verified": False}, {"managed": False}, {"cells": ["c1"]},
                                {"prior_uses": ["use-1"]}, {"stage": "confirmatory"},
                                {"holdout_family": "family-0"}, {"comparison_digest": sha("other")},
+                               {"evidence_ids": [sha("proof 0")]},
                                {"report": unknown("unavailable")},
                                {"report": finished("inconclusive", "holdout_used")},
                                NO_PLAN):
@@ -1759,6 +1820,7 @@ class OneMoreFactTest(DecisionCase):
         """Lose the verification, the evidence, the plan or the independence of one failure."""
         for change in ({"verified": False}, {"managed": False}, {"project_id": "project-0"},
                        {"comparison_digest": sha("other")}, NO_PLAN,
+                       {"evidence_ids": [sha("proof 0"), sha("proof r2")]},
                        {"stage": fitting_stages(row["report"])[1], "prior_uses": ["use-1"],
                         "cells": [], "holdout_family": "family-0"}):
             yield {**row, **change}

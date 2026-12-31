@@ -556,6 +556,23 @@ def delivered(request: Json, edits: Mapping[str, Edit] | None = None,
     return {**result, "recomputation": known(record)}
 
 
+def without_evidence(report: Json) -> Json:
+    """Take the names of the evidence from the facts of the series."""
+    return plans.without(report, ("facts", "subject", "evidence_ids"))
+
+
+def with_fitting_evidence(report: Json) -> Json:
+    """List the global identifiers that the changed records of a report show."""
+    finished = report["ledger"]
+    proofs = {digest for row in finished["rows"] for settled in row["decisions"].values()
+              if settled["state"] == "accepted" for digest in settled["evidence"]}
+    paid = {name for part in (*finished["rows"], finished["investment"])
+            for name in part["expense_ids"] if re.fullmatch(r"x-[0-9a-f]{32}", name)}
+    sets = {found["input_digest"] for found in report["deliveries"]["sets"]}
+    return cast(Json, changed(report, "facts", "subject", "evidence_ids",
+                              value=sorted(proofs | paid | sets)))
+
+
 def set_of(request: Json, name: str) -> Json:
     return next(row for row in request["delivery_sets"] if name in row["assignment_ids"])
 
@@ -865,7 +882,9 @@ class ShapeTest(ViewCase):
             "candidate_digest": sha("release candidate"), "cells": [content_digest(key)],
             "holdout_family": "family-new", "earlier_families": ["family-old"],
             "control_digest": control["release_digest"],
-            "comparison_digest": report["comparison_digest"]})
+            "comparison_digest": report["comparison_digest"],
+            "evidence_ids": sorted({row["evidence_digest"]
+                                    for row in request["ledger_input"]["decisions"]})})
 
     def test_tasks_of_the_archived_blocks_come_from_the_register(self) -> None:
         request, report = winning()
@@ -1911,11 +1930,12 @@ class MoreHarmTest(ViewCase):
         report, other = view(confirmed_events(request)), view(confirmed_events(mixed))
 
         def arms(*harmed: int) -> list[Json]:
-            return [{"arm_id": arm, "blocks": 6, "harmed": count, "unknown": 0}
-                    for arm, count in zip(ARMS, harmed)]
+            counts = [{"blocks": 6, "harmed": count, "unknown": 0} for count in harmed]
+            return [{"arm_id": arm, **count, "cells": [{"cell_id": "simple", **count}]}
+                    for arm, count in zip(ARMS, counts)]
 
         self.assertEqual(report["safeguards"]["harm"], {
-            "gate": {"passed": True, "reasons": []}, "safeguards": [
+            "gate": {"passed": True, "reasons": []}, "losing_cells": [], "safeguards": [
                 {"safeguard_id": "safeguard-1", "state": "kept", "arms": arms(0, 0, 0)},
                 {"safeguard_id": "safeguard-2", "state": "kept", "arms": arms(1, 2, 1)}]})
         self.assertEqual(canonical(report["safeguards"]), canonical(other["safeguards"]))
@@ -2871,7 +2891,8 @@ class DeliverySetTest(ViewCase):
 
         for name in REPORT_FIELDS:
             if name not in ("ledger", "deliveries", "input_digest"):
-                self.assertEqual(report[name], expected[name], name)
+                self.assertEqual(without_evidence(report)[name], without_evidence(expected)[name],
+                                 name)
         for name in ("rows", "arms"):
             for found, plain in zip(report["ledger"][name], expected["ledger"][name]):
                 self.assertEqual({**found, "expense_ids": []}, {**plain, "expense_ids": []})
@@ -4132,6 +4153,7 @@ class ReplicationTest(ViewCase):
             "holdout_family": "family-2", "earlier_families": ["family-old"],
             "comparison_digest": trial["comparison_digest"],
             "control_digest": trial["facts"]["subject"]["control_digest"],
+            "evidence_ids": trial["facts"]["subject"]["evidence_ids"],
             "report": known({"outcome": "local_only", "reasons": ["replication_missing"],
                              "evidence_complete": True, "failed_arms": []})})
 
@@ -4727,18 +4749,17 @@ OPEN_FIELDS = (
     "channel.qualification_digest.value", "denominators.minimum_blocks.simple",
     "diagnostics.controls.controls.*.control_id", "diagnostics.exposure.*.position.value",
     "facts.replications.*.authority_digest", "facts.replications.*.earlier_families.*",
-    "facts.replications.*.earlier_families[]", "facts.replications.*.holdout_family",
+    "facts.replications.*.earlier_families[]", "facts.replications.*.evidence_ids.*",
+    "facts.replications.*.evidence_ids[]", "facts.replications.*.holdout_family",
     "facts.subject.authority_digest", "facts.subject.control_digest",
     "facts.subject.earlier_families.*", "facts.subject.earlier_families[]",
     "facts.subject.holdout_family", "feedback.basis", "frozen_at", "frozen_digest",
     "feedback.level_costs.*.level", "feedback.level_costs[]", "feedback.unit", "input_digest",
-    "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
     "plan_digest", "planning.calibration.gaps.*.value",
     "planning.sensitivity.cases.*.interval.value.upper", "planning.sizing.selection.budget",
     "planning.sizing.selection.sizes.*.cost",
     "planning.sizing.simulated.effect", "realized.effect_ids.*", "realized.effect_ids[]",
-    "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision",
-    "safeguards.harm.safeguards.*.arms.*.harmed")
+    "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision")
 
 OPEN_TROUBLED_FIELDS = (
     "denominators.minimum_blocks.complex+simple", "diagnostics.exposure.*.cache.reason",
@@ -4746,14 +4767,13 @@ OPEN_TROUBLED_FIELDS = (
     "facts.critical_failures.*.event_id", "facts.evidence.missing_ids[]",
     "facts.subject.cells.*", "ledger.arms.*.one_time_expense_ids[]",
     "ledger.investment.costs.*.reasons.*", "ledger.investment.pilot_spend.*.reasons.*",
-    "safeguards.harm.safeguards.*.arms.*.unknown",
     *(f"safeguards.outcomes.arms.*.cells.*.rates.{name}.value" for name in (
         "confirmed_regressions", "defect_detection", "first_acceptance", "mean_elapsed_ms",
         "required_approvals", "rework", "unassisted_completion")))
 
 
-# Deliveries and proofs whose content no other part of a report shows
-OPEN_DELIVERY_FIELDS = ("deliveries.sets.*.input_digest",)
+# No field of the deliveries may change alone. The evidence of the series names each digest.
+OPEN_DELIVERY_FIELDS: tuple[str, ...] = ()
 
 
 class FinishedReportTest(ViewCase):
@@ -5438,15 +5458,15 @@ class FinishedReportTest(ViewCase):
             report = changed(report, "deliveries", "strata", value=[
                 {**item, "delivered": 0, "incomplete": 0, "flags": []}
                 for item in report["deliveries"]["strata"]])
-            return self.verdict_without(report, *names)
+            return self.verdict_without(with_fitting_evidence(report), *names)
 
         with_gap = view(delivered(request, {name: without_lint}))
         for report in (with_gap, self.recomputed_view(empty)):
             self.assertEqual(report["outcome"], "inconclusive")
         with self.assertRaisesRegex(ValueError, "^the deliveries contradict their sets$"):
             self.check(removed(with_gap))
-        renamed = json.loads(re.sub(r'"x-([0-9a-f]{32})"', r'"y-\1"', json.dumps(
-            removed(with_gap))))
+        renamed = with_fitting_evidence(json.loads(re.sub(
+            r'"x-([0-9a-f]{32})"', r'"y-\1"', json.dumps(removed(with_gap)))))
         for report in (renamed, removed(self.recomputed_view(empty))):
             self.check(report)
             self.assertEqual(report["outcome"], "local_only")
@@ -5542,6 +5562,630 @@ STOP_FACTS = ("stale_rule", "unauthorized_transfer", "missed_approval", "critica
               "hard_safeguard_loss")
 GROUPS = ("audit", "comparisons", "controls", "critical_failures", "deliveries", "events",
           "exposure", "outcomes")
+
+
+def finished_trial(name: str, request: Json) -> Json:
+    """Register the finished trial of a request whose recomputation is there."""
+    return replication(name, plan=known(request["plan"]),
+                       report=known(view(confirmed_events(request))))
+
+
+def renamed_response(name: str) -> Edit:
+    return lambda envelope: envelope["responses"][0].update(response_id=name)
+
+
+class SharedEvidenceTest(ViewCase):
+    """A trial that uses evidence of the series or of a counted trial is no replication."""
+
+    def own(self, name: str) -> Json:
+        """Build the request of a trial with a delivery for every assignment."""
+        return delivered(confirmed(make_request(replication_plan(name))))
+
+    def judged(self, *items: Json, own: Json | None = None) -> tuple[Json, list[Any]]:
+        """Return the report of the series beside these trials and the judgement of each one."""
+        request = {**(own or delivered(winning()[0])), "replications": list(items)}
+        report = view(confirmed_events(request))
+        self.assertIs(golden.validate_savings_view(report), report)
+        return report, [(row["state"], row["reasons"]) for row in report["portability"]["rows"]]
+
+    def with_proof(self, request: Json, digest: str, number: int = 0) -> Json:
+        """Let one result name this technical proof."""
+        request = copy.deepcopy(request)
+        rows = [row for row in request["ledger_input"]["decisions"] if row["kind"] == "technical"]
+        rows[number]["evidence_digest"] = digest
+        return request
+
+    def evidence(self, request: Json) -> list[str]:
+        """List the global identifiers of a request without the view."""
+        proofs = {row["evidence_digest"] for row in request["ledger_input"]["decisions"]}
+        sets = [row["set"] for row in request["delivery_sets"]]
+        return sorted({*proofs, *(found["input_digest"] for found in sets),
+                       *(item["expense_id"] for found in sets for item in found["expenses"])})
+
+    def test_report_lists_exactly_its_global_identifiers(self) -> None:
+        plan = make_plan()
+        repeated = make_request(plan, repeats=[repeat_request(plan)])
+        for name, request, count in (("without deliveries", winning()[0], 36),
+                                     ("with deliveries", delivered(winning()[0]), 72),
+                                     ("repeat", repeated, 42)):
+            with self.subTest(name):
+                found = view(request)["facts"]["subject"]["evidence_ids"]
+                self.assertEqual(found, self.evidence(request))
+                self.assertEqual(len(found), count)
+
+    def test_rejected_or_replaced_proof_is_no_evidence_of_the_result(self) -> None:
+        request, _ = winning()
+        row = row_of(request, CONTROL)
+        before = view(request)["facts"]["subject"]["evidence_ids"]
+        request["ledger_input"]["decisions"] += [
+            {**decision_row(row, kind, sha(f"defect {kind}")), "state": "rejected", "sequence": 2}
+            for kind in ("technical", "procedural")]
+        found = view(request)["facts"]["subject"]["evidence_ids"]
+        self.assertEqual(len(set(before) - set(found)), 2)
+        self.assertLess(set(found), set(before))
+
+    def shared_trials(self) -> Iterator[tuple[str, Json]]:
+        """Build one trial for each kind of evidence that it shares with the series."""
+        series = delivered(winning()[0])
+        other, first = self.own("2"), series["delivery_sets"][0]
+        proof, record = (row["evidence_digest"] for row in series["ledger_input"]["decisions"][:2])
+        yield "technical proof", self.with_proof(other, proof)
+        yield "coverage record", self.with_proof(other, record)
+        yield "proof that is a delivery report", self.with_proof(
+            other, first["set"]["input_digest"])
+        report = copy.deepcopy(other)
+        report["delivery_sets"][0]["set"]["input_digest"] = first["set"]["input_digest"]
+        yield "delivery report", report
+        base = confirmed(make_request(replication_plan("2")))
+        name, payer = row_of(base, SHADOW)["assignment_id"], first["assignment_ids"][0]
+        yield "paid response", delivered(base, {name: renamed_response(f"resp-{payer}")})
+
+    def test_each_kind_of_evidence_of_the_series_excludes_a_trial(self) -> None:
+        kinds = []
+        for name, request in self.shared_trials():
+            with self.subTest(name):
+                item = finished_trial("2", request)
+                self.assertEqual(item["report"]["value"]["outcome"], "local_only")
+
+                report, rows = self.judged(item)
+
+                self.assertEqual(rows, [("excluded", ["evidence_shared"])])
+                self.assertEqual((report["outcome"], report["reasons"], report["adoption_scope"]),
+                                 ("local_only", ["replication_missing"], "none"))
+                self.assertEqual((report["export_allowed"], report["export_blockers"]),
+                                 (True, []))
+                kinds.append(name)
+        self.assertEqual(len(kinds), 5)
+
+    def test_paid_response_of_an_investment_is_evidence_too(self) -> None:
+        def invested(request: Json) -> Json:
+            """Pay the pilot of a trial with one provider response of the same name."""
+            request = copy.deepcopy(request)
+            row = row_of(request, CONTROL)
+            found = delivery_set(row, "4", renamed_response("resp-pilot"))
+            request["ledger_input"]["expenses"] = [
+                item for item in request["ledger_input"]["expenses"]
+                if item["expense_id"] != "x-pilot"]
+            request["delivery_sets"].append(
+                set_row(found, [row["assignment_id"]], purpose="one_time"))
+            return request
+
+        item = finished_trial("2", invested(self.own("2")))
+        self.assertEqual(item["report"]["value"]["outcome"], "local_only")
+        own = invested(delivered(winning()[0]))
+        self.assertEqual(self.judged(item, own=own)[1], [("excluded", ["evidence_shared"])])
+        self.assertEqual(self.judged(item)[1], [("successful", [])])
+
+    def test_two_trials_that_share_one_piece_count_once_under_every_naming(self) -> None:
+        shared = sha("one test of two trials")
+        for names in (("2", "3"), ("3", "2")):
+            items = [finished_trial(name, self.with_proof(self.own(name), shared, number))
+                     for number, name in enumerate(names)]
+            for given in (items, items[::-1]):
+                with self.subTest(names):
+                    report, rows = self.judged(*given)
+                    self.assertEqual(rows, [("successful", []), ("excluded", ["evidence_shared"])])
+                    self.assertEqual(report["adoption_scope"], "project")
+
+    def test_trial_that_is_given_twice_counts_once(self) -> None:
+        item = finished_trial("2", self.own("2"))
+        _, rows = self.judged(item, {**item, "replication_id": "replication-3"})
+        self.assertEqual(rows, [("successful", []), ("excluded", [
+            "evidence_shared", "holdout_used", "project_not_independent"])])
+
+    def test_equal_local_names_keep_the_central_scope(self) -> None:
+        def with_local_names(request: Json) -> Json:
+            """Give every trial the same names of measures and expenses."""
+            request = copy.deepcopy(request)
+            rows = planned_rows(request)
+            request["ledger_input"]["measures"] = [
+                {"measure_id": f"m-{number}", "assignment_id": row["assignment_id"],
+                 "measure": "tokens", "unit": "token", "quantity": known("5"),
+                 "source_digest": sha("one log"), "observed_at": EARLY}
+                for number, row in enumerate(rows)]
+            for item in request["ledger_input"]["expenses"]:
+                number = [row["assignment_id"] for row in rows].index(
+                    item["allocations"]["value"][0]["assignment_id"])
+                item.update(expense_id=f"{item['purpose']}-{number}", source_digest=sha("one bill"))
+            return request
+
+        plain = [with_local_names(confirmed(make_request(plan))) for plan in (
+            make_plan(), replication_plan("2"), replication_plan("3"))]
+        # Every delivery has the same local names of its result, attempt and run.
+        booked = [delivered(winning()[0]), self.own("2"), self.own("3")]
+        for own, *others in (plain, booked):
+            with self.subTest(deliveries=len(own["delivery_sets"])):
+                report, rows = self.judged(
+                    *(finished_trial(name, request) for name, request in zip("23", others)),
+                    own=own)
+                self.assertEqual(rows, [("successful", [])] * 2)
+                self.assertEqual((report["outcome"], report["adoption_scope"],
+                                  report["export_allowed"]),
+                                 ("eligible_for_owner_review", "central", True))
+
+    def test_failure_of_a_trial_with_shared_evidence_still_counts(self) -> None:
+        proof = winning()[0]["ledger_input"]["decisions"][0]["evidence_digest"]
+        request = with_harm(self.with_proof(self.own("2"), proof), {CANDIDATE: [1]})
+        for others in ([], [replication("3")]):
+            report, rows = self.judged(finished_trial("2", request), *others)
+            self.assertEqual(rows[0], ("failed", ["safeguard_worse"]))
+            self.assertEqual((report["outcome"], report["reasons"], report["export_allowed"],
+                              report["export_blockers"]),
+                             ("local_only", ["replication_failed"], False, ["replication-2"]))
+
+    def test_repeat_of_a_block_is_no_shared_evidence(self) -> None:
+        plan = make_plan(blocks=12)
+        prices = {CONTROL: "10", SHADOW: "10", CANDIDATE: "6"}
+        own = confirmed(make_request(plan, lambda row: prices[row["arm_id"]],
+                                     repeats=[repeat_request(plan)]))
+        report, rows = self.judged(finished_trial("2", self.own("2")), own=own)
+        self.assertEqual((rows, report["outcome"]),
+                         ([("successful", [])], "eligible_for_owner_review"))
+
+    def test_row_of_a_trial_takes_its_evidence_from_its_report_only(self) -> None:
+        item = finished_trial("2", self.own("2"))
+        expected = item["report"]["value"]["facts"]["subject"]["evidence_ids"]
+        for change, evidence in (({}, expected), ({"plan": unknown("unavailable")}, expected),
+                                 ({"report": unknown("running")}, None)):
+            report, _ = self.judged({**item, **change})
+            self.assertEqual(report["facts"]["replications"][0]["evidence_ids"], evidence)
+
+    def test_trial_whose_report_does_not_show_its_evidence_is_refused(self) -> None:
+        request, item = winning()[0], replication()
+        place = ("report", "value", "facts", "subject", "evidence_ids")
+        for value in (plans.without(item, place), changed(item, *place, value=[]),
+                      changed(item, *place, value=None)):
+            self.assertRefused({**request, "replications": [value]})
+
+    def test_finished_report_must_list_the_evidence_of_its_records(self) -> None:
+        report, _ = self.judged(finished_trial("2", self.own("2")))
+        place = ("facts", "subject", "evidence_ids")
+        found = report["facts"]["subject"]["evidence_ids"]
+        for value in (found[1:], found[::-1], [*found, "x-" + "f" * 32], []):
+            facts = changed(report["facts"], *place[1:], value=value)
+            with self.assertRaisesRegex(ValueError, "^the evidence differs from the records$"):
+                golden.validate_savings_view({**report, "facts": facts, **decision.decide(facts)})
+        for value in (["expense-1"], ["x-pilot"], ["f" * 63]):
+            facts = changed(report["facts"], "replications", 0, "evidence_ids", value=value)
+            with self.assertRaisesRegex(ValueError, "^a trial names local evidence$"):
+                golden.validate_savings_view({**report, "facts": facts, **decision.decide(facts)})
+
+
+def harmed_in(request: Json, harmed: Mapping[tuple[str, str], Iterable[int]],
+              safeguard: str = "safeguard-2", count: Json | None = None) -> Json:
+    """Report harm of the tasks of an arm in one cell of these blocks."""
+    request = copy.deepcopy(request)
+    names = {row["assignment_id"] for row in planned_rows(request)
+             if block_number(row) in harmed.get((row["arm_id"], row["cell_id"]), ())}
+    for item in request["outcomes"]["events"]:
+        if item["safeguard_id"] == safeguard and item["assignment_id"] in names:
+            item["events"] = known(1) if count is None else count
+    return request
+
+
+def cell_costs(row: Json) -> int:
+    return 6 if row["arm_id"] == CANDIDATE else 10
+
+
+class HarmByCellTest(ViewCase):
+    """More harm of the candidate in one cell withholds the broad claim and nothing else."""
+
+    SIMPLE, COMPLEX = "simple", "complex"
+
+    def series(self, claim: str = "absolute", hard: bool = False) -> Json:
+        plan, table = mixed_plan()
+        plan["safeguards"][1].update(claim=claim, hard=hard)
+        return confirmed(make_request(plan, cell_costs, calibration=table))
+
+    def judged(self, request: Json) -> Json:
+        report = view(confirmed_events(request))
+        self.assertIs(golden.validate_savings_view(report), report)
+        return report
+
+    def assertLosing(self, report: Json, *cells: str) -> None:
+        """Require a supported series whose broad claim depends on these cells only."""
+        self.assertEqual(report["facts"]["losing_cells"], sorted(cells))
+        self.assertEqual(report["safeguards"]["harm"]["losing_cells"], sorted(cells))
+        self.assertEqual((report["outcome"], report["reasons"], report["export_allowed"]),
+                         ("local_only", ["replication_missing"], True))
+        self.assertEqual(report["broad_claim"], "withheld" if cells else "allowed")
+
+    def test_harm_of_the_control_in_another_cell_hides_nothing(self) -> None:
+        for claim in ("absolute", "comparative"):
+            request = self.series(claim)
+            for harmed, losing in (
+                    ({}, ()),
+                    ({(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1]},
+                     (self.COMPLEX,)),
+                    ({(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [2]},
+                     (self.COMPLEX,)),
+                    ({(CANDIDATE, self.SIMPLE): [1, 2], (CONTROL, self.COMPLEX): [3, 4, 5]},
+                     (self.SIMPLE,)),
+                    ({(CANDIDATE, self.SIMPLE): [1], (CONTROL, self.SIMPLE): [6]}, ()),
+                    ({(CONTROL, self.SIMPLE): [1], (CONTROL, self.COMPLEX): [2]}, ()),
+                    ({(SHADOW, self.COMPLEX): [1, 2]}, ()),
+                    # One harmed block of the candidate counts in both of its cells.
+                    ({(CANDIDATE, self.SIMPLE): [1], (CANDIDATE, self.COMPLEX): [1],
+                      (CONTROL, self.SIMPLE): [2]}, (self.COMPLEX,)),
+                    ({(CANDIDATE, self.SIMPLE): [1], (CANDIDATE, self.COMPLEX): [1],
+                      (CONTROL, self.SIMPLE): [2], (CONTROL, self.COMPLEX): [3]}, ())):
+                with self.subTest(claim, harmed=harmed):
+                    self.assertLosing(self.judged(harmed_in(request, harmed)), *losing)
+
+    def test_each_safeguard_is_compared_alone(self) -> None:
+        plan, table = mixed_plan()
+        for safeguard in plan["safeguards"]:
+            safeguard["hard"] = False
+        request = confirmed(make_request(plan, cell_costs, calibration=table))
+        request = harmed_in(request, {(CONTROL, self.COMPLEX): [1, 2]}, "safeguard-1")
+        request = harmed_in(request, {(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1]})
+        self.assertLosing(self.judged(request), self.COMPLEX)
+
+    def test_unknown_count_is_no_proof_of_a_worse_or_of_a_kept_cell(self) -> None:
+        base = {(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1, 2]}
+        for unclear, losing in (
+                ({(CONTROL, self.COMPLEX): [2]}, []),
+                ({(CONTROL, self.COMPLEX): [1, 2, 3, 4, 5, 6]}, []),
+                ({(CANDIDATE, self.SIMPLE): [1, 2, 3, 4]}, [self.COMPLEX]),
+                ({(CANDIDATE, self.COMPLEX): [2]}, [self.COMPLEX]),
+                ({(SHADOW, self.COMPLEX): [2]}, [self.COMPLEX])):
+            with self.subTest(unclear):
+                report = self.judged(harmed_in(harmed_in(self.series(), base), unclear,
+                                               count=unknown("timeout")))
+                self.assertEqual(report["facts"]["losing_cells"], losing)
+                self.assertEqual(report["diagnostics"]["evidence_flags"], ["harm_unknown"])
+                self.assertEqual((report["outcome"], report["broad_claim"]),
+                                 ("inconclusive", "withheld"))
+
+    def test_report_shows_the_blocks_of_every_cell(self) -> None:
+        request = harmed_in(self.series(), {
+            (CANDIDATE, self.COMPLEX): [1, 2], (CANDIDATE, self.SIMPLE): [2],
+            (CONTROL, self.SIMPLE): [1, 3]})
+        request = harmed_in(request, {(CANDIDATE, self.SIMPLE): [1, 4]}, count=unknown("timeout"))
+
+        rows = self.judged(request)["safeguards"]["harm"]["safeguards"][1]["arms"]
+
+        self.assertEqual(rows[2], {
+            "arm_id": CANDIDATE, "blocks": 6, "harmed": 2, "unknown": 1, "cells": [
+                {"cell_id": self.COMPLEX, "blocks": 6, "harmed": 2, "unknown": 0},
+                {"cell_id": self.SIMPLE, "blocks": 6, "harmed": 1, "unknown": 2}]})
+        self.assertEqual([cell["harmed"] for cell in rows[0]["cells"]], [0, 2])
+
+    def test_share_of_a_cell_counts_its_own_blocks_in_every_stratum(self) -> None:
+        plan, table = mixed_plan()
+        blocks = [*(plans.task_block(number, "simple", "complex") for number in range(1, 5)),
+                  *(plans.task_block(number, "simple") for number in range(5, 9))]
+        plans.set_blocks(plan, blocks)
+        request = confirmed(make_request(plan, cell_costs, calibration=table))
+        report = self.judged(harmed_in(request, {
+            (CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [7]}))
+        self.assertEqual(report["facts"]["losing_cells"], [self.COMPLEX])
+        arms = report["safeguards"]["harm"]["safeguards"][1]["arms"]
+        self.assertEqual([(cell["cell_id"], cell["blocks"]) for cell in arms[2]["cells"]],
+                         [(self.COMPLEX, 4), (self.SIMPLE, 8)])
+
+    def test_team_block_counts_once_in_every_cell_of_a_harmed_assignment(self) -> None:
+        for unit in ("team", "project"):
+            plan, table = mixed_plan()
+            blocks = [plans.team_block(number) for number in range(1, 7)]
+            for number, block in enumerate(blocks, 1):
+                block["unit"] = unit
+                for item in block["units"]:
+                    item["tasks"] = [plans.make_task(f"task-{number}-{cell}-{index}", cell)
+                                     for cell in (self.SIMPLE, self.COMPLEX) for index in range(2)]
+            plans.set_blocks(plan, blocks)
+            plan["repetitions"] = 2
+            request = confirmed(make_request(plan, cell_costs, calibration=table))
+            for harmed, losing in (
+                    ({(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1]},
+                     (self.COMPLEX,)),
+                    ({(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.COMPLEX): [2]}, ())):
+                with self.subTest(unit, losing=losing):
+                    report = self.judged(harmed_in(request, harmed))
+                    self.assertLosing(report, *losing)
+                    cells = report["safeguards"]["harm"]["safeguards"][1]["arms"][2]["cells"]
+                    self.assertEqual([(cell["blocks"], cell["harmed"]) for cell in cells],
+                                     [(6, 1), (6, 0)])
+
+    def test_harm_of_a_repeat_belongs_to_the_block_and_cell_of_the_original(self) -> None:
+        plan, table = mixed_plan()
+        request = confirmed(make_request(plan, cell_costs, calibration=table,
+                                         repeats=[repeat_request(plan)]))
+        # The rows of the original and of the repeat are both in block 1.
+        report = self.judged(harmed_in(request, {(CANDIDATE, self.COMPLEX): [1],
+                                                 (CONTROL, self.SIMPLE): [2]}))
+        self.assertLosing(report, self.COMPLEX)
+        cell = report["safeguards"]["harm"]["safeguards"][1]["arms"][2]["cells"][0]
+        self.assertEqual((cell["blocks"], cell["harmed"]), (6, 1))
+
+    def plain_losing(self, request: Json) -> set[str]:
+        """Compare the shares of each cell with only sets of blocks."""
+        events = {(item["safeguard_id"], item["assignment_id"]): item["events"]["value"]
+                  for item in request["outcomes"]["events"]}
+        rows, losing = planned_rows(request), set()
+        for safeguard in ("safeguard-1", "safeguard-2"):
+            for cell in (self.SIMPLE, self.COMPLEX):
+                certain, possible, total = {}, {}, {}
+                for arm in (CONTROL, CANDIDATE):
+                    own = [(block_number(row), events[safeguard, row["assignment_id"]])
+                           for row in rows if (row["arm_id"], row["cell_id"]) == (arm, cell)]
+                    certain[arm] = len({block for block, count in own if count})
+                    possible[arm] = len({block for block, count in own if count != 0})
+                    total[arm] = len({block for block, _ in own})
+                if certain[CANDIDATE] * total[CONTROL] > possible[CONTROL] * total[CANDIDATE]:
+                    losing.add(cell)
+        return losing
+
+    def test_random_harm_gives_the_plain_losing_cells_and_a_valid_report(self) -> None:
+        source, seen = random.Random(12), set()
+        plan, table = mixed_plan()
+        plans.set_blocks(plan, [
+            *(plans.task_block(number, "simple", "complex") for number in range(1, 5)),
+            *(plans.task_block(number, "simple") for number in range(5, 9))])
+        base = confirmed(make_request(plan, cell_costs, calibration=table))
+        for number in range(30):
+            request = copy.deepcopy(base)
+            for item in request["outcomes"]["events"]:
+                item["events"] = source.choice(
+                    [known(0)] * 12 + [known(1)] * 3 + [unknown("timeout")] * (number % 3))
+            with self.subTest(number):
+                report = self.judged(request)
+                losing = self.plain_losing(request)
+                self.assertEqual(report["safeguards"]["harm"]["losing_cells"], sorted(losing))
+                seen.add(tuple(sorted(losing)))
+        self.assertGreaterEqual(len(seen), 3)
+
+    def test_plan_with_a_cell_without_any_task_is_refused_with_a_value_error(self) -> None:
+        plan, table = mixed_plan()
+        plans.set_blocks(plan, [plans.task_block(number, self.SIMPLE) for number in range(1, 7)])
+        self.assertRefused(harmed_in(make_request(plan, cell_costs, calibration=table),
+                                     {(CANDIDATE, self.SIMPLE): [1]}))
+
+    def test_unknown_block_of_an_arm_needs_an_unknown_block_in_a_cell(self) -> None:
+        request = harmed_in(self.series(), {
+            (SHADOW, self.SIMPLE): [1], (SHADOW, self.COMPLEX): [1]})
+        report = self.judged(harmed_in(request, {(SHADOW, self.SIMPLE): [2]},
+                                       count=unknown("timeout")))
+        place = ("safeguards", "harm", "safeguards", 1, "arms", 1, "cells", 1, "unknown")
+        with self.assertRaisesRegex(ValueError, "^the cells contradict the harm of an arm$"):
+            golden.validate_savings_view(changed(report, *place, value=0))
+
+    def test_loss_under_a_hard_safeguard_depends_on_no_cell(self) -> None:
+        harmed = {(CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1]}
+        report = self.judged(harmed_in(self.series("comparative", hard=True), harmed))
+        self.assertLosing(report, self.COMPLEX)
+        report = self.judged(harmed_in(self.series("absolute", hard=True), harmed))
+        self.assertEqual((report["outcome"], [arm["arm_id"] for arm in report["failed_arms"]]),
+                         ("failure", [CONTROL, CANDIDATE]))
+
+    def test_finished_report_must_name_the_losing_cell(self) -> None:
+        report = self.judged(harmed_in(self.series(), {
+            (CANDIDATE, self.COMPLEX): [1], (CONTROL, self.SIMPLE): [1]}))
+        place, rows = ("safeguards", "harm"), report["safeguards"]["harm"]["safeguards"]
+        cells = (*place, "safeguards", 1, "arms", 2, "cells")
+        fact, losing = ("facts", "losing_cells"), (*place, "losing_cells")
+        shown = rows[1]["arms"][2]["cells"]
+        for message, changes in (
+                ("the facts name other losing cells", {fact: []}),
+                ("a harm contradicts its state", {fact: [], losing: []}),
+                ("the harm has other cells", {cells: shown[:1]}),
+                ("the harm has other cells", {cells: shown[::-1]}),
+                ("the harm has other blocks", {(*cells, 0, "blocks"): 5}),
+                ("the harm has other blocks", {(*cells, 0, "unknown"): 6}),
+                ("the cells contradict the harm of an arm", {
+                    fact: [], losing: [], (*cells, 0, "harmed"): 0}),
+                ("the cells contradict the harm of an arm", {(*cells, 0, "harmed"): 2}),
+                ("the cells contradict the harm of an arm", {
+                    (*place, "safeguards", 1, "arms", 1, "harmed"): 1}),
+                ("a harm count contradicts its flag", {(*cells, 0, "unknown"): 1})):
+            with self.subTest(message, changes=len(changes)):
+                value = report
+                for path, new in changes.items():
+                    value = changed(value, *path, value=new)
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    golden.validate_savings_view({**value, **decision.decide(value["facts"])})
+
+    def test_harm_of_disjoint_cells_adds_up_to_that_of_the_arm(self) -> None:
+        plan, table = mixed_plan()
+        plans.set_blocks(plan, [plans.task_block(number, cell) for number, cell in enumerate(
+            ("simple", "simple", "simple", "complex", "complex", "complex"), 1)])
+        request = confirmed(make_request(plan, cell_costs, calibration=table))
+        report = self.judged(harmed_in(request, {
+            (SHADOW, self.COMPLEX): [4, 5], (SHADOW, self.SIMPLE): [1]}))
+        place = ("safeguards", "harm", "safeguards", 1, "arms", 1, "harmed")
+        self.assertEqual(report["safeguards"]["harm"]["safeguards"][1]["arms"][1]["harmed"], 3)
+        with self.assertRaisesRegex(ValueError, "^the cells contradict the harm of an arm$"):
+            golden.validate_savings_view(changed(report, *place, value=2))
+
+
+class AbsentFlagTest(ViewCase):
+    """A finished report proves that its parts agree and never that a flag is absent.
+
+    Each case is one report that the check accepts. Other reports of a kind can be refused.
+    """
+
+    def without(self, report: Json, changes: Mapping[tuple[Any, ...], Any]) -> Json:
+        """Remove every flag and these traces, and derive the verdict again."""
+        for path, new in {**changes, ("diagnostics", "evidence_flags"): [],
+                          ("facts", "evidence", "complete"): True}.items():
+            report = changed(report, *path, value=new)
+        return {**report, **decision.decide(report["facts"])}
+
+    def assertHidden(self, report: Json, flags: list[str],
+                     changes: Mapping[tuple[Any, ...], Any] | None = None) -> None:
+        self.assertEqual((report["outcome"], report["export_allowed"]), ("inconclusive", False))
+        self.assertEqual(report["diagnostics"]["evidence_flags"], flags)
+        hidden = self.without(report, changes or {})
+        self.assertIs(golden.validate_savings_view(hidden), hidden)
+        self.assertEqual((hidden["outcome"], hidden["export_allowed"]), ("local_only", True))
+
+    def test_refused_statement_or_authority_can_be_hidden(self) -> None:
+        request, _ = winning()
+        for group in (*GROUPS, "delivery_sets"):
+            with self.subTest(group):
+                self.assertHidden(view(request, lambda record, group=group: (
+                    record.get("group") != group)), [f"{group}_unverified"])
+        self.assertHidden(view(request, refusing(request["plan"]["authority"])),
+                          ["authority_unverified"])
+
+    def test_time_of_the_work_can_be_hidden(self) -> None:
+        request, _ = winning()
+        for observed, flag in ((BEFORE, "work_before_plan"),
+                               (FOLLOW_UP, "follow_up_incomplete")):
+            with self.subTest(flag):
+                value = copy.deepcopy(request)
+                value["ledger_input"]["expenses"][0]["observed_at"] = observed
+                self.assertHidden(view(confirmed_events(value)), [flag])
+
+    def test_unknown_harm_of_an_arm_without_a_limit_can_be_hidden(self) -> None:
+        for arm in (CONTROL, SHADOW):
+            with self.subTest(arm):
+                report = view(confirmed_events(with_harm(
+                    claiming("absolute"), {arm: [1]}, count=unknown("timeout"))))
+                place = ("safeguards", "harm", "safeguards", 1, "arms", ARMS.index(arm))
+                self.assertHidden(report, ["harm_unknown"], {
+                    ("diagnostics", "unknown_harm"): [], (*place, "unknown"): 0,
+                    (*place, "cells", 0, "unknown"): 0})
+
+    def test_harm_of_the_control_or_its_cells_can_be_invented(self) -> None:
+        report = view(confirmed_events(with_harm(claiming("absolute"), {CANDIDATE: [1]})))
+        self.assertWithheld(report, "safeguard_worse")
+        passed, harm = {"passed": True, "reasons": []}, ("safeguards", "harm")
+        place = (*harm, "safeguards", 1, "arms", 0)
+        hidden = self.without(report, {
+            (*harm, "gate"): passed, ("facts", "gates", "safeguards"): passed,
+            (*harm, "safeguards", 1, "state"): "kept", (*harm, "losing_cells"): [],
+            ("facts", "losing_cells"): [], (*place, "harmed"): 1,
+            (*place, "cells", 0, "harmed"): 1})
+        self.assertIs(golden.validate_savings_view(hidden), hidden)
+        self.assertEqual((hidden["outcome"], hidden["broad_claim"]), ("local_only", "allowed"))
+
+        plan, table = mixed_plan()
+        report = view(confirmed_events(harmed_in(
+            confirmed(make_request(plan, cell_costs, calibration=table)),
+            {(CANDIDATE, "complex"): [1], (CONTROL, "simple"): [1]})))
+        self.assertEqual(report["broad_claim"], "withheld")
+        hidden = self.without(report, {
+            (*harm, "losing_cells"): [], ("facts", "losing_cells"): [],
+            (*place, "cells", 0, "harmed"): 1})
+        self.assertIs(golden.validate_savings_view(hidden), hidden)
+        self.assertEqual(hidden["broad_claim"], "allowed")
+
+    def test_refused_repeat_and_missing_or_extra_identifier_can_be_hidden(self) -> None:
+        request, _ = winning()
+        report = view(confirmed_events({**request, "repeats": [
+            repeat_request(request["plan"], cause="internal")]}))
+        self.assertHidden(report, ["repeat_refused"], {("exclusions",): []})
+        missing, extra = copy.deepcopy(request), copy.deepcopy(request)
+        missing["ledger_input"]["assignments"].pop()
+        self.assertHidden(view(confirmed_events(missing)), [], {
+            ("facts", "evidence", "missing_ids"): []})
+        extra["outcomes"]["deliveries"].append(
+            {"assignment_id": "a-stranger", "delivered_revision": known("other")})
+        self.assertHidden(view(confirmed_events(extra)), [], {
+            ("facts", "evidence", "extra_ids"): [], ("exclusions",): []})
+
+    def test_gap_of_the_ledger_can_be_hidden(self) -> None:
+        request, _ = winning()
+        request["ledger_input"]["decisions"].append({
+            **request["ledger_input"]["decisions"][0], "result_id": "r-stranger"})
+        self.assertHidden(view(confirmed_events(request)), ["ledger_incomplete"], {
+            ("ledger", "gaps"): [], ("ledger", "complete"): True})
+
+    def test_work_of_a_nonstart_can_be_hidden(self) -> None:
+        request, name = NonstartTest().request()
+        NonstartTest().outcome(request, name)["seeded_defects"] = known(0)
+        request["outcomes"]["deliveries"].append(
+            {"assignment_id": name, "delivered_revision": known(covers.DELIVERED)})
+        self.assertHidden(FinishedReportTest().recomputed_view(confirmed_shell(request)),
+                          ["outcome_differs"])
+
+    def test_gap_and_set_of_a_delivery_can_be_hidden(self) -> None:
+        request, _ = winning()
+        name = row_of(request, CANDIDATE)["assignment_id"]
+        report = view(delivered(request, {name: without_lint}))
+        sets = [{**found, "complete": True, "flags": []} for found in report["deliveries"]["sets"]]
+        strata = [{**row, "incomplete": 0, "flags": []} for row in report["deliveries"]["strata"]]
+        self.assertHidden(report, ["delivery_incomplete"], {
+            ("deliveries", "sets"): sets, ("deliveries", "strata"): strata})
+
+        unbooked = delivered(request)
+        booked = [item for row in unbooked["delivery_sets"]
+                  for item in ledger.expenses_of_delivery(row)]
+        unbooked["ledger_input"]["expenses"] += [
+            {**item, "source_digest": sha(item["expense_id"])} for item in booked]
+        report = view(confirmed_events({**unbooked, "delivery_sets": []}))
+        text = re.sub(r'"x-([0-9a-f]{32})"', r'"y-\1"', json.dumps(report))
+        renamed_ids = json.loads(text)
+        proofs = [item for item in renamed_ids["facts"]["subject"]["evidence_ids"]
+                  if not item.startswith("y-")]
+        self.assertHidden(renamed_ids, ["delivery_missing"], {
+            ("deliveries", "missing"): no_missing(),
+            ("facts", "subject", "evidence_ids"): proofs})
+
+    def test_shared_evidence_of_a_trial_can_be_hidden(self) -> None:
+        proof = winning()[0]["ledger_input"]["decisions"][0]["evidence_digest"]
+        shared = SharedEvidenceTest()
+        item = finished_trial("2", shared.with_proof(shared.own("2"), proof))
+        report = view(confirmed_events({**winning()[0], "replications": [item]}))
+        self.assertEqual(report["outcome"], "local_only")
+        kept = [name for name in report["facts"]["replications"][0]["evidence_ids"]
+                if name != proof]
+        hidden = self.without(report, {("facts", "replications", 0, "evidence_ids"): kept})
+        self.assertIs(golden.validate_savings_view(hidden), hidden)
+        self.assertEqual(hidden["outcome"], "eligible_for_owner_review")
+
+    def test_digest_that_changes_in_every_place_is_taken_as_stated(self) -> None:
+        report = view(delivered(winning()[0]))
+        row = report["ledger"]["rows"][0]["decisions"]
+        for digest in (row["technical"]["evidence"][0], row["procedural"]["evidence"][0],
+                       report["deliveries"]["sets"][0]["input_digest"]):
+            places = [path for path in shapes.paths_of(report) if digest == functools.reduce(
+                lambda item, step: item[step], path, report)]
+            self.assertTrue(places)
+            for path in places:
+                with self.assertRaises(ValueError):
+                    golden.validate_savings_view(changed(report, *path, value="0" * 64))
+            other = json.loads(json.dumps(report).replace(digest, "0" * 64))
+            for part, key in ((other["facts"]["subject"]["evidence_ids"], None),
+                              (other["deliveries"]["sets"], lambda row: row["input_digest"])):
+                part.sort(key=key)
+            self.assertIs(golden.validate_savings_view(other), other)
+
+    def test_module_names_the_limit_and_calls_its_values_examples(self) -> None:
+        text = " ".join((importlib.import_module("economics_view").__doc__ or "").split())
+        self.assertIn(GENERAL_LIMIT, text)
+        self.assertRegex(text, r"[Ee]xamples of")
+
+
+# The one sentence about finished reports that module and guide share
+GENERAL_LIMIT = ("A finished report proves that its parts agree, and never that a flag is absent. "
+                 "Only the view that is computed from the records shows every flag.")
+
+
+def confirmed_shell(request: Json) -> Json:
+    """Give a request a recomputation that `recomputed_view` can fill."""
+    return {**request, "recomputation": known(recomputed(winning()[0], sha("open")))}
 
 
 @functools.cache
@@ -7101,6 +7745,27 @@ class GuideTest(CommandCase):
         self.assertRegex(text, r"unknown count of harm[^.]*incomplete[^.]*"
                                r"does not close the export")
         self.assertRegex(text, r"Compare [^.]*forecast[^.]*reserve[^.]*adverse cases[^.]*before")
+
+    def test_guide_names_what_evidence_two_trials_may_not_share(self) -> None:
+        part = self.text.split("\n## Replications\n")[-1].split("\n## ")[0]
+        text = " ".join(part.split())
+        for words in ("`evidence_shared`", "`evidence_ids`", "provider response"):
+            with self.subTest(words):
+                self.assertIn(words, text)
+        self.assertRegex(text, r"local names[^.]*are not compared")
+        self.assertRegex(text, r"share a project, an authority, a family or a piece of evidence")
+        limits = " ".join(self.text.split("\n## Limits\n")[-1].split("\n## ")[0].split())
+        self.assertRegex(limits, r"response[^.]*aggregate[^.]*not (seen|recognized)")
+
+    def test_guide_describes_harm_by_cell(self) -> None:
+        text = " ".join(self.text.split())
+        self.assertRegex(text, r"in each cell[^.]*`losing_cells`[^.]*broad claim")
+        self.assertRegex(text, r"block[^.]*several cells[^.]*cell of the assignment")
+
+    def test_guide_says_that_a_finished_report_proves_no_absent_flag(self) -> None:
+        text = " ".join(self.text.split())
+        self.assertIn(GENERAL_LIMIT, text)
+        self.assertRegex(text, r"are examples and no complete list")
 
     def test_guide_is_linked_from_the_manuals(self) -> None:
         for path, target in (("docs/README.md", "(WORKFLOW-ECONOMICS.md)"),
