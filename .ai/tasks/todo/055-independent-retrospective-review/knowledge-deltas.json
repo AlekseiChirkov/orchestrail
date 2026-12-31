@@ -22,7 +22,7 @@
       "source_step": "discovery-design"
     },
     {
-      "after": "| `scripts/retro_triage.py` | (planned) Pure depth table for observations of closures and signals, and routing of repeated notices with critical ones first. |",
+      "after": "| `scripts/retro_triage.py` | Pure depth table for observations of closures and signals, and routing of repeated notices with critical ones first. `triage` returns one `review_triage` record from a review input and its cohort, `validate_result` derives it again, `decide` applies the table to seven facts, and `route_notices` returns escalations, then required duties, then at most one provisional job for each key. `scripts/check-retro-triage.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_triage.py`",
         "section": "### Layer 5 — scripts"
