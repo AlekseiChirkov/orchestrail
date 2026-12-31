@@ -5342,7 +5342,7 @@ class FinishedReportTest(ViewCase):
                 with self.assertRaisesRegex(ValueError, f"^{message}$"):
                     self.check({**value, **decision.decide(value["facts"])})
 
-    def test_hidden_shared_proof_looks_like_refused_decisions_and_supports_nothing(self) -> None:
+    def test_hidden_shared_proof_looks_like_refused_decisions(self) -> None:
         request, _ = winning()
         first, second = row_of(request, CONTROL), row_of(request, CANDIDATE)
         results = {first["result_id"], second["result_id"]}
@@ -5371,6 +5371,85 @@ class FinishedReportTest(ViewCase):
                        "facts", "evidence", "complete", value=True)
         with self.assertRaisesRegex(ValueError, "^a flag contradicts the records$"):
             self.check({**bare, **decision.decide(bare["facts"])})
+
+    def verdict_without(self, report: Json, *flags: str) -> Json:
+        """Remove evidence flags and derive the verdict of the changed report again."""
+        kept = [name for name in report["diagnostics"]["evidence_flags"] if name not in flags]
+        report = changed(report, "diagnostics", "evidence_flags", value=kept)
+        report = changed(report, "facts", "evidence", "complete", value=not kept)
+        return {**report, **decision.decide(report["facts"])}
+
+    def recomputed_view(self, request: Json) -> Json:
+        """Return the report of a request whose recomputation agrees with it."""
+        report = view(confirmed_events(request))
+        savings, threshold = report["estimate"], report["planning"]["threshold"]
+        bounds = savings["interval"]["value"]
+        record = {**request["recomputation"]["value"], "input_digest": report["input_digest"],
+                  "savings": savings["savings"], "prices": savings["prices"],
+                  "lower": known(bounds["lower"]), "upper": known(bounds["upper"]),
+                  **{name: threshold[name] for name in ("noise", "h", "net")}}
+        return view({**confirmed_events(request), "recomputation": known(record)})
+
+    def test_hidden_shared_proof_of_replaced_acceptances_can_show_a_saving(self) -> None:
+        request, _ = winning()
+        for state in ("rejected", "reopened"):
+            with self.subTest(state):
+                reports = []
+                rows = row_of(request, CONTROL), row_of(request, CONTROL, 2)
+                for is_shared in (True, False):
+                    given = SharedProofTest().shared(
+                        request, *rows, "technical") if is_shared else copy.deepcopy(request)
+                    names = {row["assignment_id"] for row in rows}
+                    for row in given["outcomes"]["rows"]:
+                        if row["assignment_id"] in names:
+                            row["accepted"] = known(False)
+                    given["ledger_input"]["decisions"] += [
+                        {**decision_row(row, kind, sha(f"defect {kind} {row['result_id']}")),
+                         "state": state, "sequence": 2}
+                        for row in rows for kind in ("technical", "procedural")]
+                    reports.append(self.recomputed_view(given))
+                shared, honest = reports
+
+                self.assertEqual(shared["diagnostics"]["evidence_flags"], ["proof_shared"])
+                self.assertEqual((shared["outcome"], shared["broad_claim"]),
+                                 ("inconclusive", "withheld"))
+                hidden = self.verdict_without(changed(shared, "exclusions", value=[]),
+                                              "proof_shared")
+                # Results with a proof each give this report too, so no check can refuse it.
+                self.assertEqual({**hidden, "input_digest": honest["input_digest"]}, honest)
+                self.check(hidden)
+                self.assertEqual((hidden["outcome"], hidden["broad_claim"]),
+                                 ("local_only", "allowed"))
+
+    def test_removed_delivery_set_is_seen_only_by_the_names_of_its_expenses(self) -> None:
+        def without_expenses(envelope: Json) -> None:
+            envelope["responses"] = []
+
+        request, _ = winning()
+        row = row_of(request, CANDIDATE)
+        name = row["assignment_id"]
+        empty = {**request, "delivery_sets": [
+            set_row(delivery_set(row, "1", without_expenses), [name])]}
+        names = ("delivery_incomplete", "delivery_missing")
+
+        def removed(report: Json) -> Json:
+            report = changed(report, "deliveries", "sets", value=[])
+            report = changed(report, "deliveries", "missing", value=no_missing())
+            report = changed(report, "deliveries", "strata", value=[
+                {**item, "delivered": 0, "incomplete": 0, "flags": []}
+                for item in report["deliveries"]["strata"]])
+            return self.verdict_without(report, *names)
+
+        with_gap = view(delivered(request, {name: without_lint}))
+        for report in (with_gap, self.recomputed_view(empty)):
+            self.assertEqual(report["outcome"], "inconclusive")
+        with self.assertRaisesRegex(ValueError, "^the deliveries contradict their sets$"):
+            self.check(removed(with_gap))
+        renamed = json.loads(re.sub(r'"x-([0-9a-f]{32})"', r'"y-\1"', json.dumps(
+            removed(with_gap))))
+        for report in (renamed, removed(self.recomputed_view(empty))):
+            self.check(report)
+            self.assertEqual(report["outcome"], "local_only")
 
     def test_every_changed_leaf_of_the_deliveries_is_refused_or_named_as_open(self) -> None:
         report = self.delivered_report()
@@ -6988,7 +7067,12 @@ class GuideTest(CommandCase):
             with self.subTest(words):
                 self.assertIn(words, text)
         self.assertRegex(text, r"harmed blocks[^.]*unknown count[^.]*as stated")
-        self.assertRegex(text, r"`proof_shared` was removed[^.]*still supports no saving")
+        self.assertRegex(text, r"cannot see that `proof_shared` was removed[^.]*\. If later "
+                               r"decisions replaced every acceptance[^.]*can even show a saving")
+        self.assertRegex(text, r"cannot see that a delivery set was removed[^.]*no expense[^.]*"
+                               r"other IDs[^.]*\. That report can show a saving")
+        self.assertIn("Only the view that is computed from the records decides", text)
+        self.assertIn("A rejection that names the same digest does not count as a use", text)
 
     def test_guide_lists_the_bound_and_the_free_choices_of_a_replication(self) -> None:
         part = self.text.split("\n## Replications\n")[-1].split("\n## ")[0]
