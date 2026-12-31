@@ -55,6 +55,7 @@ SEAL_MISSING = "seal_missing"
 STALE_HEAD = "stale_head"
 STALE_REVISION = "stale_revision"
 SUBJECT_UNKNOWN = "subject_unknown"
+TRIAL_CHANGED = "trial_changed"
 TRIAL_CONFLICTED = "trial_conflicted"
 
 _POLICY_FIELDS = ("policy_id", "revision", "enabled", "project_id", "journal", "registry", "roles",
@@ -516,28 +517,38 @@ class Records:
                      for row in saved.body.get("rows", ()) if row["trial_id"] == trial_id), None)
 
     def _trial_gap(self, name: str, decision: Saved | None) -> str | None:
-        """Name why the last decision of a finding does not settle one of its trials."""
-        row = self.register[name]
+        """Name why the last decision of a finding does not settle one of its trials.
+
+        A decision holds as long as every trial that it has seen is unchanged. Only the start of
+        a reserved trial changes nothing, because nothing has ended by it.
+        """
+        row, settled = self.register[name], self.last("trial_settlement", name)
         seen = decision and self._row_before(name, decision.number)
-        is_conflicted = row["state"] == "conflicted"
-        was_settled = seen is not None and seen["state"] == "settled"
-        if seen and is_conflicted:
-            return TRIAL_CONFLICTED
-        if was_settled and trials.row_digest(row) != trials.row_digest(seen):
-            return RESULT_REPLACED
-        copies = [item["row"] for item in self.copies if item["trial_id"] == name]
-        rows = copies if is_conflicted else [row]
-        has_result = any(item["state"] == "settled" for item in rows)
-        settled = self.last("trial_settlement", name)
         is_late = settled is not None and (decision is None or settled.number > decision.number)
-        return RESULT_NOT_DECIDED if is_late or has_result and not was_settled else None
+        if seen is None:
+            return RESULT_NOT_DECIDED if is_late or self.settled_rows(name) else None
+        if row["state"] == "conflicted":
+            return TRIAL_CONFLICTED
+        same = [seen, {**seen, "state": "started"}] if seen["state"] == "reserved" else [seen]
+        if trials.row_digest(row) in map(trials.row_digest, same):
+            return RESULT_NOT_DECIDED if is_late else None
+        if seen["state"] == "settled":
+            return RESULT_REPLACED
+        return RESULT_NOT_DECIDED if row["state"] == "settled" else TRIAL_CHANGED
+
+    def settled_rows(self, name: str) -> list[Json]:
+        """Return the settled row of a trial, or every settled copy while it is in conflict."""
+        row = self.register[name]
+        rows = [item["row"] for item in self.copies if item["trial_id"] == name
+                ] if row["state"] == "conflicted" else [row]
+        return [item for item in rows if item["state"] == "settled"]
 
     def undecided_trials(self) -> list[tuple[Saved, str]]:
         """Return the reservations of all trials that open their finding again, and why.
 
-        These are a result that no last decision has seen, a trial in conflict that the last
-        decision has seen, and a result that a reconciliation has replaced since. A confirmed
-        own row equals the one that the decision has seen, so the decision holds again.
+        These are a result that no last decision has seen, and every changed trial that the last
+        decision has seen. If a conflict ends with the row that the decision has seen, the
+        decision holds again.
         """
         last = self.last_decisions()
         found = {row.key: row for row in self.of("trial_reservation")}
@@ -545,6 +556,25 @@ class Records:
             found[name].body["event_id"], found[name].body["finding_id"])))
             for name in sorted(found)}
         return [(found[name], gap) for name, gap in gaps.items() if gap]
+
+    def can_follow(self, event_id: str, revision: int, finding_id: str | None = None, *,
+                   is_new: bool = False) -> bool:
+        """Tell whether an earlier input still decides a finding that later ones do not name.
+
+        It has to be the last input that names the finding, and a trial must have opened the
+        finding again. Without `is_new` this also holds for the calls that have decided it since.
+        """
+        inputs = self.of("review_input", event_id)
+        if revision >= len(inputs):
+            return False
+        named = {item["finding_id"]: number for number, saved in enumerate(inputs, 1)
+                 for item in saved.body["triage"]["findings"]}
+        found = {row.body["finding_id"] for row, _ in self.undecided_trials()
+                 if row.body["event_id"] == event_id}
+        if not is_new:
+            found |= {name for (event, name), row in self.last_decisions().items()
+                      if event == event_id and row.number > inputs[-1].number}
+        return any(named.get(name) == revision for name in found if finding_id in (None, name))
 
     def provisional(self) -> dict[str, list[str]]:
         """Return the findings of every latest input whose last decision is provisional."""
@@ -707,6 +737,15 @@ class Call:
         self.require_open(event_id)
         return found
 
+    def require_decidable_input(self, event_id: Any, input_revision: Any,
+                                finding_id: str | None = None, *, is_new: bool = False) -> Json:
+        """Return the latest input, or the last one that names a finding which is open again."""
+        found = self.require_input(event_id, input_revision)
+        if not self.records.can_follow(event_id, input_revision, finding_id, is_new=is_new):
+            return self.require_latest_input(event_id, input_revision)
+        self.require_open(event_id)
+        return found
+
     def require_seal(self, key: str) -> Json:
         seal = self.records.seal(key)
         refuse(seal is None, SEAL_MISSING)
@@ -786,6 +825,9 @@ class Call:
     def commit(self, *steps: Step) -> None:
         """Append every step whose equal record is not already the last one of its key.
 
+        The first step follows the head that the guards have read, and each other one follows the
+        step before it. So no record of another writer can lie between them.
+
         A record whose rows have changed since is no repeat, so the same change is saved again.
         So a call that was interrupted between two records continues when it is repeated.
         """
@@ -816,10 +858,12 @@ class Call:
         if status in ("journal_unavailable", "journal_damaged"):
             raise self._lose_head(answer)
         self._set_head(answer["head"])
-        if status == STALE_HEAD and self.expected is UNSTATED:
+        if status in ("unchanged", STALE_HEAD):
+            # Another writer has saved this record or others that no guard has read. The next
+            # reading also compares them with the expected head.
             raise Stale
-        refuse(status not in ("appended", "unchanged"), status)
-        self.has_written |= status == "appended"
+        refuse(status != "appended", status)
+        self.has_written = True
 
 
 def _content(body: Json) -> Json:

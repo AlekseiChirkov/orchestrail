@@ -34,7 +34,9 @@ import retro_trials as trials
 import usage_telemetry_contract as contract
 
 # Reason codes that more than one rule can give
+AUTHORIZATION_DIFFERS = "authorization_differs"
 AUTHORIZATION_MISSING = "authorization_missing"
+HOLDOUT_UNKNOWN = "holdout_unknown"
 LOSS_STATED = assessment._LOSS_STATED
 LOSSES_INCOMPLETE = "losses_incomplete"
 LOSSES_UNREAD = "losses_unread"
@@ -244,7 +246,10 @@ def _tried(call: Call, reserved: Saved) -> Tried:
     found = [(item.body["settlement"], read_losses(item.body["settlement"]["experiment"]))
              for item in saved]
     now = next((reading for given, reading in found if given is settlement), read_losses(None))
-    gaps = set(now.gaps) if settlement or row["state"] == "settled" else set()
+    gaps = set(now.gaps) if settlement else set()
+    if any(call.records.settlement(item) is None for item in call.records.settled_rows(trial_id)):
+        gaps.add(LOSSES_UNREAD)
+        now = now._replace(family=None)
     if contract.content_id(reserved.body["plan"]) != row["plan_digest"]:
         gaps.add(PLAN_DIFFERS)
     losses = _distinct(loss for _, reading in found for loss in reading.losses)
@@ -266,7 +271,7 @@ def undecided_results(call: Call) -> list[Json]:
         item, body = _tried(call, reserved), reserved.body
         warn_losses(call, reserved.key, item.reading.losses, reserved)
         rows.append({"event_id": body["event_id"], "finding_id": body["finding_id"],
-                     "trial_id": reserved.key, "gap": gap,
+                     "trial_id": reserved.key, "gap": gap, "state": item.row["state"],
                      "losses": item.reading.losses, "gaps": item.gaps})
     return rows
 
@@ -311,12 +316,15 @@ _NO_RESULT = {"complete": False, "reasons": [], "recomputation_digest": None,
 
 
 def _project_gaps(call: Call, task: Json, subject: Json) -> set[str]:
-    """Compare the stated project and authorization with the evidence of the result."""
+    """Compare the stated project and authorization with the evidence of the result.
+
+    An authorization that differs from the authority of the evidence is the same as none.
+    """
     stated = task["authorization_digest"]
     return {reason for reason, applies in {
         "project_differs": task["project_id"] != subject["project_id"],
         AUTHORIZATION_MISSING: stated is None,
-        "authorization_differs": stated not in (None, subject["authority_digest"])}.items()
+        AUTHORIZATION_DIFFERS: stated not in (None, subject["authority_digest"])}.items()
         if applies}
 
 
@@ -351,8 +359,9 @@ def _judged(call: Call, item: Tried, seal: Json | None, verify: Verifier | None)
     if result["subject"] is not None:
         found = _project_gaps(call, item.reserved.body["task"], result["subject"])
         gaps |= found
-        if AUTHORIZATION_MISSING in found and result["subject"]["project_id"] != call.project:
-            result = {**_NO_RESULT, "reasons": [AUTHORIZATION_MISSING], "stated_losses": losses}
+        unproven = found & {AUTHORIZATION_DIFFERS, AUTHORIZATION_MISSING}
+        if unproven and result["subject"]["project_id"] != call.project:
+            result = {**_NO_RESULT, "reasons": sorted(unproven), "stated_losses": losses}
         elif found:
             result["broad"] = False
     return Judged(item, result, gaps)
@@ -445,6 +454,13 @@ def _with_history(judged: Judged, beside: list[Tried]) -> Judged:
     return judged._replace(result=result)
 
 
+def _narrowed(judged: Judged, is_narrow: bool) -> Judged:
+    """Keep a result from a wider claim while another trial could have used any holdout."""
+    if not is_narrow or judged.result is None:
+        return judged
+    return judged._replace(result={**judged.result, "broad": False})
+
+
 def _join(case: Case, judged: list[Judged]) -> Results:
     original, gaps = _choose_original(judged)
     name = original and original.item.reserved.key
@@ -460,11 +476,14 @@ def _join(case: Case, judged: list[Judged]) -> Results:
             gaps.add(LOSS_STATED)
         if item.is_open:
             gaps.add("other_trial_open")
-        if item.reading.family is None:
-            gaps.add("holdout_unknown")
     for row in judged:
         gaps |= row.gaps
-    return Results(judged, original, [_with_history(row, beside) for row in counted], beside, gaps)
+    if any(item.reading.family is None for item in (*beside, *(
+            row.item for row in counted if row is not original and not _is_released(row.item)))):
+        gaps.add(HOLDOUT_UNKNOWN)
+    return Results(judged, original, [
+        _narrowed(_with_history(row, beside), HOLDOUT_UNKNOWN in gaps) for row in counted],
+        beside, gaps)
 
 
 def judge(call: Call, case: Case) -> Results:
@@ -480,8 +499,7 @@ def judge(call: Call, case: Case) -> Results:
     except ImportError:
         failure = records.MODULE_UNAVAILABLE
     for item in (*case.own, *(item for _, item in case.others)):
-        if not _is_released(item):
-            warn_losses(call, item.reserved.key, item.reading.losses, item.reserved)
+        warn_losses(call, item.reserved.key, item.reading.losses, item.reserved)
     inconclusive(failure is not None, failure)
     return _join(case, found)
 

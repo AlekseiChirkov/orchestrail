@@ -25,11 +25,18 @@ cohort, nature, metric and inputs of its reservation, and only one original coun
 trials of the finding are named in `other_trials` beside the decision.
 
 A stated loss of the candidate is warned at its settlement, at each conclusion and, until a
-decision names the result, by `status`, `scan` and `summarize` in `undecided_results`. They also
-list a trial there whose conflict is open although the last decision has seen it, and a result
-that a reconciliation has replaced since. Both open the finding again and hold back a summary
-with its success. If the reconciliation confirms the row that the decision has seen, the decision
-holds again. Any other row needs a new decision.
+decision names the result, by `status`, `scan` and `summarize` in `undecided_results`. A
+decision holds as long as every trial that it has seen is unchanged. Any other change than the
+start of a reserved trial opens the finding again and is listed there as `trial_conflicted`,
+`result_replaced`, `result_not_decided` or `trial_changed`. If a conflict ends with the row that
+the decision has seen, the decision holds again. An open conflict, a replaced result and a stated
+loss hold back a summary while the last decision of their finding is a success.
+
+Only the latest input of an event is decided, with one exception. If a trial opens a finding
+again that the latest input does not name, `seal`, `disclose`, `propose` and `conclude` accept the
+last input that names it. A finding that is decided there already first needs its last hypothesis
+once more, as the next revision. The latest input still has to be current. A summary does not count
+such a decision after a later input was decided. It names the finding as `finding_not_repeated`.
 
 Limits, because the records cannot show it:
 
@@ -40,8 +47,15 @@ Limits, because the records cannot show it:
 - A confirmed older reserved copy can bring back a released trial.
 - An experiment is saved as a whole, so one that exceeds the size of a record is refused.
 - The task inputs and the expenses of a trial are not compared with those of its economic request.
-- Without a readable and enabled policy nothing is read, so then no loss is warned either.
-- `route` and `import_trials` do not check the expected head if they have nothing new to save.
+- Without a readable policy nothing is read, so then no loss is warned either. If the policy is
+  disabled or its retention is not confirmed, only `status`, `export_trials` and `audit_report`
+  answer, and `status` still warns.
+- `scan`, `status`, `export_trials` and `audit_report` do not check the expected head. `route` and
+  `import_trials` do not check it if they have nothing new to save.
+- A withdrawal of an audit answer that is repeated without an expected head, after the same
+  answer was given again, counts as a new one and withdraws it again.
+- The registry is no part of the journal. A closure that changes after an operation has read it
+  and before its record is saved is found by the next operation.
 """
 from __future__ import annotations
 
@@ -169,7 +183,7 @@ def _record_cohort(call: Call, cohort: Any) -> Json:
 def _scan(call: Call) -> Json:
     """List every closure version and notice that has no decision or an open finding.
 
-    A finding is also open if a trial has ended since its decision, or if the decision was
+    A finding is also open if a trial of its decision has changed since, or if the decision was
     provisional and the closure is settled now.
     """
     events = records.read_events(call.policy["registry"], call.project)
@@ -177,8 +191,11 @@ def _scan(call: Call) -> Json:
         raise Stop("inconclusive", events["reason"])
     clock, closures, signals = (events["value"][name] for name in (
         "clock", "closures", "notices"))
-    reviewed = {row.body["decision"]["event_id"]: row.body["decision"]["subject"]["version"]
-                for row in call.records.decisions()}
+    reviewed: dict[str, int] = {}
+    for row in call.records.decisions():
+        decision = row.body["decision"]
+        reviewed[decision["event_id"]] = max(reviewed.get(decision["event_id"], 0),
+                                             decision["subject"]["version"])
     undecided = call.records.undecided()
     latest = {row["event_id"]: row for row in closures}
     for event_id, names in call.records.provisional().items():
@@ -383,7 +400,7 @@ def _route(call: Call, notices: Any = None) -> Json:
 @_operation("critic_seal")
 def _seal(call: Call, event_id: Any, input_revision: Any, seal: Any) -> Json:
     """Save the first judgment of a critic who has not seen the draft."""
-    body = call.require_latest_input(event_id, input_revision)
+    body = call.require_decidable_input(event_id, input_revision)
     answer = assessment.check_seal(seal, packet_digest=body["packet_digest"],
                                    roles=call.policy["roles"])
     key = records.event_key(event_id, input_revision)
@@ -402,7 +419,7 @@ def _seal(call: Call, event_id: Any, input_revision: Any, seal: Any) -> Json:
 @_operation("review_disclosure")
 def _disclose(call: Call, event_id: Any, input_revision: Any, draft: Any) -> Json:
     """Return the draft of the author after the seal. The journal keeps its digest only."""
-    body = call.require_latest_input(event_id, input_revision)
+    body = call.require_decidable_input(event_id, input_revision)
     key, digest = records.event_key(event_id, input_revision), body["input"]["draft_digest"]
     answer = assessment.check_disclosure(
         draft, draft_digest=digest, packet_digest=body["packet_digest"],
@@ -414,9 +431,10 @@ def _disclose(call: Call, event_id: Any, input_revision: Any, draft: Any) -> Jso
     return {**shown, "draft": text}
 
 
-def _require_disclosure(call: Call, event_id: Any, input_revision: Any) -> tuple[Json, Json]:
+def _require_disclosure(call: Call, event_id: Any, input_revision: Any,
+                        finding_id: str | None = None) -> tuple[Json, Json]:
     """Return the input and the seal after the draft, if there is one, was disclosed."""
-    body = call.require_latest_input(event_id, input_revision)
+    body = call.require_decidable_input(event_id, input_revision, finding_id)
     key = records.event_key(event_id, input_revision)
     seal = call.require_seal(key)
     refuse(body["input"]["draft_digest"] is not None
@@ -436,17 +454,25 @@ def _remaining(call: Call) -> Json:
 @_operation("review_hypothesis")
 def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
              hypothesis: Any) -> Json:
-    """Save the next revision of the hypothesis of one finding."""
-    body, seal = _require_disclosure(call, event_id, input_revision)
+    """Save the next revision of the hypothesis of one finding.
+
+    No trial can follow for a finding that the latest input does not name. So such a hypothesis
+    needs no budget. It only gives the next decision about the earlier trials its own key.
+    """
+    contract._identifier(finding_id)
+    body, seal = _require_disclosure(call, event_id, input_revision, finding_id)
     _finding(body, finding_id)
     digest, request = assessment.hypothesis_digest(hypothesis), contract.content_id(hypothesis)
     name = audit.judgment_id(event_id, input_revision, finding_id)
     if saved := _saved_revision(call, "review_hypothesis", name, hypothesis["revision"], event_id,
                                 request):
         return saved
+    call.require_decidable_input(event_id, input_revision, finding_id, is_new=True)
+    is_followed = call.records.can_follow(event_id, input_revision, finding_id)
     answer = assessment.check_hypothesis(
         hypothesis, nature=results.nature(body, finding_id), seal=seal, roles=call.policy["roles"],
-        packet_digest=body["packet_digest"], remaining=_remaining(call))
+        packet_digest=body["packet_digest"],
+        remaining=hypothesis["cap"] if is_followed else _remaining(call))
     refuse(not answer["accepted"], *answer["reasons"])
     return _append(call, "review_hypothesis", name, request=request, event_id=event_id,
                    input_revision=input_revision, finding_id=finding_id, hypothesis=hypothesis,
@@ -588,7 +614,9 @@ def _require_start(call: Call, body: Json, reserved: Saved, grant: Json) -> None
     asked = [row.body["hypothesis"]["revision"] for row in call.records.of(
         "review_hypothesis", audit.judgment_id(event_id, revision, finding_id))
         if row.body["hypothesis_digest"] == reserved.body["hypothesis_digest"]]
-    _require_undecided(call, event_id, revision, finding_id, asked[-1])
+    decided = [row.body["decision"]["hypothesis_revision"] or 0 for row in call.records.decisions()
+               if records.decided_key(row)[:3] == (event_id, revision, finding_id)]
+    refuse(max(decided, default=0) >= asked[-1], "decision_exists")
 
 
 @_operation("trial_budget", "trial_start")
@@ -710,7 +738,11 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
               cause: Any = "unknown", remedy: Any = False, across_projects: Any = False,
               used_inputs: Any = (), duration_ms: Any = None,
               without_critic: Any = False) -> Json:
-    """Judge every trial again and decide one finding of one input and hypothesis revision."""
+    """Judge every trial again and decide one finding of one input and hypothesis revision.
+
+    This is the latest input. Only a finding that it does not name, and that a trial has opened
+    again, is decided with the last input that names it.
+    """
     statement = {"finding_id": finding_id, "cause": cause, "remedy": remedy,
                  "across_projects": across_projects,
                  "used_inputs": [] if used_inputs == () else used_inputs}
@@ -725,9 +757,11 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
     revision = case.hypothesis and case.hypothesis["revision"]
     name = contract.content_id([event_id, input_revision, finding_id, revision])
     if call.records.last("review_decision", name) is None:
-        call.require_latest_input(event_id, input_revision)
+        call.require_decidable_input(event_id, input_revision, finding_id, is_new=True)
         refuse(case.seal is None and not without_critic, records.SEAL_MISSING)
-    inconclusive(not call.is_current(body), records.INPUTS_CHANGED)
+    current = call.records.of("review_input", event_id)[-1].body if call.records.can_follow(
+        event_id, input_revision, finding_id) else body
+    inconclusive(not call.is_current(current), records.INPUTS_CHANGED)
     facts = results.conclusion_facts(call, case, found, statement)
     conclusion, others = assessment.conclude(facts), results.other_trials(found)
     if results.is_positive(conclusion):
@@ -785,10 +819,10 @@ def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> li
         call.records.scopes(inputs[event]) if event in inputs else (event,))}
     for row in late:
         decision = last.get((row["event_id"], row["finding_id"]))
-        is_late = row["gap"] == records.RESULT_NOT_DECIDED
+        is_disputed = row["gap"] in (records.TRIAL_CONFLICTED, records.RESULT_REPLACED)
         if decision and results.is_positive(decision.body["decision"]) and (
-                row["losses"] or not is_late):
-            found.add((results.LOSS_STATED if is_late else row["gap"], row["event_id"]))
+                row["losses"] or is_disputed):
+            found.add((row["gap"] if is_disputed else results.LOSS_STATED, row["event_id"]))
     return [{"reason": reason, "task_id": tasks[event], "references": [event]}
             for reason, event in sorted(found)]
 
@@ -801,8 +835,8 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
     `unassigned` are decided events without a known task. `undecided` are the open findings of
     the scope, also of a finding whose earlier decision a new hypothesis revision has reopened.
     `undecided_results` are the trials of the scope that no decision settles, each with its gap.
-    A loss in one of them, an open conflict and a replaced result each hold back a summary that
-    would count their finding as a success.
+    A loss in one of them, an open conflict and a replaced result each hold back a summary while
+    the last decision of their finding is a success.
     """
     contract._identifier(scope_id)
     triage._identifiers(inventory)
