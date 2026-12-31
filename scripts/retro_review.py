@@ -59,7 +59,8 @@ issued. It is refused as `task_unlisted`, or as `conflict_open` if it has both t
 `unassigned` beside a summary names every event that was taken and belongs to no single task: no
 decision has named one, and its latest input names none, or the registry now links it to none or
 to several. This does not depend on a decision about it, so its cost and its findings are in no
-summary, but they are never missing in silence.
+summary, but they are never missing in silence. A notice that was never taken has no record, so
+`summarize` does not mention it. `scan` lists it.
 
 Only the latest input of an event is decided, with one exception. If a trial opens a finding
 again that the latest input does not name, `seal`, `disclose`, `propose` and `conclude` accept the
@@ -146,7 +147,12 @@ the finish, its task or its delivery is another one, or the event is gone. If th
 not answer, its reason is named, and `is_present` is null as long as nothing else makes it false.
 Under a disabled policy `policy_changed` is always there, because that is not the policy of the
 decision.
-An event without an input is refused with `input_missing`, and one without a decision for the
+Every change of the policy, also a new budget revision, gives `policy_changed` to all earlier
+decisions, while a new summary still counts them. If it is the only reason, nothing in the evidence
+has changed, and the owner or the consumer decides whether the earlier policy is good enough.
+A reopened finding that the latest input does not name keeps `input_replaced` after its decision;
+nothing is open for it if neither `undecided` nor `undecided_results` names it. An event without
+an input is refused with `input_missing`, and one without a decision for the
 given parts with `decision_missing`. The answer is about the moment of the call.
 
 A row of `decisions` of `status` has `decision_digest`, `event_id`, `input_revision`,

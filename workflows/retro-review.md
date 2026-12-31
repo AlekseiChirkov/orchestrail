@@ -20,9 +20,12 @@ Load the sources in `loads:` per `contract-loads → ## Runtime resolution`.
 
 Invocation: `/retro-review --policy <file> [--observer-policy <file>] [--event <event-id>]`
 
-Reviews one event with the operations of `scripts/retro-review.py`. The
-[guide](../docs/RETROSPECTIVE-REVIEW.md) defines inputs, exit codes, depths and limits.
+Reviews one event with the operations of `scripts/retro-review.py`. The guide
+`$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md` defines inputs, exit codes, depths and limits.
 No other workflow calls this one.
+
+Resolve `$SOURCE_ROOT` as the configured or already verified source root of this workflow, never from
+the current directory. Read the documents and run the scripts that are named here from there.
 
 This workflow never opens the run log, its store or a dataset made from it. It starts no
 trial, calls no model outside the critic session that the owner approved, and sends nothing
@@ -42,19 +45,19 @@ Read every exit code before the next operation:
 
 - 0: the operation finished. Its result can still name gaps, so read it.
 - 4: it finished with an escalation. Hand the escalation lines to the owner at once, then continue.
-- 1: read `reasons`. The [table of reason codes](../docs/RETROSPECTIVE-REVIEW.md#reason-codes) has the way
+- 1: read `reasons`. The table `$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md#reason-codes` has the way
   on for each one. Follow it, or end with the open gap in the report. After `clock_earlier` repeat the
   call once. If it comes again, tell the owner, because a record with a later time blocks every write.
 - 2 for an input file → correct the file and repeat the operation.
 - 3 → **stop**: "The effect of the last operation is not known. Repeat the same call with the last known head."
   If the repeat gives `stale_head`, run `status` and repeat the same call with its head. `unchanged`
   means that the first call had saved it, and `done` that it is saved now. See
-  [the guide](../docs/RETROSPECTIVE-REVIEW.md#after-exit-code-3).
+  `$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md#after-exit-code-3`.
 
 Show escalation lines to the owner also with the exit codes 1, 2 and 3.
 
 These codes belong to `scripts/retro-review.py`. The observer has
-[its own](../docs/FINALIZATION-EVENTS.md#start): 0 accepted, 1 refused or something is open, 2 invalid
+its own, see `$SOURCE_ROOT/docs/FINALIZATION-EVENTS.md#start`: 0 accepted, 1 refused or something is open, 2 invalid
 input, 3 busy or unavailable.
 
 A stop after `claim`, or an end with an open gap, leaves the event claimed. Then go through
@@ -131,8 +134,8 @@ Skip this step without a finding, without a seal, or if `trial` of the finding i
 The command has no verifier of economic evidence. A settled trial therefore stays undecided,
 and only a loss that its evidence states is reported, as a warning.
 
-If another register has taken over, follow [the order in the
-guide](../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register) instead of items 3 to 5. Only that
+If another register has taken over, follow the order in
+`$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register` instead of items 3 to 5. Only that
 register starts, releases and settles every trial, also one that was reserved here before the handover.
 Never run `start-trial` or `release-trial` here, and `settle-trial` only for the equal settlement that
 the guide names.
@@ -159,7 +162,9 @@ the guide names.
    `save-result` of the observer with it and then `acknowledge` with the digest of this result. The
    observer accepts a result also beside an open effect, so check this yourself. A gap that a
    decision names, for example `trial_missing`, belongs to the result and does not hold the event.
-6. Run `summarize` only after every task of its scope is closed and reviewed.
+6. Run `summarize` only after every task of its scope is closed and reviewed. Before `summarize` run `scan`.
+   It has to list no finish and no notice of these tasks. `summarize` does not mention a notice that was
+   never taken, so review such a notice first.
 
 ## End early with a claimed event
 

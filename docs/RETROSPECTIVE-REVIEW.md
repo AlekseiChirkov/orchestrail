@@ -277,6 +277,19 @@ nobody can see whether the finish has changed, so the value is null, or false if
 Under a disabled policy the policy differs from that of the decision, so the value is always false with
 `policy_changed`. The other reasons beside it are still complete. The answer holds for the moment of the call.
 
+Three cases need a second look:
+
+- Every change of the policy, also a new budget revision, gives `policy_changed` to all earlier decisions. If this
+  is the only reason, nothing in the evidence has changed. `is_present` stays false, and the owner or the
+  reader of the decision decides whether the earlier policy is good enough. This does not hold back a
+  summary: a new summary still counts such a decision.
+- A finding that the latest input does not name is concluded with its earlier input after it has
+  [opened again](#findings-that-open-again). Its decision keeps the reason `input_replaced`. Nothing is
+  open for it if neither `undecided` nor `undecided_results` names the finding.
+- If a task is finished a second time after a reopening, the second finish is an event of its own. A decision
+  about the first finish can stay present for the first event and says nothing about the second one. `scan`
+  lists the new event.
+
 `status` has a short row for each decision under `decisions`. It also has `task_id`, `version`, `provisional`,
 `positive_allowed` and `gaps` of the decision. It does not say whether the decision still holds.
 
@@ -592,7 +605,7 @@ Save this as `rebuttal.json` for `rebut`:
 {"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
  "input_revision": 1,
  "rebuttal": {"schema_version": 1, "kind": "review_rebuttal",
-  "seal_digest": "a257b2b0a873434ad56986f033a0b6332e68e0bebf1f31828e0b2ebe7bb1df77",
+  "seal_digest": "d67e25d216af48fdb599d39d1455f9e1e7b3cd68f122d4a0bb9f813171921c4f",
   "text": "The cache was cold in both runs.",
   "evidence_digests": ["089b760b351bb31ebe8820048365e02fd68ac8787bd3036bba01267bacc7f318"]}}
 ```
@@ -606,7 +619,7 @@ Save this as `hypothesis.json` for `propose`:
  "input_revision": 1, "finding_id": "finding-1",
  "hypothesis": {"schema_version": 1, "kind": "review_hypothesis", "hypothesis_id": "hypothesis-1",
   "revision": 1,
-  "seal_digest": "a257b2b0a873434ad56986f033a0b6332e68e0bebf1f31828e0b2ebe7bb1df77",
+  "seal_digest": "d67e25d216af48fdb599d39d1455f9e1e7b3cd68f122d4a0bb9f813171921c4f",
   "factor": "effort", "mechanism": "The lower effort needs fewer tokens.",
   "forecast": "The cost falls with a warm and with a cold cache.",
   "rejection_condition": "The cost does not fall with a cold cache.",
@@ -802,7 +815,10 @@ or `unknown`. `accepted` and `terminal` need an evidence digest, and the other s
 
 - An event keeps the first task that a decision named. If a link is corrected later, its cost does not move.
   `moved_tasks` of `intake`, `scan`, `decision` and `summarize` lists such an event.
-- `unassigned` names every event that belongs to no single task. Its cost and its findings are in no summary.
+- `unassigned` names every event that was taken with `intake` and belongs to no single task. Its cost and its
+  findings are in no summary.
+- A notice that was never taken is not mentioned by `summarize`. Only `scan` lists it. Before `summarize`, run
+  `scan`: it has to show nothing for the tasks of the scope, and no notice without a task that can belong to them.
 - `accepted` names the tasks that their owner has accepted. It says nothing about the conclusions of the review.
 
 ### Audit plan and answer
@@ -851,7 +867,12 @@ other tools stand at the end. A `reason` that you wrote into an input yourself i
 names of fields that the critic does not see, and no codes.
 
 "Take the next input" means: run `intake` with the next `input_revision`, let a critic seal it, and run
-`conclude`. "Correct" means: change the file and repeat the call. A refused step has saved nothing.
+`conclude`. "Correct" means: change the file and repeat the call.
+
+A refused record is not saved. But a call that writes two records can have saved a first record before the
+refusal: `reserve-trial` and `start-trial` a new trial budget, and `conclude` a recomputation. Compare the
+`head` of the answer with the one before the call. An equal head means that nothing was saved. Another
+one can also come from another caller, so read `status`. After the correction repeat the call with the new head.
 
 ### Call, policy and journal
 
@@ -864,7 +885,7 @@ names of fields that the critic does not see, and no codes.
 | `policy_missing` | There is no policy file | Ask the owner for a policy |
 | `policy_unavailable`, `policy_invalid` | The policy cannot be read, or a field of it is wrong | Correct the [policy](#policy) |
 | `policy_disabled`, `retention_unconfirmed` | The owner has not enabled the review, or has not approved that records are kept | Ask the owner. Reading still works |
-| `policy_changed` | The saved record belongs to another policy, or the policy has changed during the call | The record stays. To judge under the present policy, take the next input. `draw-audit` gives no packet any more, see [the audit](#audit-of-low-depths) |
+| `policy_changed` | The saved record belongs to another policy, or the policy has changed during the call | The record stays. For a saved decision see [above](#read-a-decision). To judge under the present policy, take the next input. `draw-audit` gives no packet any more, see [the audit](#audit-of-low-depths) |
 | `stale_head` | Other records follow the expected head, or the journal does not have it | Run `status`, read what is new and repeat the call with its head |
 | `stale_revision` | The input is not the latest one, a revision is not the next one, or the budget has a lower revision than the last saved one | Use the latest input, the next number or the present budget |
 | `clock_earlier` | The time of the call is earlier than the last record | See [the clock](#clock) |
@@ -1053,7 +1074,7 @@ a narrower result.
 | Code | Meaning | Way on |
 |---|---|---|
 | `decision_missing` | The event has an input and no decision with these values | Run `conclude`, or ask with fewer values |
-| `input_replaced` | The event has a later input | Read the decision of that input, or conclude it |
+| `input_replaced` | The event has a later input | Read the decision of that input, or conclude it. If that input does not name the finding, see [when nothing is open](#read-a-decision) |
 | `hypothesis_replaced` | The finding has a later hypothesis | Read or make the decision about that one |
 | `finding_reopened` | A trial of the finding has changed since | See `undecided_results` in the same answer, and decide the [opened finding](#findings-that-open-again) |
 | `subject_changed` | The finish, its task or its delivery is not the one of the decision any more | Take the next input |
