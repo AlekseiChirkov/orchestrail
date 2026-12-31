@@ -37,6 +37,7 @@ def load_module(path: Path) -> ModuleType | None:
 
 
 assessment: Any = load_module(MODULE)
+triage: Any = load_module(ROOT / "scripts/retro_triage.py")
 
 MARKER = "AUTHOR-SAYS"
 JUNK = ([], {}, 0, 1, True, False, None, "", [MARKER], {MARKER: {"deep": [MARKER]}},
@@ -355,15 +356,16 @@ class PacketTests(AssessmentCase):
         self.assertEqual(packet, {
             "schema_version": 1, "kind": "facts_packet",
             "observations": [{"label": "observation-1", "metric": "cost_per_result",
-                              "value": known("1")}],
+                              "value": known("1"), "gap": None}],
             "cohort": known({"reference": known("10"), "range": known(["9", "11"]),
-                             "noise": known("2"), "unit": "USD", "direction": "lower"}),
+                             "noise": known("2"), "metric": "cost_per_result", "unit": "USD",
+                             "direction": "lower"}),
             "safeguards": [{"safeguard_id": "review", "mandatory": True, "state": "lost"}],
             "evidence": {"state": "complete", "gaps": []},
             "expenses": {"count": 1, "totals": [cost("4")]}})
         self.assertEqual(withheld, sorted([
             "cohort.budget", "cohort.cohort_id", "cohort.frozen_at", "cohort.members",
-            "cohort.metric", "cohort.revision", "cohort.stop_rule", "cohort_digest", "draft_digest",
+            "cohort.revision", "cohort.stop_rule", "cohort_digest", "draft_digest",
             "expenses.expense_id", "expenses.source_digest", "input_revision",
             "observations.broad", "observations.critical", "observations.depends_on",
             "observations.evidence_digests", "observations.finding_id", "observations.inputs",
@@ -481,16 +483,128 @@ class PacketTests(AssessmentCase):
                 packet = assessment.facts_packet(
                     make_input(cohort_digest=digest, evidence=evidence), None)
                 self.assertEqual(packet["cohort"], unknown("cohort_missing"))
-                self.assertEqual(packet["evidence"]["gaps"], ["cohort_missing", "usage_missing"])
+                self.assertEqual(packet["evidence"]["gaps"], [
+                    "baseline_missing", "cohort_missing", "usage_missing"])
         named = make_input(evidence={"state": "incomplete", "gaps": ["cohort_missing"]})
         self.assertEqual(assessment.facts_packet(named, None)["evidence"]["gaps"],
-                         ["cohort_missing"])
+                         ["baseline_missing", "cohort_missing"])
         cohort = make_cohort(reference=unknown(), range=unknown(), noise=unknown())
         shown = self.packet(make_input(cohort), cohort)["cohort"]["value"]
         self.assertEqual([shown[name] for name in ("reference", "range", "noise")],
                          [unknown()] * 3)
         packet = self.packet(make_input(observations=[observation(value=unknown())]))
         self.assertEqual(packet["observations"][0]["value"], unknown())
+
+    def gaps(self, rows: list[Json], cohort: Json | None) -> tuple[list[Any], list[str]]:
+        """Return the gap of each shown observation by metric and value, then those of all."""
+        digest = None if cohort is None else content_digest(cohort)
+        packet = assessment.facts_packet(
+            make_input(cohort_digest=digest, observations=rows), cohort)
+        return ([(row["metric"], row["value"]["value"], row["gap"])
+                 for row in packet["observations"]], packet["evidence"]["gaps"])
+
+    def test_bounds_name_the_metric_that_they_belong_to(self) -> None:
+        for changes in ({"metric": "latency_seconds"}, {"unit": "EUR"}, {"direction": "higher"}):
+            with self.subTest(changes=changes):
+                cohort = make_cohort(**changes)
+                packet = self.packet(make_input(cohort), cohort)
+                expected = {"metric": "cost_per_result", "unit": "USD", "direction": "lower",
+                            **changes}
+                self.assertEqual({name: packet["cohort"]["value"].get(name) for name in expected},
+                                 expected)
+                self.assertFalse({f"cohort.{name}" for name in expected}
+                                 & set(packet["withheld"]))
+
+    def test_observation_of_another_metric_has_no_baseline(self) -> None:
+        cost_row = observation()
+        latency = observation("finding-2", metric="latency_seconds", value=known("9.5"))
+        missing = "baseline_missing"
+        for name, rows, shown, gaps in (
+                ("fits", [cost_row], [("cost_per_result", "6", None)], []),
+                ("other", [latency], [("latency_seconds", "9.5", missing)], [missing]),
+                ("one of two", [latency, cost_row],
+                 [("cost_per_result", "6", None), ("latency_seconds", "9.5", missing)], [missing]),
+                ("another case", [observation(metric="Cost_per_result")],
+                 [("Cost_per_result", "6", missing)], [missing]),
+                ("no value", [observation(value=unknown())],
+                 [("cost_per_result", None, missing)], [missing]),
+                ("no observation", [], [], [missing])):
+            with self.subTest(name):
+                self.assertEqual(self.gaps(rows, make_cohort()), (shown, gaps))
+        self.assertEqual(self.gaps([cost_row], None),
+                         ([("cost_per_result", "6", missing)], [missing, "cohort_missing"]))
+
+    def test_packet_and_depth_table_agree_on_every_baseline(self) -> None:
+        cohorts = [None, *(make_cohort(**changes) for changes in (
+            {}, {"metric": "latency_seconds"}, {"unit": "EUR"}, {"direction": "higher"},
+            {"reference": unknown()}, {"range": unknown()}, {"noise": unknown()},
+            {"reference": unknown(), "range": unknown(), "noise": unknown()}))]
+        single = [observation(metric=metric, value=value)
+                  for metric in ("cost_per_result", "latency_seconds")
+                  for value in (known("9"), known("12"), known("13"), unknown())]
+        pairs = [[first, {**other, "finding_id": "finding-2"}]
+                 for first, other in itertools.combinations(single, 2)]
+        seen = set()
+        for cohort, rows in itertools.product(cohorts, [[], *([row] for row in single), *pairs]):
+            for state in ("met", "lost"):
+                review = make_input(cohort_digest=cohort and content_digest(cohort),
+                                    observations=rows, safeguards=[safeguard(state=state)])
+                with self.subTest(cohort=cohort, rows=rows, state=state):
+                    judged = triage.triage(review, cohort)
+                    found = {row["finding_id"]: row["gaps"] for row in judged["findings"]}
+                    packet = assessment.facts_packet(review, cohort)
+                    shown = {(row["metric"], row["value"]["value"]): row["gap"]
+                             for row in packet["observations"]}
+                    for row in rows:
+                        gap = shown[row["metric"], row["value"]["value"]]
+                        table = "baseline_missing" in found.get(row["finding_id"], [])
+                        self.assertEqual(gap, "baseline_missing" if table else None)
+                        seen.add(gap)
+                    self.assertEqual("baseline_missing" in packet["evidence"]["gaps"],
+                                     "baseline_missing" in judged["gaps"])
+        self.assertEqual(seen, {None, "baseline_missing"})
+
+    def test_order_of_the_observations_does_not_follow_their_gaps(self) -> None:
+        rows = [observation("a", metric="a_latency"), observation("b"),
+                observation("c", metric="z_latency")]
+        self.assertEqual([row[0] for row in self.gaps(rows, make_cohort())[0]],
+                         ["a_latency", "cost_per_result", "z_latency"])
+
+    def test_withheld_part_of_a_cohort_changes_only_its_digest(self) -> None:
+        plain = self.packet(make_input())
+        for changes in ({"cohort_id": MARKER}, {"revision": 7}, {"members": [MARKER]},
+                        {"budget": amount("77", MARKER, MARKER)}, {"stop_rule": MARKER},
+                        {"frozen_at": "2029-01-01T00:00:00Z"}):
+            with self.subTest(changes=changes):
+                cohort = make_cohort(**changes)
+                self.assertEqual(self.packet(make_input(cohort), cohort), plain)
+        self.assertLessEqual({f"cohort.{name}" for name in (
+            "cohort_id", "revision", "members", "budget", "stop_rule", "frozen_at")},
+            set(plain["withheld"]))
+
+    def test_name_of_a_metric_is_shown_as_it_was_frozen(self) -> None:
+        """The packet knows no arm, so it cannot tell a label inside of a name."""
+        cohort = make_cohort(metric="candidate_cost")
+        for metric, gap in (("candidate_cost", None), ("cost_per_result", "baseline_missing")):
+            with self.subTest(metric=metric):
+                packet = self.packet(make_input(cohort, observations=[
+                    observation("candidate", metric=metric)]), cohort)
+                self.assertEqual(packet["cohort"]["value"]["metric"], "candidate_cost")
+                self.assertEqual([(row["label"], row["metric"], row["gap"])
+                                  for row in packet["observations"]],
+                                 [("observation-1", metric, gap)])
+                self.assertEqual(json.dumps(packet).count("candidate"), 2 if gap is None else 1)
+
+    def test_cohort_that_the_depth_table_refuses_has_no_packet(self) -> None:
+        for changes in ({"reference": known("12")}, {"noise": known("0.5")}, {"members": []},
+                        {"revision": 0}, {"budget": MARKER}, {"stop_rule": " "},
+                        {"metric": f"{MARKER} saved cost"}, {"frozen_at": MARKER}):
+            for metric in ("cost_per_result", "latency_seconds"):
+                with self.subTest(changes=changes, metric=metric):
+                    cohort = make_cohort(**changes)
+                    review = make_input(cohort, observations=[observation(metric=metric)])
+                    self.assert_refused(triage.triage, review, cohort)
+                    self.assert_refused(assessment.facts_packet, review, cohort)
 
     def test_another_cohort_than_the_named_one_is_refused(self) -> None:
         for review, cohort in ((make_input(), make_cohort(noise=known("3"))),
