@@ -1,0 +1,21 @@
+docs/WORKFLOW-ECONOMICS.md
+  s_63be9490b4856b::t_e8db7b61e5dbec 495-503,507-510
+scripts/economics_decision.py
+  s_63be9490b4856b::t_ae663c68ea4f7d 19-24,523-532,558
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7603a0fe872315d82a9829ac76e052540bf0d3e6",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
