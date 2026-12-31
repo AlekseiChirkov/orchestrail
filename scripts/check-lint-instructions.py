@@ -3060,6 +3060,7 @@ class MigrationEvidenceContract(unittest.TestCase):
             "rules/contract-git-commits.md": (".ai/memory/architecture.md",),
             "rules/contract-git-finalization.md": (".ai/memory/architecture.md",),
             "rules/contract-model-selection.md": (".ai/memory/architecture.md",),
+            "rules/contract-phases.md": ("workflows/retro-review.md",),
             "rules/bootstrap-atomic-execution.md": repair,
             "rules/contract-tdd-tests.md": repair,
             "rules/protocol-orchestration-escalation.md": repair,
