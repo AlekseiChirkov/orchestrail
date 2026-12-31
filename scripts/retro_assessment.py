@@ -4,8 +4,9 @@ The part is pure. It opens no file and uses no clock or network. Malformed input
 `ValueError`, and no message repeats an unchecked value. A well-formed record that a rule
 refuses gives fixed reason codes. A conclusion is evidence and grants nothing.
 
-- `facts_packet` shows a critic the values, the cohort bounds and the criteria, and names every
-  field that it withholds.
+- `facts_packet` shows a critic the values, the cohort bounds with their metric and the criteria,
+  and names every field that it withholds. A value for which the depth table has no baseline
+  carries the gap of that table.
 - `check_seal`, `check_disclosure` and `check_rebuttal` compare one step with the digest of the
   step before it.
 - `select_test` and `check_hypothesis` accept an explanation only beside a rival that an
@@ -16,10 +17,15 @@ refuses gives fixed reason codes. A conclusion is evidence and grants nothing.
 
 Limits, because the records cannot show it or the recorded rules decide so:
 
-- The packet checks only what it shows. The caller validates the whole review input.
-- Metrics and IDs of safeguards are shown as they are, because they are the criteria. A name of
-  a gap or an unknown value that is no lowercase code is replaced, and `withheld` says where. A
-  short phrase that is written like a code cannot be told from one.
+- The packet checks the whole cohort, but only the shown part of the review input. The caller
+  validates the whole input.
+- Metrics, units and IDs of safeguards are shown as they are, because they are the criteria. The
+  packet knows no arms, so an arm label, a cause or an ID that somebody wrote into such a name is
+  shown with it. The metric of the cohort is shown also when no value has it.
+- An observation states no unit. A value of the metric of the cohort in another unit is not
+  noticed, neither here nor in the depth table.
+- A name of a gap or an unknown value that is no lowercase code is replaced, and `withheld`
+  says where. A short phrase that is written like a code cannot be told from one.
 - Equal digests prove equal content. That a seal came before a draft, a hypothesis or a result
   is proven only by the order of the records that the caller keeps.
 - Names and sessions of workers, stated exposure, states of checks and IDs of evidence are
@@ -45,6 +51,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import retro_delivery as delivery
+import retro_triage as triage
 import usage_telemetry_contract as contract
 import usage_telemetry_outcomes as outcomes
 
@@ -71,8 +78,8 @@ _FAILURE_CHECKS = {name: ("reproduced", "suspected") for name in ("symptom", "ea
 _ALL_CHECKS = {**_WIN_CHECKS, **_FAILURE_CHECKS}
 _CACHE_CONDITIONS = {"warm", "cold"}
 
-_COHORT_SHOWN = ("reference", "range", "noise", "unit", "direction")
-_COHORT_WITHHELD = ("cohort_id", "revision", "metric", "members", "budget", "stop_rule",
+_COHORT_SHOWN = ("reference", "range", "noise", "metric", "unit", "direction")
+_COHORT_WITHHELD = ("cohort_id", "revision", "members", "budget", "stop_rule",
                     "frozen_at")
 _INPUT_READ = ("evidence", "safeguards", "expenses", "observations")
 _INPUT_WITHHELD = ("project_id", "subject", "input_revision", "predecessor", "cohort_digest",
@@ -87,6 +94,8 @@ _WITHHELD = sorted((
     *(f"cohort.{name}" for name in _COHORT_WITHHELD),
     *(f"observations.{name}" for name in _OBSERVATION_WITHHELD),
     *(f"expenses.{name}" for name in _EXPENSE_WITHHELD)))
+
+_BASELINE_MISSING = "baseline_missing"  # A gap of the depth table
 
 _SEAL_FIELDS = ("packet_digest", "critic", "exposure", "judgment", "objection")
 _REBUTTAL_FIELDS = ("seal_digest", "text", "evidence_digests")
@@ -223,13 +232,12 @@ def _cohort_bounds(digest: Any, cohort: Any, replaced: set[str]) -> Json:
     _header(cohort, "review_cohort", (*_COHORT_SHOWN, *_COHORT_WITHHELD))
     contract._bounded_tree(cohort)
     _refuse(digest is None or contract.content_id(cohort) != digest, "cohort_mismatch")
-    contract._identifier(cohort["unit"])
-    _choice(cohort["direction"], DIRECTIONS)
+    triage.validate_cohort(cohort)
     measured = {name: _shown_value(cohort[name], check, f"cohort.{name}", replaced)
                 for name, check in (("reference", _number), ("noise", _number),
                                     ("range", _check_range))}
-    return {"value": {"unit": cohort["unit"], "direction": cohort["direction"], **measured},
-            "reason": None}
+    named = {name: cohort[name] for name in ("metric", "unit", "direction")}
+    return {"value": {**named, **measured}, "reason": None}
 
 
 def _check_safeguard(row: Any) -> None:
@@ -248,13 +256,21 @@ def _check_expense(row: Any) -> None:
     delivery._validate_costs(row["costs"])
 
 
-def _shown_observations(rows: Any, replaced: set[str]) -> list[Json]:
+def _baseline_gap(row: Json, cohort: Json | None) -> str | None:
+    """Return the gap of a value that the depth table cannot place, or None."""
+    fits = cohort is not None and cohort["metric"] == row["metric"]
+    place = triage.position(row["value"], cohort if fits else None)
+    return _BASELINE_MISSING if place == "unknown" else None
+
+
+def _shown_observations(rows: Any, cohort: Json | None, replaced: set[str]) -> list[Json]:
     """Order the values by their content, so that a label says nothing about its source."""
     _named(rows, "finding_id", _check_observation)
     shown = sorted(({"metric": row["metric"], "value": _shown_value(
         row["value"], _number, "observations.value", replaced)} for row in rows),
         key=contract.canonical_bytes)
-    return [{"label": f"observation-{number}", **row} for number, row in enumerate(shown, 1)]
+    return [{"label": f"observation-{number}", **row, "gap": _baseline_gap(row, cohort)}
+            for number, row in enumerate(shown, 1)]
 
 
 def _shown_safeguards(rows: Any) -> list[Json]:
@@ -292,8 +308,10 @@ def facts_packet(review_input: Any, cohort: Any) -> Json:
     _choice(evidence["state"], EVIDENCE_STATES)
     replaced: set[str] = set()
     bounds = _cohort_bounds(review_input["cohort_digest"], cohort, replaced)
-    gaps = (_shown_gaps(evidence["gaps"], replaced) | {bounds["reason"]}) - {None}
-    observations = _shown_observations(review_input["observations"], replaced)
+    observations = _shown_observations(review_input["observations"], cohort, replaced)
+    # Without any observation nothing was compared, so the depth table has no baseline either.
+    missing = {row["gap"] for row in observations} or {_BASELINE_MISSING}
+    gaps = (_shown_gaps(evidence["gaps"], replaced) | {bounds["reason"]} | missing) - {None}
     return copy.deepcopy({
         "schema_version": 1, "kind": "facts_packet", "cohort": bounds,
         "observations": observations,
