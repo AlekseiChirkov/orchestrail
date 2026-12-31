@@ -70,7 +70,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_summary.py` | (planned) One summary for a proven complete scope with unique observations and expenses and linked corrections. |",
+      "after": "| `scripts/retro_summary.py` | Pure summary of one proven complete scope. `summarize` returns `withheld` with every reason or `issued` with one `review_summary`, which counts each observation and expense once and links every correction to its predecessor. `validate_scope` checks the input and `validate_summary` derives a finished summary again. It asks for no review and grants nothing. `scripts/check-retro-summary.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_summary.py`",
         "section": "### Layer 5 — scripts"
