@@ -1,0 +1,19 @@
+.ai/adr/0077-task-055-independent-retrospective-review.md
+  s_63be9490b4856b::t_60d2407e7eab70 119-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "86ab62f14e7b650ad5697ebf62eb5218882f7e1b",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
