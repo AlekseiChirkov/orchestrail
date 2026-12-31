@@ -557,6 +557,76 @@ class DigestTest(ProtocolCase):
                     self.assertVisible(replaced(plan, path, value[1:]), digest)
 
 
+class FrozenContentTest(ProtocolCase):
+    """Every revision of a series has one frozen content, whatever its number and authority."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertTrue(hasattr(protocol, "frozen_digest"), "frozen_digest does not exist")
+
+    def test_digest_leaves_out_only_the_revision_and_the_authority(self) -> None:
+        plan = make_plan("single_factor", [task_block(1)])
+        for container, name in ((plan, "arms"), (plan, "cells"), (plan, "controls"),
+                                (plan["economics"], "adverse"), (plan, "safeguards")):
+            container[name].sort(key=canonical)
+        content = {name: value for name, value in plan.items()
+                   if name not in ("revision", "authority")}
+
+        self.assertEqual(protocol.frozen_digest(plan),
+                         hashlib.sha256(canonical(content)).hexdigest())
+
+    def test_another_revision_or_authority_keeps_the_digest(self) -> None:
+        plan = make_plan()
+        digest = protocol.frozen_digest(plan)
+        for path, value in ((("revision",), 2), (("authority", "authority_id"), "authority-2"),
+                            (("authority", "digest"), sha("other")),
+                            (("authority", "operations"), ["evaluate"]),
+                            (("authority", "budget"), "51"),
+                            (("authority", "expires_at"), "2030-03-01T00:00:00Z")):
+            with self.subTest(path):
+                self.assertEqual(protocol.frozen_digest(replaced(plan, path, value)), digest)
+
+    def test_no_other_change_is_silent(self) -> None:
+        for name, plan in (("tasks", make_plan()), ("teams", make_plan(blocks=[team_block(1)]))):
+            digest, valid = protocol.frozen_digest(plan), 0
+            for path, value in paths(plan):
+                if isinstance(value, (dict, list)) or path[0] in ("revision", "authority"):
+                    continue
+                with self.subTest(name, path=path):
+                    try:
+                        other = protocol.frozen_digest(replaced(plan, path, other_value(value)))
+                    except ValueError:
+                        continue
+                    valid += 1
+                    self.assertNotEqual(other, digest)
+            self.assertGreater(valid, 30)
+
+    def test_order_of_a_list_and_notation_of_the_time_have_no_meaning(self) -> None:
+        plan = make_plan()
+        digest = protocol.frozen_digest(plan)
+        self.assertEqual(protocol.frozen_digest(shuffled(plan)), digest)
+        for moment, equal in (("2030-01-01T00:00:00.0Z", True), ("2030-01-01T00:00:00.000Z", True),
+                              ("2030-01-01T00:00:00.001Z", False), ("2030-01-01T00:00:01Z", False)):
+            with self.subTest(moment):
+                other = protocol.frozen_digest(replaced(plan, ("frozen_at",), moment))
+                self.assertEqual(other == digest, equal)
+        fine, long = (protocol.frozen_digest(replaced(plan, ("frozen_at",), moment))
+                      for moment in ("2030-01-01T00:00:00.5Z", "2030-01-01T00:00:00.500Z"))
+        self.assertEqual(fine, long)
+
+    def test_invalid_plan_is_refused_and_a_valid_one_is_unchanged(self) -> None:
+        for path, value in ((("stage",), "exploration"), (("authority", "budget"), "-1"),
+                            (("revision",), 0), (("frozen_at",), "2030-01-01")):
+            with self.subTest(path), self.assertRaises(ValueError):
+                protocol.frozen_digest(replaced(make_plan(), path, value))
+        for value in (None, [], "plan", {}):
+            with self.subTest(value), self.assertRaises(ValueError):
+                protocol.frozen_digest(value)
+        plan = make_plan()
+        protocol.frozen_digest(plan)
+        self.assertEqual(plan, make_plan())
+
+
 class FactorTest(ProtocolCase):
     def test_one_factor_is_valid_as_single_trial_and_as_release_contrast(self) -> None:
         for stage in ("single_factor", "confirmatory", "replication"):

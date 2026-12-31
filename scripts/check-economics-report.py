@@ -80,11 +80,11 @@ PART_NAMES = ("economics_view", "economics_protocol", "economics_ledger", "econo
               "economics_planning", "economics_decision", "obligation_coverage")
 REPORT_FIELDS = (
     "schema_version", "kind", "series_id", "project_id", "revision", "stage", "plan_digest",
-    "register_digest", "input_digest", "cutoff", "basis", "unit", "comparison",
-    "comparison_digest", "populations", "exposure_groups", "ledger", "estimate", "planning",
-    "safeguards", "diagnostics", "feedback", "realized", "channel", "facts", "outcome", "reasons",
-    "failed_arms", "adoption_scope", "component", "portability", "export_allowed",
-    "export_blockers", "broad_claim", "denominators", "exclusions")
+    "frozen_at", "frozen_digest", "register_digest", "input_digest", "cutoff", "basis", "unit",
+    "comparison", "comparison_digest", "populations", "exposure_groups", "ledger", "estimate",
+    "planning", "safeguards", "diagnostics", "feedback", "realized", "channel", "facts",
+    "outcome", "reasons", "failed_arms", "adoption_scope", "component", "portability",
+    "export_allowed", "export_blockers", "broad_claim", "denominators", "exclusions")
 VERDICT_FIELDS = REPORT_FIELDS[REPORT_FIELDS.index("outcome"):REPORT_FIELDS.index("denominators")]
 SUPPORTED = ("local_only", "eligible_for_owner_review")
 # Prices of six blocks. Every saving is near 4 and the recorded pairs are close together.
@@ -162,8 +162,10 @@ def mixed_plan(simple: str = "9/10", complex_: str = "0.1") -> tuple[Json, Json]
 
 # Coverage records of accepted results
 
-BASELINE = covers.review(*covers.WORK)
-COVERED_AT = "2026-01-03T00:00:00Z"
+FROZEN = "2030-01-01T00:00:00Z"
+BEFORE = "2029-12-31T23:59:59.999Z"
+# The work and its check come after the frozen plan. The list of obligations may be older.
+BASELINE = {**covers.review(*covers.WORK), "work_started_at": "2030-01-02T00:00:00Z"}
 
 
 @functools.cache
@@ -184,7 +186,7 @@ def checked_record(variant: str) -> Json:
 @functools.cache
 def record_bytes(row_id: str, project: str, task: str, variant: str) -> bytes:
     return canonical(covers.sealed({**checked_record(variant), "record_id": row_id,
-                                    "project_id": project, "task_id": task}))
+                                    "project_id": project, "task_id": task, "cutoff": EARLY}))
 
 
 def coverage_record(row: Json, variant: str = "complete", **changes: Any) -> Json:
@@ -761,6 +763,8 @@ class ShapeTest(ViewCase):
         self.assertEqual((report["cutoff"], report["basis"], report["unit"]),
                          (CUTOFF, "basis-1", "unit-1"))
         self.assertEqual(report["plan_digest"], protocol.plan_digest(request["plan"]))
+        self.assertEqual(report["frozen_at"], request["plan"]["frozen_at"])
+        self.assertEqual(report["frozen_digest"], protocol.frozen_digest(request["plan"]))
         self.assertEqual(report["register_digest"], request["register_digest"])
         self.assertEqual(set(report["planning"]),
                          {"calibration", "sizing", "threshold", "sensitivity", "precision"})
@@ -1265,12 +1269,15 @@ class EvidenceTest(ViewCase):
                                      [] if complete else ["follow_up_incomplete"])
 
     def test_follow_up_never_starts_before_the_frozen_plan(self) -> None:
-        request = make_request()
-        for name in ("expenses", "decisions"):
-            for item in request["ledger_input"][name]:
-                item["observed_at"] = "2029-12-01T00:00:00Z"
-        for end, flags in (("2030-01-01T00:00:01Z", []),
-                           ("2030-01-01T00:00:00.999Z", ["follow_up_incomplete"])):
+        # Costs, decisions and coverage records take this time.
+        with mock.patch.dict(globals(), EARLY="2029-12-01T00:00:00Z"):
+            record_bytes.cache_clear()
+            request = make_request()
+        record_bytes.cache_clear()
+        # Work before the frozen plan has a flag of its own.
+        for end, flags in (("2030-01-01T00:00:01Z", ["work_before_plan"]),
+                           ("2030-01-01T00:00:00.999Z",
+                            ["follow_up_incomplete", "work_before_plan"])):
             with self.subTest(end):
                 for row in request["outcomes"]["rows"]:
                     row["follow_up_end"] = known(end)
@@ -2042,6 +2049,357 @@ class UnitTest(ViewCase):
                     with self.assertRaisesRegex(ValueError, "^an assignment has another task$"):
                         golden.validate_savings_view(
                             changed(report, "populations", "tasks", 0, field, value=value))
+
+
+# Every time in a request that shows when a trial was observed. None may be before the plan.
+OBSERVED_TIMES = {
+    "ledger_input.expenses.*.observed_at", "ledger_input.measures.*.observed_at",
+    "ledger_input.decisions.*.observed_at", "ledger_input.nonstarts.*.observed_at",
+    "outcomes.rows.*.follow_up_end.value", "coverage.records.*.record.cutoff",
+    "coverage.comparisons.*.comparison.arms.candidate.cutoff",
+    "coverage.comparisons.*.comparison.arms.control.cutoff",
+    "coverage.comparisons.*.comparison.baseline.work_started_at", "repeats.*.requested_at"}
+# Every other time, which says nothing about the work of an assignment
+OTHER_TIMES = {
+    "plan.frozen_at", "plan.authority.expires_at", "ledger_input.cutoff",
+    "coverage.comparisons.*.comparison.baseline.sealed_at", "channel.value.record.valid_until",
+    "replications.*.registered_at"}
+
+
+def times_of(value: Any, path: tuple[str, ...] = ()) -> Iterator[str]:
+    """Name the place of every time in a record."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from times_of(item, (*path, name))
+    elif isinstance(value, list):
+        for item in value:
+            yield from times_of(item, (*path, "*"))
+    elif isinstance(value, str) and re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", value):
+        yield ".".join(path)
+
+
+def recovered(request: Json, arm: str, **changes: Any) -> Json:
+    """Give one result of an arm another coverage record and its decision."""
+    request = copy.deepcopy(request)
+    row = row_of(request, arm)
+    record = coverage_record(row, **changes)
+    for item in request["coverage"]["records"]:
+        if item["assignment_id"] == row["assignment_id"]:
+            item["record"] = record
+    for item in request["ledger_input"]["decisions"]:
+        if (item["result_id"], item["kind"]) == (row["result_id"], "procedural"):
+            item["evidence_digest"] = record["record_digest"]
+    return request
+
+
+class LatePlanTest(ViewCase):
+    """A plan that was frozen after its first observations supports nothing."""
+
+    FLAG = "work_before_plan"
+
+    def flags(self, request: Json) -> list[str]:
+        return cast(list[str], view(request)["diagnostics"]["evidence_flags"])
+
+    def moved(self, name: str, observed: str) -> Json:
+        """Return a complete series in which one kind of record has this time."""
+        request = make_request()
+        value, row = request["ledger_input"], row_of(request, CANDIDATE)
+        assignment, result = row["assignment_id"], row["result_id"]
+        if name == "cost":
+            next(item for item in value["expenses"]
+                 if item["expense_id"] == f"x-{assignment}")["observed_at"] = observed
+        elif name == "cost of zero":
+            value["expenses"].append(expense("x-zero", "0", assignment, observed_at=observed))
+        elif name == "cost of two assignments":
+            shares = [{"assignment_id": item, "share": "0.5"}
+                      for item in (assignment, row_of(request, CONTROL)["assignment_id"])]
+            value["expenses"].append(expense("x-two", "0", None, allocations=known(shares),
+                                             observed_at=observed))
+        elif name == "measure":
+            value["measures"] = [
+                {"measure_id": f"m-{item['assignment_id']}", "measure": "wait_time", "unit": "ms",
+                 "assignment_id": item["assignment_id"], "quantity": known("5"),
+                 "source_digest": sha("measure"),
+                 "observed_at": observed if item == row else EARLY}
+                for item in planned_rows(request)]
+        elif name in ("technical", "procedural"):
+            next(item for item in value["decisions"] if (item["result_id"], item["kind"])
+                 == (result, name))["observed_at"] = observed
+        elif name == "replaced rejection":
+            for item in value["decisions"]:
+                item["sequence"] = 2
+            value["decisions"].append({**decision_row(row, "technical", sha("first test")),
+                                       "state": "rejected", "observed_at": observed})
+        elif name == "coverage record":
+            request = recovered(request, SHADOW, cutoff=observed)
+        elif name == "start of the work":
+            item = request["coverage"]["comparisons"][0]
+            baseline = {**item["comparison"]["baseline"], "work_started_at": observed}
+            used = coverage._sha256(coverage._normalized(baseline))
+            for arm in (CONTROL, CANDIDATE):
+                request = recovered(request, arm, review_digest=used)
+            records = {row["assignment_id"]: row["record"]
+                       for row in request["coverage"]["records"]}
+            request["coverage"]["comparisons"][0]["comparison"] = comparison_of(
+                records[item["control_id"]], records[item["candidate_id"]], baseline=baseline)
+        elif name == "repeat":
+            plan = request["plan"]
+            request = make_request(plan, repeats=[repeat_request(plan, requested_at=observed)])
+        elif name == "refused repeat":
+            request["repeats"] = [repeat_request(request["plan"], cause="internal",
+                                                 requested_at=observed)]
+        return confirmed(request)
+
+    def test_record_of_every_kind_before_the_plan_withholds_support(self) -> None:
+        for name in ("cost", "cost of zero", "cost of two assignments", "measure", "technical",
+                     "procedural", "replaced rejection", "coverage record", "start of the work",
+                     "repeat"):
+            for observed in (FROZEN, "2030-01-01T00:00:00.000Z"):
+                with self.subTest(name, observed=observed):
+                    report = view(self.moved(name, observed))
+                    self.assertEqual((report["outcome"], report["diagnostics"]["evidence_flags"]),
+                                     ("local_only", []))
+            with self.subTest(name, observed=BEFORE):
+                report = view(self.moved(name, BEFORE))
+                self.assertWithheld(report, "evidence_incomplete")
+                self.assertEqual(report["diagnostics"]["evidence_flags"], [self.FLAG])
+                self.assertIs(golden.validate_savings_view(report), report)
+
+    def test_refused_repeat_or_nonstart_before_the_plan_has_the_flag_too(self) -> None:
+        for observed, flags in ((FROZEN, []), (BEFORE, [self.FLAG])):
+            with self.subTest(observed):
+                self.assertEqual(self.flags(self.moved("refused repeat", observed)),
+                                 ["repeat_refused", *flags])
+                request, _ = NonstartTest().request()
+                request["ledger_input"]["nonstarts"][0]["observed_at"] = observed
+                self.assertEqual(self.flags(request), flags)
+
+    def test_outcome_whose_follow_up_ends_before_the_plan_has_the_flag(self) -> None:
+        for end, flags in ((FROZEN, []), (BEFORE, [self.FLAG])):
+            with self.subTest(end):
+                request = make_request()
+                for row in request["outcomes"]["rows"]:
+                    row["follow_up_end"] = known(end)
+                self.assertEqual(self.flags(request), ["follow_up_incomplete", *flags])
+                # One row is enough, although the arms then have no common end.
+                for row in request["outcomes"]["rows"][1:]:
+                    row["follow_up_end"] = known(FOLLOW_UP)
+                self.assertEqual(self.flags(request), ["follow_up_incomplete", *flags])
+
+    def test_every_time_of_a_request_is_classified(self) -> None:
+        # A new time fails here until somebody decides whether it shows an observation.
+        plan = make_plan()
+        request = self.moved("measure", EARLY)
+        request["repeats"] = [repeat_request(plan)]
+        request["replications"] = [replication()]
+        request["ledger_input"]["nonstarts"] = [{
+            "assignment_id": row_of(request, SHADOW)["assignment_id"],
+            "evidence_digest": sha("nonstart"), "observed_at": EARLY}]
+        view(request)
+        # The plan and the report of a replication have their own frozen time and flag.
+        places = {place for place in times_of(request)
+                  if not re.match(r"replications\.\*\.(plan|report)\.", place)}
+
+        self.assertFalse(OBSERVED_TIMES & OTHER_TIMES)
+        self.assertEqual(places, OBSERVED_TIMES | OTHER_TIMES)
+
+    def test_costs_of_the_whole_trial_may_be_older_than_its_plan(self) -> None:
+        request = make_request()
+        rows = planned_rows(request)
+        pilot = next(item for item in request["ledger_input"]["expenses"]
+                     if item["purpose"] == "one_time")
+        pilot["observed_at"] = BEFORE
+        self.assertEqual(view(confirmed(request))["outcome"], "local_only")
+        # A recurring cost of the trial names every assignment. Its amount changes no price here.
+        share = known([{"assignment_id": row["assignment_id"], "share": f"1/{len(rows)}"}
+                       for row in rows])
+        whole = expense("x-meter", "0", None, allocations=share, observed_at=BEFORE)
+        request["ledger_input"]["expenses"].append(whole)
+        self.assertEqual(view(confirmed(request))["outcome"], "local_only")
+
+        fewer = [{"assignment_id": row["assignment_id"], "share": f"1/{len(rows) - 1}"}
+                 for row in rows[1:]]
+        whole["allocations"] = known(fewer)
+        self.assertWithheld(view(confirmed(request)), "evidence_incomplete")
+
+    def test_whole_trial_needs_no_share_of_a_later_repeat(self) -> None:
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        rows = protocol.build_register(plan)["rows"]
+        request["ledger_input"]["expenses"].append(expense(
+            "x-meter", "0", None, observed_at=BEFORE, allocations=known(
+                [{"assignment_id": row["assignment_id"], "share": f"1/{len(rows)}"}
+                 for row in rows])))
+        self.assertEqual(self.flags(request), [])
+
+    def test_record_without_a_time_is_never_read_as_early_or_as_late_enough(self) -> None:
+        request = make_request()
+        row = row_of(request, SHADOW)
+        self.assertEqual(self.flags(request), [])
+        request = drop_result(request, row)
+        request["ledger_input"]["expenses"] = [
+            item for item in request["ledger_input"]["expenses"]
+            if item["expense_id"] != f"x-{row['assignment_id']}"]
+        request["outcomes"]["deliveries"].append(
+            {"assignment_id": row["assignment_id"], "delivered_revision": known("commit-1")})
+        self.assertEqual(self.flags(request), ["follow_up_incomplete", "ledger_incomplete"])
+
+    def test_later_plan_with_a_raised_limit_supports_nothing(self) -> None:
+        def report(limit: int, **changes: Any) -> Json:
+            plan = make_plan(**changes)
+            plan["limits"]["max_mean_delay_ms"] = known(limit)
+            request = make_request(plan)
+            for row in request["outcomes"]["rows"]:
+                if row["arm_id"] == CANDIDATE:
+                    row["elapsed_ms"] = known(9000)
+            return view(confirmed(request))
+
+        self.assertWithheld(report(50), "delay_limit_exceeded")
+        self.assertWithheld(report(10_000, revision=2, frozen_at="2030-01-08T00:00:00Z"),
+                            "evidence_incomplete")
+
+    def test_later_plan_with_a_softer_safeguard_supports_nothing(self) -> None:
+        def report(hard: bool, **changes: Any) -> Json:
+            request = claiming("absolute", hard=hard, plan=make_plan(**changes))
+            return view(confirmed_events(with_harm(request, {CONTROL: [1], SHADOW: [1],
+                                                             CANDIDATE: [1]})))
+
+        self.assertEqual(report(True)["outcome"], "failure")
+        self.assertWithheld(report(False, revision=2, frozen_at="2030-01-08T00:00:00Z"),
+                            "evidence_incomplete")
+
+    def test_failure_stays_beside_the_flag(self) -> None:
+        request = with_harm(self.moved("cost", BEFORE), {CANDIDATE: [1]}, "safeguard-1")
+        report = view(confirmed_events(request))
+        self.assertEqual((report["outcome"], report["diagnostics"]["evidence_flags"]),
+                         ("failure", [self.FLAG]))
+
+    def test_later_revision_with_only_late_evidence_keeps_its_outcome(self) -> None:
+        first = winning()[1]
+        request = make_request(make_plan(revision=2))
+        request["ledger_input"]["expenses"].append(expense(
+            "x-invoice", "0", row_of(request, CONTROL)["assignment_id"],
+            observed_at="2030-01-06T00:00:00Z"))
+        second = view(confirmed(request))
+
+        self.assertNotEqual(second["plan_digest"], first["plan_digest"])
+        for name in ("frozen_at", "frozen_digest", "outcome", "reasons", "export_allowed"):
+            self.assertEqual(second[name], first[name])
+        self.assertEqual(second["outcome"], "local_only")
+
+    def test_digest_of_the_input_shows_a_record_that_moves_before_the_plan(self) -> None:
+        digests = [input_digest(self.moved("cost", observed))
+                   for observed in (EARLY, FROZEN, "2030-01-01T00:00:00.0Z", BEFORE)]
+        self.assertEqual(len(set(digests[:3])), 1)
+        self.assertNotEqual(digests[3], digests[0])
+
+
+class ShownPlanTest(ViewCase):
+    """The check of a finished report compares the frozen time with all that it shows."""
+
+    MISSING = "work before the plan without its flag"
+
+    def judged(self, report: Json, **changes: Any) -> Json:
+        """Change the report and give it the verdict and the flags that fit together."""
+        report = copy.deepcopy({**report, **changes})
+        flags = report["diagnostics"]["evidence_flags"]
+        report["facts"]["evidence"]["complete"] = not flags
+        return {**report, **decision.decide(report["facts"])}
+
+    def flagged(self, report: Json, *flags: str) -> Json:
+        return self.judged(changed(report, "diagnostics", "evidence_flags", value=sorted(flags)))
+
+    def assertContradicts(self, report: Json, message: str) -> None:
+        with self.assertRaisesRegex(ValueError, f"^{message}$"):
+            golden.validate_savings_view(report)
+
+    def test_follow_up_needs_its_length_after_the_frozen_time(self) -> None:
+        plans_ = [make_plan(), changed(make_plan(), "safeguards", 1, "follow_up_ms", value=2000)]
+        for plan, last, late in zip(plans_, ("2030-01-08T23:59:59Z", "2030-01-08T23:59:58.000Z"),
+                                    ("2030-01-08T23:59:59.001Z", "2030-01-08T23:59:58.001Z")):
+            report = view(confirmed(make_request(plan)))
+            self.assertEqual(report["outcome"], "local_only")
+            fitting = self.judged(report, frozen_at=last)
+            self.assertIs(golden.validate_savings_view(fitting), fitting)
+            self.assertContradicts(self.judged(report, frozen_at=late),
+                                   "a follow-up without its length")
+            flagged = self.flagged({**report, "frozen_at": late}, "follow_up_incomplete")
+            self.assertIs(golden.validate_savings_view(flagged), flagged)
+
+    def test_follow_up_that_ends_before_the_plan_needs_the_flag(self) -> None:
+        report = winning()[1]
+        for moment, is_late in ((FOLLOW_UP, False), ("2030-01-09T00:00:00.000Z", False),
+                                ("2030-01-09T00:00:00.001Z", True)):
+            with self.subTest(moment):
+                value = self.flagged({**report, "frozen_at": moment}, "follow_up_incomplete")
+                if is_late:
+                    self.assertContradicts(value, self.MISSING)
+                    value = self.flagged(value, "follow_up_incomplete", "work_before_plan")
+                self.assertIs(golden.validate_savings_view(value), value)
+
+    def test_plan_after_the_cutoff_with_a_decision_or_nonstart_needs_the_flag(self) -> None:
+        request = make_request()
+        for row in request["outcomes"]["rows"]:
+            row["follow_up_end"] = unknown("lost")
+        decided = view(request)
+        silent = make_request(stopped=lambda row: True)
+        silent["outcomes"]["rows"] = copy.deepcopy(request["outcomes"]["rows"])
+        for row in silent["outcomes"]["rows"]:
+            row.update(first_accepted=known(False), accepted=known(False))
+        rejected, idle = copy.deepcopy(silent), copy.deepcopy(silent)
+        # The first block carries the investment, so its assignment cannot be idle.
+        row = row_of(request, CANDIDATE, 2)
+        rejected["ledger_input"]["decisions"] = [
+            {**decision_row(row, "technical", sha("test")), "state": "rejected"}]
+        idle["ledger_input"]["expenses"] = [
+            item for item in idle["ledger_input"]["expenses"]
+            if item["expense_id"] != f"x-{row['assignment_id']}"]
+        idle["ledger_input"]["nonstarts"] = [{
+            "assignment_id": row["assignment_id"], "evidence_digest": sha("nonstart"),
+            "observed_at": EARLY}]
+        for item in idle["outcomes"]["rows"]:
+            if item["assignment_id"] == row["assignment_id"]:
+                item.update({name: known(0) for name in ("elapsed_ms", "required_approvals",
+                                                         "detected_defects")}, started=known(False))
+        for name, report, is_seen in (
+                ("accepted", decided, True), ("rejected", view(rejected), True),
+                ("nonstart", view(idle), True), ("no record in time", view(silent), False)):
+            with self.subTest(name):
+                self.assertNotIn("work_before_plan", report["diagnostics"]["evidence_flags"])
+                self.assertIs(golden.validate_savings_view(report), report)
+                equal = {**report, "frozen_at": "2030-01-10T00:00:00.000Z"}
+                self.assertIs(golden.validate_savings_view(equal), equal)
+                late = {**report, "frozen_at": AFTER}
+                if is_seen:
+                    self.assertContradicts(late, self.MISSING)
+                    late = self.flagged(late, "work_before_plan",
+                                        *report["diagnostics"]["evidence_flags"])
+                self.assertIs(golden.validate_savings_view(late), late)
+
+    def test_flag_makes_the_evidence_incomplete(self) -> None:
+        report = changed(winning()[1], "diagnostics", "evidence_flags", value=["work_before_plan"])
+        self.assertContradicts(report, "the evidence contradicts its flags")
+
+    def test_malformed_time_or_digest_is_refused(self) -> None:
+        report = winning()[1]
+        for name, value in (("frozen_at", "2030-01-01"), ("frozen_at", None), ("frozen_at", 1),
+                            ("frozen_at", "2030-01-01T00:00:00X"), ("frozen_digest", "x"),
+                            ("frozen_digest", None),
+                            ("frozen_digest", report["frozen_digest"].upper())):
+            with self.subTest(name, value=value), self.assertRaises(ValueError):
+                golden.validate_savings_view({**report, name: value})
+        for name in ("frozen_at", "frozen_digest"):
+            with self.subTest(name), self.assertRaises(ValueError):
+                golden.validate_savings_view(plans.without(report, (name,)))
+
+    def test_replication_must_report_the_frozen_content_of_its_plan(self) -> None:
+        item = replication()
+        for name, value in (("frozen_at", "2030-01-01T00:00:01Z"), ("frozen_digest", sha("x"))):
+            with self.subTest(name):
+                report = {**item["report"]["value"], name: value}
+                golden.validate_savings_view(report)
+                request = {**winning()[0], "replications": [{**item, "report": known(report)}]}
+                self.assertRefused(request, "a replication contradicts its plan")
 
 
 # Every kind of record in a request, by its place. The first group can name an assignment.
@@ -3549,7 +3907,7 @@ OPEN_FIELDS = (
     "facts.replications.*.earlier_families[]", "facts.replications.*.holdout_family",
     "facts.subject.authority_digest", "facts.subject.control_digest",
     "facts.subject.earlier_families.*", "facts.subject.earlier_families[]",
-    "facts.subject.holdout_family", "feedback.basis",
+    "facts.subject.holdout_family", "feedback.basis", "frozen_at", "frozen_digest",
     "feedback.level_costs.*.level", "feedback.level_costs[]", "feedback.unit", "input_digest",
     "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
     "plan_digest", "planning.calibration.gaps.*.value",
@@ -5120,6 +5478,78 @@ class KeptFindingTest(CommandCase):
         self.assertEqual(self.evaluate(self.request(3, replications=[failed])).code, 0)
 
 
+class KeptPlanTest(CommandCase):
+    """Every revision of a series keeps the plan that was frozen first."""
+
+    def second(self, revision: int = 2, *path: Any, value: Any = None, **changes: Any) -> Json:
+        """Return the request of a later revision whose plan has one other value."""
+        plan = make_plan(blocks=2, revision=revision)
+        if path:
+            plan = changed(plan, *path, value=value)
+        authorize(plan, **changes)
+        return make_request(plan)
+
+    def test_other_frozen_content_or_time_is_refused(self) -> None:
+        self.assertEqual(self.evaluate(self.request()).code, 0)
+        before = self.saved()
+        for path, value in (
+                (("limits", "max_mean_delay_ms"), known(10_000)), (("limits", "budget"), "99"),
+                (("limits", "max_attempts"), 4), (("safeguards", 1, "margin"), "0.98"),
+                (("safeguards", 0, "hard"), False), (("contrast", "forecast"), "Other"),
+                (("economics", "acceptance_forecast"), known(30)),
+                (("holdout", "family"), "family-3"), (("statistics", "seed"), 8),
+                (("frozen_at",), "2030-01-01T00:00:00.001Z"),
+                (("frozen_at",), "2029-12-31T00:00:00Z")):
+            with self.subTest(path, value=value):
+                answer = self.evaluate(self.second(2, *path, value=value))
+                self.assertRefusedWith(answer, "plan_changed")
+                self.assertEqual(self.saved(), before)
+        self.assertEqual(self.evaluate(self.second()).code, 0)
+
+    def test_other_notation_order_or_authority_is_the_same_plan(self) -> None:
+        self.assertEqual(self.evaluate(self.request()).code, 0)
+        for number, options in enumerate((
+                {"path": ("frozen_at",), "value": "2030-01-01T00:00:00.000Z"},
+                {"path": ("safeguards",), "value": make_plan(blocks=2)["safeguards"][::-1]},
+                {"budget": "45", "expires_at": "2099-01-01T00:00:00Z"}), 2):
+            path = options.pop("path", ())
+            with self.subTest(number):
+                answer = self.evaluate(self.second(number, *path, **options))
+                self.assertEqual(answer.code, 0, msg=answer.note)
+
+    def test_later_evidence_makes_the_next_revision(self) -> None:
+        self.assertEqual(self.evaluate(self.request()).code, 0)
+        request = self.second()
+        request["ledger_input"]["expenses"].append(expense(
+            "x-invoice", "1", row_of(request, CONTROL)["assignment_id"],
+            observed_at="2030-01-06T00:00:00Z"))
+        self.assertEqual(self.evaluate(request).code, 0)
+        first, second = (self.revision(number)["report"] for number in (1, 2))
+        for name in ("frozen_at", "frozen_digest", "outcome"):
+            self.assertEqual(first[name], second[name])
+
+    def test_every_earlier_revision_is_compared(self) -> None:
+        for number in (1, 2):
+            self.assertEqual(self.evaluate(self.request(number)).code, 0)
+        paths = [self.reports / self.name_of(number) for number in (1, 2)]
+        good = [path.read_bytes() for path in paths]
+        for field, value in (("frozen_digest", sha("x")), ("frozen_at", "2030-01-01T00:00:01Z")):
+            for number in (0, 1):
+                with self.subTest(field, number=number + 1):
+                    documents = [json.loads(data) for data in good]
+                    documents[number]["report"][field] = value
+                    first = canonical(documents[0]) + b"\n"
+                    documents[1]["predecessor_sha256"] = hashlib.sha256(first).hexdigest()
+                    paths[0].write_bytes(first)
+                    paths[1].write_bytes(canonical(documents[1]) + b"\n")
+                    before = self.saved()
+                    self.assertRefusedWith(self.evaluate(self.request(3)), "plan_changed")
+                    self.assertEqual(self.saved(), before)
+        for path, data in zip(paths, good):
+            path.write_bytes(data)
+        self.assertEqual(self.evaluate(self.request(3)).code, 0)
+
+
 class StorageTest(CommandCase):
     def test_directory_that_is_not_private_or_not_real_is_refused(self) -> None:
         arguments = self.prepare("evaluate", self.request())
@@ -5512,6 +5942,15 @@ class GuideTest(CommandCase):
                       "while the modules load", "from a missing saving to missing accepted results",
                       "removed revision",
                       "keeps the names and roles of its arms"):
+            with self.subTest(words):
+                self.assertIn(words, text)
+
+    def test_guide_names_what_a_later_plan_cannot_do(self) -> None:
+        text = " ".join(self.text.split())
+        for words in ("`work_before_plan`", "`frozen_digest`", "`frozen_at`",
+                      "without `revision` and `authority`", "may be older than the plan",
+                      "cannot know when a plan was really frozen",
+                      "`limits.max_attempts` is recorded and not enforced"):
             with self.subTest(words):
                 self.assertIn(words, text)
 
