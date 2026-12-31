@@ -48,6 +48,18 @@ How records count:
 - One proof counts for one result. When two assignments name the same digest of a coverage record
   or of an accepted decision, no acceptance of either counts. A rejection or a withdrawal stays.
   The flag is `proof_shared`. One digest for both kinds of acceptance of one result is allowed.
+- The same comparison is made in each cell, and a cell with a larger share of the candidate is a
+  losing cell, which only withholds the broad claim. Harm belongs to the cell of the assignment
+  that shows it. A block of several cells counts once in every cell with a harmed assignment, and
+  cells are never added up. An unknown count proves neither a worse nor a kept cell. Harm of a
+  whole team or project must be recorded at an assignment of every cell that it concerns.
+- `facts.subject.evidence_ids` lists the evidence that means the same in every project: each
+  digest of an accepted decision, technical proofs and coverage records alike, the digest of
+  each delivery report, and each expense with an ID of a delivery, which for a provider response
+  is one ID everywhere. A replication that shares one of them with the series or with a counted
+  replication has the reason `evidence_shared` and is no success. Its failure still counts. All
+  other names are local, such as those of assignments, attempts, measures and own expenses, and
+  source digests can name one file for many trials. They are not compared.
 - A charge in `realized` with the ID of a ledger expense must have its purpose and its whole amount
   in the same basis. Otherwise the request is refused. An unknown charge is not compared.
 - The follow-up has its longest frozen length after the frozen plan and after the last of these
@@ -95,6 +107,9 @@ Limits:
 - An expense of a delivery that is given under another ID and source is not recognized, and
   neither is a delivery that is left out. A copy of a coverage record with a new `record_id` has
   another digest and is not seen as the same proof.
+- Evidence that two trials share is not seen when one of them books the response under an own
+  expense ID or as part of an aggregate, names a changed copy of the record, or replaced the
+  shared proof by a later decision. A shared calibration is not compared either.
 - A charge in `realized` with an ID that the ledger does not have is not compared, and an expense
   that no charge names is not reported.
 - A coverage record shows only its cutoff here. Evidence inside it that is older than the frozen
@@ -104,8 +119,11 @@ Limits:
   `frozen_digest`, which names the plan without `revision` and `authority`. The purpose and the
   shares of an old expense are taken as stated.
 - `limits.max_attempts` is recorded and not enforced.
+- A finished report proves that its parts agree, and never that a flag is absent. Only the view
+  that is computed from the records shows every flag. So a report without a flag and without its
+  other traces can be accepted, and can even show a saving.
 - The check of a finished report derives every gate, sum and rate again that the report has
-  the inputs for. These values it takes as stated, because no other part shows them:
+  the inputs for. Examples of values that it takes as stated, because no other part shows them:
   - digests of the inputs, evidence, frozen content and authorities, `revision`, IDs of
     controls, effects, realized expenses and audit levels, basis and unit of the audit
   - `frozen_at` and the flag `work_before_plan`, because the times of the records are no part of
@@ -130,7 +148,10 @@ Limits:
     shows whether the number is above the permitted share
   - the number of harmed blocks and of blocks with an unknown count, for an arm that
     `unknown_harm` names
-  - the digest of a delivery set and its flags, when set, strata and evidence flags agree
+  - how the harmed blocks of an arm spread over its cells, within the sums that are possible
+  - the evidence of a replication in `evidence_ids`. That of the series is derived again
+  - the digest of a delivery set and its flags, when set, strata, evidence flags and
+    `evidence_ids` agree
   - the absence of `proof_shared` and its exclusions. If later decisions replaced every acceptance
     that used the shared proof, a report without them can even show a saving
   - the absence of a delivery set without an expense, or of one whose expenses got other IDs. A
@@ -423,6 +444,23 @@ def _ledger_expenses(finished: Json) -> set[str]:
             *finished["investment"]["expense_ids"], *_without_allocations(finished)}
 
 
+def _proof_users(finished: Json) -> dict[str, set[str]]:
+    """Return the assignments of every digest that an accepted decision of a ledger names."""
+    users: dict[str, set[str]] = defaultdict(set)
+    for row in finished["rows"]:
+        for settled in row["decisions"].values():
+            if settled["state"] == "accepted":
+                for digest in settled["evidence"]:
+                    users[digest].add(row["assignment_id"])
+    return users
+
+
+def _evidence_ids(finished: Json, sets: list[Json]) -> list[str]:
+    """Name all evidence of a trial that has the same name in every project."""
+    return sorted({*_proof_users(finished), *(found["input_digest"] for found in sets),
+                   *filter(ledger.is_delivery_expense, _ledger_expenses(finished))})
+
+
 def _deliveries(sets: list[Json], finished: Json, strata: dict[str, str]) -> Json:
     """Join the shown sets to the ledger and count their flags in every arm and stratum.
 
@@ -464,6 +502,8 @@ def _delivery_flags(shown: Json) -> dict[str, bool]:
 
 def _harm_state(control: Json, candidate: Json) -> str:
     """Compare two arms. Only a difference that no unknown count can change is a state."""
+    if not control["blocks"] or not candidate["blocks"]:
+        return decision._UNKNOWN
     if _least_harm(candidate) > _most_harm(control):
         return decision._WORSE
     is_kept = _most_harm(candidate) <= _least_harm(control)
@@ -473,12 +513,17 @@ def _harm_state(control: Json, candidate: Json) -> str:
 def _compare_harm(rows: list[Json], control: str, candidate: str) -> Json:
     """Judge the harm of the candidate against that of the control under every safeguard."""
     judged = []
+    losing: set[str] = set()
     for row in rows:
         arms = {arm["arm_id"]: arm for arm in row["arms"]}
+        losing |= {first["cell_id"] for first, second in zip(
+            arms[control]["cells"], arms[candidate]["cells"])
+            if _harm_state(first, second) == decision._WORSE}
         judged.append({"safeguard_id": row["safeguard_id"], "arms": row["arms"],
                        "state": _harm_state(arms[control], arms[candidate])})
     is_worse = any(row["state"] == decision._WORSE for row in judged)
-    return {"gate": _gate([decision._WORSE_SAFEGUARD] if is_worse else []), "safeguards": judged}
+    return {"gate": _gate([decision._WORSE_SAFEGUARD] if is_worse else []),
+            "losing_cells": sorted(losing), "safeguards": judged}
 
 
 def _safeguards_gate(comparison: Json, harm: Json) -> Json:
@@ -486,9 +531,9 @@ def _safeguards_gate(comparison: Json, harm: Json) -> Json:
     return _gate([*comparison["gate"]["reasons"], *harm["gate"]["reasons"]])
 
 
-def _losing_cells(sensitivity: Json, comparison: Json) -> list[str]:
-    """List every cell that loses savings in any case or has a worse safeguard."""
-    return sorted({*sensitivity["losing_cells"], *comparison["losing_cells"]})
+def _losing_cells(sensitivity: Json, comparison: Json, harm: Json) -> list[str]:
+    """List every cell that loses savings in any case, has a worse safeguard or more harm."""
+    return sorted({*chain(*(part["losing_cells"] for part in (sensitivity, comparison, harm)))})
 
 
 # Check of the request
@@ -1054,6 +1099,7 @@ class _Evidence:
         self.extra |= {assignment for _, assignment in found} - self.trial.rows.keys()
         names = sorted(item["safeguard_id"] for item in self.trial.plan["safeguards"])
         return [{"safeguard_id": name, "block_id": row["block_id"], "arm_id": row["arm_id"],
+                 "cell_id": row["cell_id"],
                  "events": found.get((name, assignment), _withheld("event_missing"))}
                 for name in names for assignment, row in self.trial.rows.items()]
 
@@ -1222,20 +1268,23 @@ class _Evidence:
         return [{"safeguard_id": safeguard, "arm_id": arm} for safeguard, arm in sorted(found)]
 
     def _harm(self) -> list[Json]:
-        """Count for every safeguard and arm the blocks with confirmed and with open harm."""
-        counts: dict[tuple[str, str], dict[str, list[int | None]]] = defaultdict(
+        """Count the blocks with confirmed and with open harm in every arm and in its cells."""
+        counts: dict[tuple[str, ...], dict[str, list[int | None]]] = defaultdict(
             lambda: defaultdict(list))
         for row in self.events:
-            counts[row["safeguard_id"], row["arm_id"]][row["block_id"]].append(
-                row["events"]["value"])
+            place = row["safeguard_id"], row["arm_id"]
+            for key in (place, (*place, row["cell_id"])):
+                counts[key][row["block_id"]].append(row["events"]["value"])
 
-        def shown(safeguard: str, arm: str) -> Json:
-            blocks = counts[safeguard, arm].values()
-            return {"arm_id": arm, "blocks": len(blocks), "harmed": sum(map(any, blocks)),
+        def shown(*key: str) -> Json:
+            blocks = counts[key].values()
+            return {"blocks": len(blocks), "harmed": sum(map(any, blocks)),
                     "unknown": sum(None in block and not any(block) for block in blocks)}
 
-        return [{"safeguard_id": name, "arms": [shown(name, arm) for arm in self.trial.roles]}
-                for name in sorted({name for name, _ in counts})]
+        return [{"safeguard_id": name, "arms": [
+            {"arm_id": arm, **shown(name, arm), "cells": [
+                {"cell_id": cell, **shown(name, arm, cell)} for cell in sorted(self.trial.weights)]}
+            for arm in self.trial.roles]} for name in sorted({key[0] for key in counts})]
 
     def hard_losses(self) -> list[Json]:
         return _hard_losses(self.harm, self.trial.plan["safeguards"], self.trial.role_rows(),
@@ -1292,11 +1341,14 @@ class _Results:
             noise = calibration["noise"]
         threshold = planning.threshold(noise=noise, savings=estimate["savings"],
                                        lower=_bound(estimate, "lower"), **booked)
+        # The limits of a safeguard hold for whole blocks and know no cell.
+        events = [{name: value for name, value in row.items() if name != "cell_id"}
+                  for row in self.evidence.events]
         return {"calibration": calibration, "threshold": threshold,
                 "sensitivity": self._sensitivity(pair, booked),
                 "sizing": self._sizing(pair, threshold["h"]),
                 "precision": planning.check_precision(
-                    plan["safeguards"], self.evidence.events, **self.trial.compared)}
+                    plan["safeguards"], events, **self.trial.compared)}
 
     def _sensitivity(self, pair: Json, booked: Json) -> Json:
         if self.table is not None and self.ordinary is not None:
@@ -1423,7 +1475,8 @@ def _replication(item: Json, verify: Verifier) -> Json:
               "control_digest": (planned or reported).get("control_digest"),
               # Without a report nothing is known about what the trial compared and used.
               "earlier_families": reported.get("earlier_families"),
-              "comparison_digest": reported.get("comparison_digest")}
+              "comparison_digest": reported.get("comparison_digest"),
+              "evidence_ids": reported.get("evidence_ids")}
     shown = item["report"] if report is None else _known({
         "outcome": report["outcome"], "reasons": report["reasons"],
         "evidence_complete": report["facts"]["evidence"]["complete"],
@@ -1521,9 +1574,10 @@ def _facts(trial: _Trial, evidence: _Evidence, results: _Results, judged: Json) 
         "accepted": [{**arm, "count": accepted[arm["arm_id"]]} for arm in trial.role_rows()],
         "gates": _gates(evidence, results, judged), "hard_losses": evidence.hard_losses(),
         "critical_failures": evidence.failures,
-        "losing_cells": _losing_cells(sensitivity, comparison),
+        "losing_cells": _losing_cells(sensitivity, comparison, judged["harm"]),
         "sign_reversed": sensitivity["sign_reversed"],
-        "subject": {**_subject(trial.plan), "earlier_families": judged["earlier_families"]},
+        "subject": {**_subject(trial.plan), "earlier_families": judged["earlier_families"],
+                    "evidence_ids": _evidence_ids(evidence.ledger, evidence.deliveries["sets"])},
         "replications": judged["replications"],
         "channel_qualified": judged["channel"]["channel_qualified"]}
 
@@ -1779,9 +1833,11 @@ def _safeguards_shape() -> Schema:
             "losing_cells": _IDS, "comparisons": _Array({
                 "measure": _choice(*decision._COMPARED, decision._DELAY), "control": _OBSERVED,
                 "candidate": _OBSERVED, "state": state})},
-        "harm": {"gate": _GATE, "safeguards": _Array({
+        "harm": {"gate": _GATE, "losing_cells": _IDS, "safeguards": _Array({
             "safeguard_id": _ID, "state": state, "arms": _Array({
-                "arm_id": _ID, "blocks": _POSITIVE, "harmed": _COUNT, "unknown": _COUNT})})},
+                "arm_id": _ID, "blocks": _POSITIVE, "harmed": _COUNT, "unknown": _COUNT,
+                "cells": _Array({"cell_id": _ID, "blocks": _COUNT, "harmed": _COUNT,
+                                 "unknown": _COUNT})})})},
         "obligations": {"gate": _GATE, "pairs": _Array({
             "control_id": _ID, "candidate_id": _ID,
             "state": _choice("equal", "denied", "unknown", "missing", "not_compared"),
@@ -1986,13 +2042,22 @@ def _check_evidence(shown: _Shown) -> None:
 
 def _check_proofs(shown: _Shown) -> None:
     """Require another proof for every accepted decision of another result."""
-    users: dict[str, set[str]] = defaultdict(set)
-    for name, row in shown.amounts.entries.items():
-        for settled in row["decisions"].values():
-            if settled["state"] == "accepted":
-                for digest in settled["evidence"]:
-                    users[digest].add(name)
-    _require(all(len(names) == 1 for names in users.values()), "one proof for two results")
+    _require(all(len(names) == 1 for names in _proof_users(shown.report["ledger"]).values()),
+             "one proof for two results")
+
+
+def _check_evidence_ids(shown: _Shown) -> None:
+    """Derive the global evidence of the series again and refuse a local name of another trial."""
+    report, facts = shown.report, shown.report["facts"]
+    _same(facts["subject"]["evidence_ids"],
+          _evidence_ids(report["ledger"], report["deliveries"]["sets"]),
+          "the evidence differs from the records")
+    _require(all(_is_global(name) for row in facts["replications"]
+                 for name in row["evidence_ids"] or ()), "a trial names local evidence")
+
+
+def _is_global(name: str) -> bool:
+    return ledger.is_delivery_expense(name) or contract._HASH.fullmatch(name) is not None
 
 
 def _check_deliveries(shown: _Shown) -> None:
@@ -2049,11 +2114,19 @@ def _check_harm_blocks(shown: _Shown) -> None:
              == [row["safeguard_id"] for row in limits], "the harm has other safeguards")
     blocks = Counter(arm for block in shown.blocks
                      for arm in {row["arm_id"] for row in block["rows"]})
+    parts = Counter(place for block in shown.blocks
+                    for place in {(row["arm_id"], row["cell_id"]) for row in block["rows"]})
     for row in harm["safeguards"]:
         _require([arm["arm_id"] for arm in row["arms"]] == shown.arms, "the harm has other arms")
         _require(all(arm["blocks"] == blocks[arm["arm_id"]]
                      and arm["harmed"] + arm["unknown"] <= arm["blocks"] for arm in row["arms"]),
                  "the harm has other blocks")
+        for arm in row["arms"]:
+            _require([cell["cell_id"] for cell in arm["cells"]] == sorted(shown.weights),
+                     "the harm has other cells")
+            _require(all(cell["blocks"] == parts[arm["arm_id"], cell["cell_id"]]
+                         and cell["harmed"] + cell["unknown"] <= cell["blocks"]
+                         for cell in arm["cells"]), "the harm has other blocks")
     _same(harm, _compare_harm(harm["safeguards"], **shown.compared),
           "a harm contradicts its state")
 
@@ -2072,7 +2145,8 @@ def _check_harm(shown: _Shown) -> None:
         name in safeguards and arm in shown.arms for name, arm in unknown), "an unknown safeguard")
     _require(all((count["value"] is None) is ((name, arm) in unknown)
                  for name, row in safeguards.items() for arm, count in row["events"].items())
-             and all(not row["unknown"] or (name, arm) in unknown
+             and all((name, arm) in unknown or not any(
+                 part["unknown"] for part in (row, *row["cells"]))
                      for name, arms in harm.items() for arm, row in arms.items()),
              "a harm count contradicts its flag")
     _require(all(count["value"] in (None, harm[name][arm]["harmed"])
@@ -2083,6 +2157,21 @@ def _check_harm(shown: _Shown) -> None:
                             shown.roles, shown.compared["control"])
     _require(all(loss in expected for loss in losses), "a loss without its harm")
     _same(losses, expected, "a harm without its loss")
+    _require(all(_fits_its_cells(row) for arms in harm.values() for row in arms.values()),
+             "the cells contradict the harm of an arm")
+
+
+def _fits_its_cells(arm: Json) -> bool:
+    """Compare the harm of an arm with the least and the most that its cells allow."""
+    cells = arm["cells"]
+    # A block with several cells is counted in each of them, and once in the arm.
+    repeated = sum(cell["blocks"] for cell in cells) - arm["blocks"]
+    for total, parts in ((arm["harmed"], [cell["harmed"] for cell in cells]),
+                         (arm["harmed"] + arm["unknown"],
+                          [cell["harmed"] + cell["unknown"] for cell in cells])):
+        if not max(*parts, sum(parts) - repeated) <= total <= sum(parts):
+            return False
+    return bool(arm["unknown"] <= sum(cell["unknown"] for cell in cells))
 
 
 # Relations of the ledger
@@ -2490,7 +2579,8 @@ def _check_sensitivity(shown: _Shown) -> None:
         "the adverse cases contradict their gate")
     losing = {cell for part in parts for cell in part["losing_cells"]} if parts else shown.weights
     _same(sensitivity["losing_cells"], sorted(losing), "the losing cells differ")
-    _same(facts["losing_cells"], _losing_cells(sensitivity, report["safeguards"]["comparison"]),
+    _same(facts["losing_cells"], _losing_cells(
+        sensitivity, report["safeguards"]["comparison"], report["safeguards"]["harm"]),
           "the facts name other losing cells")
     is_reversed = any(case["sign_reversed"] for case in cases)
     _require(sensitivity["sign_reversed"] is is_reversed is facts["sign_reversed"],
@@ -2736,7 +2826,7 @@ def _check_realized(shown: _Shown) -> None:
 
 _RELATIONS = (
     _check_series, _check_terms, _check_evidence, _check_ledger, _check_proofs,
-    _check_populations, _check_tasks, _check_deliveries,
+    _check_populations, _check_tasks, _check_deliveries, _check_evidence_ids,
     _check_estimate, _check_precision, _check_harm, _check_calibration_rows, _check_planning,
     _check_archives, _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison,
     _check_pairs, _check_diagnostics, _check_exposure, _check_gates, _check_feedback,
@@ -2747,7 +2837,7 @@ def validate_report(report: Any) -> Json:
     """Return a finished `economics_report` unchanged or raise `ValueError`.
 
     The shape is closed. Every value that the report has the inputs for is derived again, and
-    the module text names all others.
+    the module text gives examples of the others. No finished report proves that a flag is absent.
     """
     _check_json(report)
     _validate(report, _REPORT, "$", set())

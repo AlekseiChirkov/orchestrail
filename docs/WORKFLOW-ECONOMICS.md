@@ -504,6 +504,11 @@ traceback can show paths of the installation.
   Under a safeguard with `hard` true, harm of any arm that the claim does not permit is a
   `failure`. Harm of the shadow under a soft safeguard is shown and does not decide.
   `safeguards.harm` of the report shows the harmed and the unknown blocks of every arm.
+- More harm of a cell: the same shares are compared in each cell, and a cell where the candidate
+  has the larger one is in `losing_cells`, which withholds only the broad claim. A block with
+  tasks of several cells counts in the cell of the assignment that shows the harm, once for each
+  such cell. Record harm of a whole team or project at an assignment of every cell concerned.
+  An unknown count proves neither a worse nor a kept cell.
 
 All amounts are exact. Nothing is rounded before a comparison.
 
@@ -551,12 +556,21 @@ too, and so does a replication whose own history names the family of a counted r
 may name the family of this series in its own history. Families are compared by their ID, so
 one reserve needs one ID everywhere.
 
-Two replications are in conflict when they share a project, an authority or a family, or when
-the history of either one names the family of the other. Replications are judged in the order of
-their IDs, and one in conflict with a counted one is excluded. So all counted replications are
-independent of each other. Of two that are otherwise successful and in conflict with no other
-one, the one with the lowest `replication_id` counts. When one is in conflict with several,
-another naming can change how many count.
+Its evidence must be its own. `evidence_ids` in `facts.subject` lists what has one name in every
+project: the digest of each technical proof and coverage record that an accepted decision names,
+the digest of each delivery report, and the expense ID of each delivery. A provider response has
+the same expense ID in every project. A replication that shares one of them with this series or
+with a counted replication gives `evidence_shared` and is no success. Its failure still counts and
+closes the export. The local names of assignments, attempts, measures and own expenses are not
+compared, and neither are source digests. An earlier revision and an allowed repeat are parts of
+this series and no replications, so the rule does not concern them.
+
+Two replications are in conflict when they share a project, an authority, a family or a piece of
+evidence, or when the history of either one names the family of the other. Replications are
+judged in the order of their IDs, and one in conflict with a counted one is excluded. So all
+counted replications are independent of each other. Of two that are otherwise successful and in
+conflict with no other one, the one with the lowest `replication_id` counts. When one is in
+conflict with several, another naming can change how many count.
 
 An unknown count of harm makes a replication only incomplete, and it does not close the export
 beside a successful one. This holds also for confirmed harm of the candidate under a soft
@@ -583,6 +597,10 @@ before you rely on a replication.
 - Outcomes, deliveries, harms, critical failures and exposures have no time of their own, so an
   early one is not found by itself. The purpose and the shares of an old expense are taken as
   stated.
+- A finished report proves that its parts agree, and never that a flag is absent. Only the view
+  that is computed from the records shows every flag. A report without a flag and without its
+  other traces can be accepted, and can even show a saving. The values that the next points name
+  are examples and no complete list.
 - The check of a saved report requires `work_before_plan` only where the follow-up or the cutoff
   shows it. The report does not hold the times of the records.
 - It cannot find a record, an expense or a replication that a first revision leaves out.
@@ -591,13 +609,17 @@ before you rely on a replication.
   assignments and shares are taken as stated.
 - A copy of a coverage record with a new `record_id` has another digest, so it is not seen as the
   same proof.
+- A provider response that one trial books under an own expense ID or as part of an aggregate is
+  not seen as shared, and neither is a changed copy of a record, a proof that a later decision
+  replaced, or a shared calibration.
 - A coverage record shows only its cutoff. Evidence inside it that is older than the frozen plan
   is not seen.
 - A realized charge with an ID that the ledger does not have is not compared, and an expense that
   no charge names is not reported.
 - The check of a saved report takes the flags of a delivery set as stated when all parts of the
   report agree with them. It also takes the number of harmed blocks of an arm with an unknown
-  count as stated.
+  count as stated, how harmed blocks spread over the cells of an arm, and the `evidence_ids` of a
+  replication.
 - The check of a saved report cannot see that `proof_shared` was removed together with its
   exclusions. If later decisions replaced every acceptance that used the shared proof, the
   changed report can even show a saving. It also cannot see that a delivery set was removed when

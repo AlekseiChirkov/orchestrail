@@ -17,11 +17,11 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   `safeguard_worse`. Beside a success the verdict can then rise, so the caller must keep
   every finished report and not only the last one.
 - Replications are judged in the order of their IDs. Two are in conflict when they share a
-  project, an authority or a holdout family, or when the history of either one names the
-  family of the other. A row in conflict with a counted one is excluded, so the counted rows
-  are always independent of each other. When one row is in conflict with several, fewer
-  successes can count than in the best selection, never more. Another naming or another state
-  of one row can then change how many count.
+  project, an authority, a holdout family or an ID in `evidence_ids`, or when the history of
+  either one names the family of the other. A row in conflict with a counted one is excluded,
+  so the counted rows are always independent of each other. When one row is in conflict with
+  several, fewer successes can count than in the best selection, never more. Another naming
+  or another state of one row can then change how many count.
 - Zero accepted results fail a series only with complete evidence. Otherwise it is
   inconclusive, which permits just as little for that series. As a replication of another
   series such a report claims no failure any more, because it does not show the lack.
@@ -34,6 +34,8 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   the caller put into it. The release of the control can differ and is only shown.
 - Cells are compared by their IDs. Two plans can use one ID for different work, so the
   caller must name a cell by its content.
+- The evidence of trials is compared by the IDs that the caller lists. It must list only IDs
+  that mean the same in every project, because an equal local name would exclude an honest trial.
 - The expiry of a channel is compared with the given cutoff and not with the present time.
 """
 from __future__ import annotations
@@ -132,7 +134,7 @@ _FACT_FIELDS = {"stage", "evidence", "accepted", "gates", "hard_losses", "critic
 _REPLICATION_FIELDS = {"replication_id", "verified", "project_id", "authority_digest", "managed",
                        "candidate_digest", "stage", "prior_uses", "cells", "report",
                        "holdout_family", "earlier_families", "comparison_digest",
-                       "control_digest"}
+                       "control_digest", "evidence_ids"}
 _FEEDBACK_RATES = {"audit_miss_rate": ("missed", "audited"),
                    "duplicate_rate": ("duplicates", "findings"),
                    "tested_hypothesis_share": ("tested", "hypotheses")}
@@ -398,10 +400,11 @@ def check_continuation(facts: Any) -> Json:
 def _check_subject(subject: Any) -> None:
     digests = ("authority_digest", "candidate_digest", "comparison_digest", "control_digest")
     contract._fields(subject, {"project_id", "holdout_family", "earlier_families", "cells",
-                               *digests})
+                               "evidence_ids", *digests})
     contract._identifier(subject["project_id"])
     contract._identifier(subject["holdout_family"])
     _identifiers(subject["earlier_families"])
+    _identifiers(subject["evidence_ids"])
     for name in digests:
         contract._hash(subject[name])
     _identifiers(subject["cells"])
@@ -475,8 +478,9 @@ def _check_replication(row: Any) -> None:
                             ("comparison_digest", is_finished)):
         if is_needed or row[name] is not None:
             contract._hash(row[name])
-    if is_finished or row["earlier_families"] is not None:
-        _identifiers(row["earlier_families"])
+    for name in ("earlier_families", "evidence_ids"):
+        if is_finished or row[name] is not None:
+            _identifiers(row[name])
     if is_planned:
         _choice(row["stage"], STAGES)
         contract._identifier(row["holdout_family"])
@@ -532,6 +536,12 @@ def _is_used_reserve(row: Json, subject: Json, counted: list[Json]) -> bool:
             or any(other["holdout_family"] in earlier for other in counted))
 
 
+def _shares_evidence(row: Json, others: list[Json]) -> bool:
+    """Tell whether a finished row uses a piece of evidence that another trial used."""
+    own = set(row["evidence_ids"])
+    return any(not own.isdisjoint(other["evidence_ids"]) for other in others)
+
+
 def _applying(checks: dict[str, bool]) -> set[str]:
     return {reason for reason, applies in checks.items() if applies}
 
@@ -556,6 +566,7 @@ def _judge_row(row: Json, subject: Json, counted: list[Json]) -> tuple[str, set[
         "project_not_independent": _is_dependent(row, used),
         "comparison_differs": row["comparison_digest"] != subject["comparison_digest"],
         "holdout_used": _is_used_reserve(row, subject, counted),
+        "evidence_shared": _shares_evidence(row, used),
         "stage_not_replication": row["stage"] != "replication",
         "cells_unsupported": not set(subject["cells"]) <= set(row["cells"] or ())})
     return (_EXCLUDED, unusable) if unusable else (_SUCCESSFUL, set())
