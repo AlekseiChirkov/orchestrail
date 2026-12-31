@@ -47,6 +47,7 @@ AUTHORITY_MISSING = "authority_missing"
 INPUTS_CHANGED = "inputs_changed"
 INPUT_INVALID = "input_invalid"
 INPUT_MISSING = "input_missing"
+KEY_CONFLICTED = "key_conflicted"
 MODULE_UNAVAILABLE = "module_unavailable"
 POLICY_CHANGED = "policy_changed"
 REGISTRY_UNAVAILABLE = "registry_unavailable"
@@ -833,7 +834,7 @@ class Call:
     def require_open(self, *scopes: str | None) -> None:
         """Refuse a key that has two contents until the owner has reconciled it."""
         refuse(any(row.body["scope"] in scopes for row in self.records.open_conflicts()),
-               "key_conflicted")
+               KEY_CONFLICTED)
 
     def require_owner(self, name: Any, *, allows_coordinator: bool, without: Iterable[str] = ()
                       ) -> None:

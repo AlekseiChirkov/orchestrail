@@ -49,12 +49,12 @@ Whatever was decided before, these facts hold back every summary of their task:
 An event keeps the first task that a decision has named. The event ID of a finish names its task,
 so this matters for notices only. A later input takes this task and not a later link of the
 registry, because two task names in the decisions of one event are a conflict that no review can
-end. `intake`, `scan` and `summarize` name such an event in `moved_tasks`, with its task and with
-`registry_tasks`, the tasks that the registry links now. A summary does so for every event of one
-of its tasks on either side. Its cost is counted for the task that it keeps. A journal that
-already has decisions of one event for two tasks stays as it is: `scan` lists the event while the
-registry does not link it to the first one, and no summary with either task is issued. It is
-refused as `task_unlisted`, or as `conflict_open` if it has both tasks.
+end. `intake`, `scan`, `decision` and `summarize` name such an event in `moved_tasks`, with its
+task and with `registry_tasks`, the tasks that the registry links now. A summary does so for every
+event of one of its tasks on either side. Its cost is counted for the task that it keeps. A
+journal that already has decisions of one event for two tasks stays as it is: `scan` lists the
+event while the registry does not link it to the first one, and no summary with either task is
+issued. It is refused as `task_unlisted`, or as `conflict_open` if it has both tasks.
 
 `unassigned` beside a summary names every event that was taken and belongs to no single task: no
 decision has named one, and its latest input names none, or the registry now links it to none or
@@ -125,6 +125,39 @@ other content, such as another grant, role or project, is a conflict and closes 
 the owner rules. So the final grant has to be settled before the acceptance, and the acceptance
 before the start.
 
+Reading a decision. `decision` writes nothing and needs only the ID of an event. Its result has
+exactly these fields:
+
+- `event_id`, and `task_id`, the task that the event keeps or null.
+- `decisions`: one row for each finding of the event that was ever decided, sorted by its ID. It is
+  the last decision of the finding with the given `input_revision` and `hypothesis_revision`. The
+  fields of a row are `finding_id`, `input_revision`, `hypothesis_revision`, `is_present`,
+  `reasons`, `record_digest`, `recorded_at` and `record`. The last one is the complete saved
+  record: `record["decision"]` is the decision, `record["decision_digest"]` its digest.
+- `undecided`, the IDs of the findings of the latest input without a decision, and
+  `undecided_results` and `audit_misses`, the rows of `status` for this event.
+- `moved_tasks`: its row or no row, and null if the registry does not answer.
+
+`is_present` is true only without any reason. The journal and the policy alone show
+`input_replaced`, `hypothesis_replaced`, `finding_reopened`, `audit_miss_confirmed`,
+`policy_changed` and `key_conflicted` (the event or its cohort waits for the owner). Each makes it
+false, also without a readable registry. `subject_changed` and `subject_unknown` need the registry:
+the finish, its task or its delivery is another one, or the event is gone. If the registry does
+not answer, its reason is named, and `is_present` is null as long as nothing else makes it false.
+Under a disabled policy `policy_changed` is always there, because that is not the policy of the
+decision.
+An event without an input is refused with `input_missing`, and one without a decision for the
+given parts with `decision_missing`. The answer is about the moment of the call.
+
+A row of `decisions` of `status` has `decision_digest`, `event_id`, `input_revision`,
+`finding_id`, `hypothesis_revision`, `status`, `verification`, `provisional`, `positive_allowed`,
+`gaps`, `task_id` and `version`, the last two as they were judged. It does not say whether the
+decision is still the present one.
+
+`verified` means that an accepted seal of a critic exists. It does not mean that the finish was
+verified, which `provisional` tells, or that the critic agrees: `critic_doubt` in `gaps` tells
+that. It does not mean that a positive conclusion was allowed either.
+
 Limits, because the records cannot show it:
 
 - The names of workers, and who calls an operation, are statements.
@@ -144,10 +177,10 @@ Limits, because the records cannot show it:
 - An experiment is saved as a whole, so one that exceeds the size of a record is refused.
 - The task inputs and the expenses of a trial are not compared with those of its economic request.
 - Without a readable policy nothing is read, so then no loss is warned either. If the policy is
-  disabled or its retention is not confirmed, only `status`, `export_trials` and `audit_report`
-  answer, and `status` still warns.
-- `scan`, `status`, `export_trials` and `audit_report` do not check the expected head. `route` and
-  `import_trials` do not check it if they have nothing new to save.
+  disabled or its retention is not confirmed, only `status`, `decision`, `export_trials` and
+  `audit_report` answer, and the first two still warn.
+- `scan`, `status`, `decision`, `export_trials` and `audit_report` do not check the expected head.
+  `route` and `import_trials` do not check it if they have nothing new to save.
 - A withdrawal of an audit answer that is repeated without an expected head, after the same
   answer was given again, counts as a new one and withdraws it again.
 - The registry is no part of the journal. A closure that changes after an operation has read it
@@ -187,11 +220,19 @@ COHORT_NOT_FROZEN = "cohort_not_frozen"
 CONFLICT_UNKNOWN = "conflict_unknown"
 CRITICAL_ANSWER = "critical_audit_answer"
 DECISION_EXISTS = "decision_exists"
+DECISION_MISSING = "decision_missing"
 HYPOTHESIS_EXHAUSTED = "hypothesis_trials_exhausted"
 RECORD_CONFLICT = "record_conflict"
 SIGNAL_VANISHED = "signal_vanished"
 HYPOTHESIS_NOT_REPEATED = "hypothesis_not_repeated"
 INPUT_NOT_DECIDED = "input_not_decided"
+
+# Why a saved decision is not the present one, beside `policy_changed`, `key_conflicted` and
+# `audit_miss_confirmed`
+FINDING_REOPENED = "finding_reopened"
+HYPOTHESIS_REPLACED = "hypothesis_replaced"
+INPUT_REPLACED = "input_replaced"
+SUBJECT_CHANGED = "subject_changed"
 
 # Codes of malformed input that tell the caller what to change
 _INPUT_CODES = {"cohort_mismatch", "recursive_subject", "reserved_finding_id", "origin_reserved",
@@ -1032,7 +1073,7 @@ def _disputed(call: Call, tasks: dict[str, str], late: list[Json],
     last, events = call.records.last_decisions(), tasks.keys()
     closed = {row.body["scope"] for row in call.records.open_conflicts()}
     inputs = call.records.latest_inputs()
-    found = {("key_conflicted", event) for event in events if not closed.isdisjoint(
+    found = {(records.KEY_CONFLICTED, event) for event in events if not closed.isdisjoint(
         call.records.scopes(inputs[event]) if event in inputs else (event,))}
     missed = {row["event_id"] for row in call.records.audit_misses()}
     found |= {(reason, event) for reason, names in (
@@ -1314,9 +1355,71 @@ def _status(call: Call) -> Json:
         "decisions": [{"decision_digest": row.body["decision_digest"],
                        **{name: row.body["decision"][name] for name in (
                            "event_id", "input_revision", "finding_id", "hypothesis_revision",
-                           "status", "verification")}} for row in call.records.decisions()],
+                           "status", "verification", "provisional", "positive_allowed", "gaps")},
+                       **{name: row.body["decision"]["subject"][name] for name in (
+                           "task_id", "version")}} for row in call.records.decisions()],
         "undecided": _undecided(call), "undecided_results": results.undecided_results(call),
         "audit_misses": call.records.audit_misses()}
+
+
+def _replaced(call: Call, saved: Saved, is_missed: bool) -> list[str]:
+    """Name everything in the journal and the policy that replaces or weakens a decision."""
+    event_id, revision, finding_id, hypothesis = records.decided_key(saved)
+    proposed = call.records.of("review_hypothesis",
+                               audit.judgment_id(event_id, revision, finding_id))
+    scopes = call.records.scopes(call.records.input(event_id, revision))
+    causes = {
+        INPUT_REPLACED: revision < len(call.records.of("review_input", event_id)),
+        HYPOTHESIS_REPLACED: (hypothesis or 0) < len(proposed),
+        FINDING_REOPENED: finding_id in call.records.opened(event_id),
+        records.AUDIT_MISS: is_missed,
+        records.POLICY_CHANGED: saved.body["policy"]["digest"] != call.policy_digest,
+        records.KEY_CONFLICTED: any(
+            row.body["scope"] in scopes for row in call.records.open_conflicts())}
+    return [reason for reason, holds in causes.items() if holds]
+
+
+@_operation(is_reading=True)
+def _decision(call: Call, event_id: Any, finding_id: Any = None, input_revision: Any = None,
+              hypothesis_revision: Any = None) -> Json:
+    """Return the saved decisions of an event, and whether each one is still the present one.
+
+    Each finding has one row in `decisions`: its last decision with the given revisions. All other
+    fields are about the whole event. `is_present` is true without any reason, false with a
+    reason that replaces or weakens the decision, and null if only the registry does not answer.
+    """
+    contract._identifier(event_id)
+    if finding_id is not None:
+        contract._identifier(finding_id)
+    for revision in (input_revision, hypothesis_revision):
+        if revision is not None:
+            triage._positive(revision)
+    refuse(call.records.input(event_id, 1 if input_revision is None else input_revision) is None,
+           records.INPUT_MISSING)
+    wanted = (event_id, input_revision, finding_id, hypothesis_revision)
+    found = {key[2]: row for row in call.records.decisions() for key in [records.decided_key(row)]
+             if all(part in (None, own) for part, own in zip(wanted, key))}
+    refuse(not found, DECISION_MISSING)
+    subject = call.subject(event_id)
+    is_read = subject.reason in (None, records.SUBJECT_UNKNOWN)
+    misses = [row for row in call.records.audit_misses() if row["event_id"] == event_id]
+    rows = []
+    for name, saved in sorted(found.items()):
+        decision = saved.body["decision"]
+        reasons = _replaced(call, saved, bool(misses))
+        if is_read and subject.facts != decision["subject"]:
+            reasons.append(SUBJECT_CHANGED)
+        rows.append({
+            "finding_id": name, "input_revision": decision["input_revision"],
+            "hypothesis_revision": decision["hypothesis_revision"],
+            "is_present": False if reasons else True if subject.reason is None else None,
+            "reasons": sorted({*reasons, *filter(None, [subject.reason])}),
+            "record_digest": saved.digest, "recorded_at": saved.time, "record": saved.body})
+    return {"event_id": event_id, "task_id": call.records.kept_tasks().get(event_id),
+            "decisions": rows, "undecided": call.records.undecided().get(event_id, []),
+            "undecided_results": [row for row in results.undecided_results(call)
+                                  if row["event_id"] == event_id],
+            "audit_misses": misses, "moved_tasks": subject.moved if is_read else None}
 
 
 # Interface
