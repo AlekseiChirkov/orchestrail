@@ -72,8 +72,11 @@ Limits:
   - digests of the inputs, evidence and authorities, `revision`, IDs of controls, safeguards,
     effects, realized expenses and audit levels, basis and unit of the audit
   - draws, and what only they give: bounds, noise and the successes of a size
-  - terms of the plan: minimum of blocks and units, margin, error, delay limit, reserve,
-    forecast, effect, cost and budget of a size, target power
+  - families of the history, except that a passed gate `holdout` excludes the own family
+  - terms of the plan: minimum of blocks, reserve, forecast, effect, cost and budget of a size,
+    release of the control and family of a holdout, and of each safeguard whether it is hard,
+    its outcome, unit and follow-up. The plan of a replication must agree with all of these
+    that its report has in `comparison` or in the subject of its facts
   - gaps of the calibration beside its quantiles, and whether its table has all minima
   - the block of a task, when two tasks have the same assignments, results and costs
   - position and assigned cache of an exposure, and equal mandatory inputs of the arms
@@ -87,6 +90,12 @@ Limits:
     repeats, safeguards, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
     flags of refused statements, of other contradictions and of a follow-up that is too short
+- `comparison` holds the frozen terms that decide support, and `comparison_digest` names them.
+  A replication counts only with an equal digest. All other choices of a plan are free, also
+  the ordinary release of its control, which `portability` shows for each replication as
+  `control_digest`. Another ordinary practice can make a saving larger or smaller, so a reader
+  compares it with `facts.subject.control_digest`.
+- Holdouts are compared by the ID of their family. The caller must name one reserve by one ID.
 - So a finished report proves neither the origin of a value nor the resampling. Only a new
   call with the same request proves them.
 - A replication whose verification is lost is excluded, so the register must keep every
@@ -501,6 +510,8 @@ def _check_replication(item: Json) -> None:
              "a replication contradicts its report")
     _require(plan is None or report["plan_digest"] == protocol.plan_digest(plan),
              "a replication reports another plan")
+    _require(plan is None or _subject(plan).items() <= report["facts"]["subject"].items(),
+             "a replication contradicts its plan")
     _require(contract._instant(item["registered_at"]) <= contract._instant(report["cutoff"]),
              "a replication was registered after its result")
 
@@ -692,12 +703,32 @@ def _cell_digest(cell: Json) -> str:
     return cast(str, contract.content_id({name: cell[name] for name in protocol._CELL_KEY}))
 
 
+def _comparison(plan: Json) -> Json:
+    """Return the frozen terms that decide support. A replication must not tune any of them.
+
+    Tasks, names of arms, seed, sizes, budget, dates and the economy of a project are no part.
+    """
+    contrast, frozen = plan["contrast"], plan["statistics"]
+    return {**{name: contrast[name] for name in ("basis", "unit", "look")},
+            **{name: frozen[name] for name in ("draws", "simulations", "target_power")},
+            "safeguards": sorted(plan["safeguards"], key=lambda item: item["safeguard_id"]),
+            "max_mean_delay_ms": plan["limits"]["max_mean_delay_ms"],
+            "follow_up_ms": plan["follow_up"]["duration_ms"]}
+
+
 def _subject(plan: Json) -> Json:
-    candidate = next(arm for arm in plan["arms"]
-                     if arm["arm_id"] == plan["contrast"]["candidate"])
+    releases = {arm["arm_id"]: arm["release_digest"] for arm in plan["arms"]}
     return {"project_id": plan["project_id"], "authority_digest": plan["authority"]["digest"],
-            "candidate_digest": candidate["release_digest"],
+            "candidate_digest": releases[plan["contrast"]["candidate"]],
+            "control_digest": releases[plan["contrast"]["control"]],
+            "comparison_digest": contract.content_id(_comparison(plan)),
+            "holdout_family": plan["holdout"]["family"],
             "cells": sorted(map(_cell_digest, plan["cells"]))}
+
+
+def _earlier_families(history: list[Json]) -> list[str]:
+    """Name every holdout family of an earlier trial, also of one that is not verified."""
+    return sorted({row["holdout_family"] for row in history})
 
 
 def _named(item: Json) -> Json:
@@ -1142,9 +1173,14 @@ def _recomputation(given: Json, digest: str, results: _Results, verify: Verifier
 def _replication(item: Json, verify: Verifier) -> Json:
     """Return the plain facts of one registered trial, finished or not."""
     plan, report = item["plan"]["value"], item["report"]["value"]
-    frozen = dict.fromkeys(("stage", "prior_uses", "cells")) if plan is None else {
-        "stage": plan["stage"], "prior_uses": plan["holdout"]["prior_uses"],
-        "cells": _subject(plan)["cells"]}
+    planned = {} if plan is None else _subject(plan)
+    reported = {} if report is None else report["facts"]["subject"]
+    frozen = {"stage": plan and plan["stage"], "prior_uses": plan and plan["holdout"]["prior_uses"],
+              "cells": planned.get("cells"), "holdout_family": planned.get("holdout_family"),
+              "control_digest": (planned or reported).get("control_digest"),
+              # Without a report nothing is known about what the trial compared and used.
+              "earlier_families": reported.get("earlier_families"),
+              "comparison_digest": reported.get("comparison_digest")}
     shown = item["report"] if report is None else _known({
         "outcome": report["outcome"], "reasons": report["reasons"],
         "evidence_complete": report["facts"]["evidence"]["complete"],
@@ -1212,7 +1248,7 @@ def _judgements(trial: _Trial, evidence: _Evidence, results: _Results, request: 
                          *(["outcome_unknown"] if is_unknown else []),
                          *([] if trial.is_authorized else ["authority_unverified"]),
                          *_unverified(request, verify)]),
-        "input_digest": digest,
+        "input_digest": digest, "earlier_families": _earlier_families(request["history"]),
         "recomputation": _recomputation(request["recomputation"], digest, results, verify),
         "channel": _channel(request["channel"], evidence.cutoff, verify),
         "replications": [_replication(item, verify) for item in sorted(
@@ -1243,7 +1279,8 @@ def _facts(trial: _Trial, evidence: _Evidence, results: _Results, judged: Json) 
         "gates": _gates(evidence, results, judged), "hard_losses": evidence.hard_losses(),
         "critical_failures": evidence.failures,
         "losing_cells": _losing_cells(sensitivity, comparison),
-        "sign_reversed": sensitivity["sign_reversed"], "subject": _subject(trial.plan),
+        "sign_reversed": sensitivity["sign_reversed"],
+        "subject": {**_subject(trial.plan), "earlier_families": judged["earlier_families"]},
         "replications": judged["replications"],
         "channel_qualified": judged["channel"]["channel_qualified"]}
 
@@ -1267,6 +1304,7 @@ def build_report(request: Any, verify: Any) -> Json:
     results = _Results(trial, evidence, request["calibration"])
     judged = _judgements(trial, evidence, results, request, is_verified)
     facts = _facts(trial, evidence, results, judged)
+    subject = facts["subject"]
     obligations = {"gate": facts["gates"]["obligations"], "pairs": evidence.pairs}
     report = {
         "schema_version": 1, "kind": "economics_report",
@@ -1274,6 +1312,7 @@ def build_report(request: Any, verify: Any) -> Json:
         "plan_digest": trial.register["plan_digest"],
         "register_digest": request["register_digest"], "input_digest": judged["input_digest"],
         "cutoff": evidence.cutoff, "basis": trial.basis[0], "unit": trial.basis[1],
+        "comparison": _comparison(trial.plan), "comparison_digest": subject["comparison_digest"],
         "populations": _populations(trial, results),
         "exposure_groups": {
             name: results.amounts.group(trial.role_rows(), judged["exposure"]["groups"][name])
@@ -1514,6 +1553,12 @@ def _feedback_shape() -> Schema:
             "level_costs": _Array({"level": _ID, **part, "numerator": cost})}
 
 
+_COMPARISON: dict[str, Schema] = {
+    "basis": _ID, "unit": _ID, "look": _choice("single"), "draws": _POSITIVE,
+    "simulations": _POSITIVE, "target_power": _AMOUNT, "max_mean_delay_ms": _COUNTED,
+    "follow_up_ms": _POSITIVE, "safeguards": _rule(planning._claims)}
+
+
 def _report_shape() -> dict[str, Schema]:
     sums: dict[str, Schema] = {"assigned": _COUNT, "accepted": _COUNT, "cost": _OBSERVED}
     group: Schema = {"assignment_ids": _IDS,
@@ -1522,7 +1567,7 @@ def _report_shape() -> dict[str, Schema]:
         "schema_version": _version, "kind": _choice("economics_report"), "series_id": _ID,
         "project_id": _ID, "revision": _POSITIVE, "stage": _ID, "plan_digest": _DIGEST,
         "register_digest": _DIGEST, "input_digest": _DIGEST, "cutoff": _TIME, "basis": _ID,
-        "unit": _ID,
+        "unit": _ID, "comparison": _COMPARISON, "comparison_digest": _DIGEST,
         "populations": {
             "control": _ID, "candidate": _ID, "primary": group,
             "tasks": _Array({"assignment_id": _ID, "task_id": _ID, "input_digest": _DIGEST,
@@ -1617,6 +1662,23 @@ def _check_series(shown: _Shown) -> None:
     losses = [*facts["hard_losses"], *facts["critical_failures"]]
     _require(all(roles.get(row["arm_id"]) == row["role"] for row in losses),
              "a loss of an unknown arm")
+
+
+def _check_terms(shown: _Shown) -> None:
+    """Require the terms of the comparison in all parts that use them, and their digest."""
+    report, terms = shown.report, shown.report["comparison"]
+    sizing = report["planning"]["sizing"]
+    names = [item["safeguard_id"] for item in terms["safeguards"]]
+    _require(names == sorted(names), "the safeguards are not sorted")
+    _require(contract.content_id(terms) == report["comparison_digest"]
+             == report["facts"]["subject"]["comparison_digest"],
+             "the digest names another comparison")
+    used = {"basis": report["basis"], "unit": report["unit"], "draws": shown.draws,
+            "max_mean_delay_ms": report["safeguards"]["comparison"]["max_mean_delay_ms"]}
+    if sizing["simulated"] is not None and sizing["selection"] is not None:
+        used |= {"simulations": sizing["simulated"]["archive"]["simulations"],
+                 "target_power": sizing["selection"]["target_power"]}
+    _same({name: terms[name] for name in used}, used, "a part uses other terms")
 
 
 # Relations of the evidence
@@ -1995,14 +2057,8 @@ def _check_threshold(shown: Json, part: Json, noise: Json, booked: Json) -> None
 
 
 def _shown_safeguards(shown: _Shown) -> list[Json]:
-    """Return the frozen safeguards. The confidence follows from the shared error."""
-    rows = shown.report["planning"]["precision"]["safeguards"]
-    return [{**planning._METHOD, "safeguard_id": row["safeguard_id"], "claim": row["claim"],
-             "margin": row["margin"], "minimum_units": row["minimum_units"],
-             "outcome": "not_shown", "unit": "not_shown", "hard": True, "follow_up_ms": 1,
-             "confidence": statistics.amount_text(1 - planning._signed(row["alpha"]) * len(rows)
-                                                  * (2 if row["claim"] == "comparative" else 1))}
-            for row in rows]
+    """Return the frozen safeguards, from which every limit follows."""
+    return cast(list[Json], shown.report["comparison"]["safeguards"])
 
 
 def _check_precision(shown: _Shown) -> None:
@@ -2297,6 +2353,10 @@ def _check_gates(shown: _Shown) -> None:
         "safeguards": _safeguards_gate(safeguards["comparison"], safeguards["harm"]),
         "obligations": pairs}
     _require(gates.keys() == set(decision.GATES), "a gate is missing")
+    subject = report["facts"]["subject"]
+    _require(not gates["holdout"]["passed"]
+             or subject["holdout_family"] not in subject["earlier_families"],
+             "a used holdout has a passed gate")
     _require(all(gates[name]["passed"] is gate["passed"]
                  and set(gates[name]["reasons"]) == set(gate["reasons"])
                  for name, gate in expected.items()), "a gate contradicts the values")
@@ -2350,7 +2410,7 @@ def _check_realized(shown: _Shown) -> None:
 
 
 _RELATIONS = (
-    _check_series, _check_evidence, _check_ledger, _check_populations, _check_tasks,
+    _check_series, _check_terms, _check_evidence, _check_ledger, _check_populations, _check_tasks,
     _check_estimate, _check_precision, _check_harm, _check_calibration_rows, _check_planning,
     _check_archives, _check_sizing, _check_sensitivity, _check_outcomes_shown, _check_comparison,
     _check_pairs, _check_diagnostics, _check_exposure, _check_gates, _check_feedback,

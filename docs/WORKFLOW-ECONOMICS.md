@@ -461,6 +461,45 @@ All amounts are exact. Nothing is rounded before a comparison.
 | `local_only` | Supported in this series, without a successful replication. This command cannot reach it |
 | `eligible_for_owner_review` | Also replicated. It asks for a decision and grants nothing. This command cannot reach it |
 
+## Replications
+
+A replication repeats the frozen comparison on another project, without tuning. The report shows
+what it compared in `comparison`, and `comparison_digest` is the SHA-256 of this part. A
+replication with another digest is excluded with `comparison_differs`. It changes the verdict as
+little as a missing one. A failure that it reports still counts against the candidate.
+
+**Bound.** These fields of the plan are part of the digest and must be equal:
+
+- `contrast.basis`, `contrast.unit` and `contrast.look`
+- every one of the `safeguards` with all its fields: `safeguard_id`, `outcome`, `hard`, `claim`,
+  `margin`, `confidence`, `unit`, `follow_up_ms`, `multiplicity`, `look`, `interval_method` and
+  `minimum_units`. Their order has no meaning
+- `limits.max_mean_delay_ms` and `follow_up.duration_ms`
+- `statistics.draws`, `statistics.simulations` and `statistics.target_power`
+
+**Free.** Another project chooses all other fields itself, among them:
+
+- `project_id`, `series_id`, `revision`, `frozen_at`, `environment` and `authority`
+- its tasks and their count: `blocks`, `minimum_blocks`, `repetitions`, `controls`,
+  `statistics.seed`, `statistics.sizes` and `statistics.calibration_digest`
+- each `arm_id`, and the `release_digest` of its ordinary work and of its shadow arm, with the
+  `contrast.treatment_factors` that follow from its ordinary practice
+- the weights of its `cells`, and further cells. Every cell of this plan must be among them
+- its own economy: `economics`, `limits.budget`, `limits.max_attempts` and `contrast.effect`,
+  because a useful effect must exceed the threshold of that project
+
+Some rules hold beside the digest. The candidate must be the same release, and project and
+authority must be new. The `holdout.family` must be new too: a family that this series or a
+counted replication used gives `holdout_used`. A family that any earlier trial in the `history`
+of this series, of a counted replication or of the replication itself used gives `holdout_used`
+too. Families are compared by their ID, so one reserve
+needs one ID everywhere.
+
+The ordinary release of a replication may differ from the one here. `portability` shows it for
+each replication as `control_digest`, and `facts.subject.control_digest` is the own one. A saving
+against a slower ordinary practice says less, and no gate checks this. Compare the two releases,
+the weights and the minimum of blocks before you rely on a replication.
+
 ## Limits
 
 - The command does not compare `spent` with the expenses of the ledger.

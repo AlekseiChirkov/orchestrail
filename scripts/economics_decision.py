@@ -16,9 +16,9 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   trial has an unknown value in place of the adverse one, such as `safeguard_unknown` for
   `safeguard_worse`. Beside a success the verdict can then rise, so the caller must keep
   every finished report and not only the last one.
-- Projects and authorities of replications are compared in the order of the replication
-  IDs. When they overlap, fewer successes can count than in the best selection, never more.
-  Another state of one row can then let two later ones count.
+- Projects, authorities and holdout families of replications are compared in the order of the
+  replication IDs. When they overlap, fewer successes can count than in the best selection,
+  never more. Another state of one row can then let two later ones count.
 - Zero accepted results fail a series only with complete evidence. Otherwise it is
   inconclusive, which permits just as little for that series. As a replication of another
   series such a report claims no failure any more, because it does not show the lack.
@@ -27,6 +27,8 @@ Limits, because the facts cannot show it or the recorded rules decide so:
 - A replication report does not name its stage or its missing IDs. The stage of its row must
   agree with `stage_not_confirmatory`. Otherwise a report that another stage or other facts
   could give is accepted, and a row without a plan has no stage to compare.
+- A replication counts only with the `comparison_digest` of the subject. The digest names what
+  the caller put into it. The release of the control can differ and is only shown.
 - Cells are compared by their IDs. Two plans can use one ID for different work, so the
   caller must name a cell by its content.
 - The expiry of a channel is compared with the given cutoff and not with the present time.
@@ -125,7 +127,9 @@ _ROW_FIELDS = {*_ROW_IDS, *_FLAGS, *_COUNTS, "follow_up_end"}
 _FACT_FIELDS = {"stage", "evidence", "accepted", "gates", "hard_losses", "critical_failures",
                 "losing_cells", "sign_reversed", "subject", "replications", "channel_qualified"}
 _REPLICATION_FIELDS = {"replication_id", "verified", "project_id", "authority_digest", "managed",
-                       "candidate_digest", "stage", "prior_uses", "cells", "report"}
+                       "candidate_digest", "stage", "prior_uses", "cells", "report",
+                       "holdout_family", "earlier_families", "comparison_digest",
+                       "control_digest"}
 _FEEDBACK_RATES = {"audit_miss_rate": ("missed", "audited"),
                    "duplicate_rate": ("duplicates", "findings"),
                    "tested_hypothesis_share": ("tested", "hypotheses")}
@@ -389,10 +393,14 @@ def check_continuation(facts: Any) -> Json:
 # Replications
 
 def _check_subject(subject: Any) -> None:
-    contract._fields(subject, {"project_id", "authority_digest", "candidate_digest", "cells"})
+    digests = ("authority_digest", "candidate_digest", "comparison_digest", "control_digest")
+    contract._fields(subject, {"project_id", "holdout_family", "earlier_families", "cells",
+                               *digests})
     contract._identifier(subject["project_id"])
-    contract._hash(subject["authority_digest"])
-    contract._hash(subject["candidate_digest"])
+    contract._identifier(subject["holdout_family"])
+    _identifiers(subject["earlier_families"])
+    for name in digests:
+        contract._hash(subject[name])
     _identifiers(subject["cells"])
     _refuse(not subject["cells"], "no claimed cell")
 
@@ -456,11 +464,22 @@ def _check_replication(row: Any) -> None:
         contract._hash(row[name])
     for name in ("verified", "managed"):
         _boolean(row[name])
-    if any(row[name] is not None for name in ("stage", "prior_uses", "cells")):
+    is_planned = any(row[name] is not None
+                     for name in ("stage", "prior_uses", "cells", "holdout_family"))
+    is_finished = delivery._is_known_observation(row["report"])
+    # A plan or a report names the control, and only a report proves what was compared.
+    for name, is_needed in (("control_digest", is_planned or is_finished),
+                            ("comparison_digest", is_finished)):
+        if is_needed or row[name] is not None:
+            contract._hash(row[name])
+    if is_finished or row["earlier_families"] is not None:
+        _identifiers(row["earlier_families"])
+    if is_planned:
         _choice(row["stage"], STAGES)
+        contract._identifier(row["holdout_family"])
         _identifiers(row["prior_uses"])
         _identifiers(row["cells"])
-    if delivery._is_known_observation(row["report"]):
+    if is_finished:
         _check_report(row["report"]["value"])
         is_named = _STAGE_ONLY in row["report"]["value"]["reasons"]
         _refuse(row["stage"] is not None and is_named == (row["stage"] in _RELEASE_STAGES),
@@ -498,6 +517,14 @@ def _is_dependent(row: Json, others: list[Json]) -> bool:
                                      for name in ("project_id", "authority_digest"))
 
 
+def _is_used_reserve(row: Json, counted: list[Json]) -> bool:
+    """Tell whether a counted trial or any earlier trial already had this holdout family."""
+    earlier = [*counted, row]
+    return (bool(row["prior_uses"])
+            or any(row["holdout_family"] == other["holdout_family"] for other in counted)
+            or any(row["holdout_family"] in (other["earlier_families"] or ()) for other in earlier))
+
+
 def _applying(checks: dict[str, bool]) -> set[str]:
     return {reason for reason, applies in checks.items() if applies}
 
@@ -517,9 +544,11 @@ def _judge_row(row: Json, subject: Json, counted: list[Json]) -> tuple[str, set[
         return _FAILED, adverse
     if report["outcome"] not in _POSITIVE:
         return _INCOMPLETE, {"report_not_definite"}
+    used = [subject, *counted]
     unusable = _applying({
-        "project_not_independent": _is_dependent(row, [subject, *counted]),
-        "holdout_used": bool(row["prior_uses"]),
+        "project_not_independent": _is_dependent(row, used),
+        "comparison_differs": row["comparison_digest"] != subject["comparison_digest"],
+        "holdout_used": _is_used_reserve(row, used),
         "stage_not_replication": row["stage"] != "replication",
         "cells_unsupported": not set(subject["cells"]) <= set(row["cells"] or ())})
     return (_EXCLUDED, unusable) if unusable else (_SUCCESSFUL, set())
@@ -546,7 +575,8 @@ def _judge(rows: Any, subject: Any) -> tuple[Json, list[str]]:
         if state == _SUCCESSFUL:
             counted.append(row)
         judged.append({"replication_id": row["replication_id"], "project_id": row["project_id"],
-                       "managed": row["managed"], "state": state, "reasons": sorted(reasons)})
+                       "managed": row["managed"], "control_digest": row["control_digest"],
+                       "state": state, "reasons": sorted(reasons)})
     digest = subject["candidate_digest"]
     blockers = sorted(row["replication_id"] for row in rows if _claims_failure(row, digest))
     state = _portability_state({row["state"] for row in judged}, bool(blockers))
