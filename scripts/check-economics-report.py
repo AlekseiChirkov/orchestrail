@@ -8006,14 +8006,14 @@ class GuideTest(CommandCase):
 SUITES = tuple(f"check-economics-{name}" for name in (
     "protocol", "ledger", "statistics", "planning", "decision", "report"))
 # The measured time of each suite, rounded up
-SECONDS = (2, 4, 2, 5, 11, 60)
+SECONDS = (2, 6, 2, 5, 21, 127)
 
 
 class RegistrationTest(unittest.TestCase):
     def test_every_suite_is_registered_once_as_an_isolated_unit(self) -> None:
         units = json.loads((SCRIPTS / "test-set.json").read_text(encoding="utf-8"))["units"]
         names = [unit["source"] for unit in units]
-        first = names.index("scripts/check-retro-observer.py") + 1
+        first = names.index(f"scripts/{SUITES[0]}.py")
         for number, (suite, seconds) in enumerate(zip(SUITES, SECONDS, strict=True), first):
             source = f"scripts/{suite}.py"
             with self.subTest(suite):
