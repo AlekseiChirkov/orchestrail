@@ -94,7 +94,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/workflow-economics.py` | (planned) Optional private command around `absolute_savings_view` in `scripts/golden_report.py`. It checks a bound authority document and saves linked immutable revisions. |",
+      "after": "| `scripts/workflow-economics.py` | Optional private command for one frozen economic plan. `plan` prints its register, `size` the sample size and `evaluate` the savings report. With `--reports` it saves private revisions that are linked by digest, under a directory lock and without replacement. It needs a bound authority and a continuation statement and reads both again before it saves or returns a result. It confirms only the authority of the plan, so none of its reports supports a saving. Exit 0 is a finished record, 2 refused input and 3 an unknown effect. |",
       "anchor": {
         "key": "`scripts/workflow-economics.py`",
         "section": "### Layer 5 — scripts"
