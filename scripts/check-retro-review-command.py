@@ -1330,6 +1330,63 @@ class OperatingTests(CommandCase):
                     found = self.run_command("import_trials", rows=rows, origin="register-a")
                     self.assertEqual(len(found.record["result"]["conflicted"]), conflicts)
 
+    def test_trial_of_the_later_register_is_accepted_and_judged_in_the_old_review(self) -> None:
+        """Two journals of one project stand for the old review and the later register."""
+        self.at_stage("proposed")
+        shutil.copytree(self.base / "journal", self.base / "later")
+        later = project.make_policy(self.base, journal=str(self.base / "later"))
+        old = project.make_policy(
+            self.base, trial_budget=project.make_budget(revision=2, max_trials=0))
+
+        def run(policy: Json, operation: str, **parts: Any) -> Answer:
+            self.policy = policy
+            return self.run_command(operation, **parts)
+
+        def finished(policy: Json, operation: str, **parts: Any) -> Any:
+            answer = run(policy, operation, **parts)
+            self.assertEqual(answer.summary(), (FINISHED, "done", []))
+            return answer.record["result"]
+
+        def taken(state: str) -> Json:
+            [row] = finished(later, "export_trials")["rows"]
+            self.assertEqual(row["state"], state)
+            return finished(old, "import_trials", rows=[row], origin="register-b")
+
+        self.assertTrue(finished(old, "export_trials")["is_final"])
+        trial = self.trial_parts()
+        name, start = project.trial_name(trial["plan"]), self.start_parts(trial)
+        finished(later, "reserve_trial", **trial)
+        taken("reserved")
+        finished(old, "reserve_trial", **trial)
+        self.assertEqual([row["record_kind"] for row in self.records()][-2:],
+                         ["trial_import", "trial_reservation"])
+
+        accepted = project.read_tree(self.base)
+        other = run(old, "reserve_trial", **{**trial, "role": "replication"})
+        self.assertEqual(other.summary(), (UNFINISHED, "conflict", ["record_conflict"]))
+        self.assertEqual(run(old, "conclude", **self.key("finding-1")).summary(),
+                         (UNFINISHED, "refused", ["key_conflicted"]))
+        project.write_tree(self.base, accepted)
+
+        self.assertEqual(run(old, "start_trial", **start).summary(),
+                         (UNFINISHED, "refused", ["trial_not_local"]))
+        finished(later, "start_trial", **start)
+        settlement = self.settlement_parts(trial)
+        finished(later, "settle_trial", **settlement)
+        found = taken("settled")
+        self.assertEqual(found["conflicted"], [name])
+        [copied] = [item for item in found["copies"] if item["row"]["state"] == "settled"]
+        ruled = finished(old, "reconcile_trial", trial_id=name, row_digest=copied["row_digest"],
+                         evidence_digest=sha("ruling"))
+        self.assertEqual(finished(old, "settle_trial", **settlement)["row"], ruled["row"])
+
+        settled = project.read_tree(self.base)
+        decision = finished(old, "conclude", **self.key("finding-1"))["decision"]
+        self.assertEqual((decision["status"], decision["trial_ids"]), ("missing_data", [name]))
+        self.assertNotIn("trial_missing", decision["gaps"])
+        project.write_tree(self.base, settled)
+        self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+
     def test_late_repeat_of_a_withdrawal_needs_the_expected_head(self) -> None:
         OperationTests.judged(self)
         drawn = self.done("draw_audit", audit_id="audit-1", reviewer=project.worker("auditor"))
@@ -1927,6 +1984,14 @@ class WorkflowTests(TextCase):
         self.assertNotIn(-1, places)
         self.assertEqual(places, sorted(places))
 
+    def test_accepted_trial_is_left_to_the_later_register(self) -> None:
+        self.assert_named(
+            section(self.text, "## Step 4 — Test one hypothesis"),
+            "(../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register)",
+            "Never run `start-trial` or `release-trial` here for a trial of the later register")
+        self.assert_named(section(self.text, "## End early with a claimed event"),
+                          "leave it to that register")
+
     def test_limits_of_the_workflow_are_stated(self) -> None:
         self.assert_named(
             self.text, "never opens the run log", "stays unverified", "no verifier of economic evidence",
@@ -2067,6 +2132,25 @@ class GuideTests(TextCase):
         self.assertLess(after.find("withdrawal of an audit answer"), after.find("1. Repeat"))
         self.assert_named(after, "Run `audit-report` first", "`answer_digest`", "`recorded_at`",
                           "Do not repeat it", "with the head of this `audit-report`")
+
+    def test_way_of_an_accepted_trial_is_stated(self) -> None:
+        takeover = section(self.text, "### Handing over the register")
+        steps = [flat(step) for step in re.findall(r"(?ms)^\d\. (.*?)(?=^\d\. |^$)", takeover)]
+        self.assertEqual(len(steps), 11)
+        for step, names in zip(steps[3:], (
+                ("seal", "`propose`"), ("final grant",), ("later register", "do not start"),
+                ("`import-trials`", "`reserve-trial`", "same plan and grant", "no hold",
+                 "`trial_reservation`", "`max_trials` 0"),
+                ("Start the trial in the later register", "`trial_not_local`"),
+                ("settled row", "`reconcile-trial`"), ("`settle-trial`", "experiment"),
+                ("`conclude`",))):
+            self.assert_named(step, *names)
+        self.assert_named(
+            takeover, "can no longer accept the trial", "statement of the later register",
+            "Only the later register watches the start", "with `grant_mismatch`",
+            "closes the event until the owner rules", "every own reservation and every start")
+        self.assert_named(section(self.text, "## Trials and budget"),
+                          "`limit`, `max_trials` and an open debt do not refuse it")
 
     def test_approvals_limits_and_rollback_are_stated(self) -> None:
         self.assert_named(section(self.text, "## Required approvals"), "live critic session",
