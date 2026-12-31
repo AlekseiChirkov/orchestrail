@@ -287,9 +287,13 @@ class Journal:
 
     @staticmethod
     def _is_leftover(directory: int, name: str) -> bool:
-        """Tell whether a staging name is an empty private file or is already gone again."""
+        """Tell whether a staging name is an empty private file or is already gone again.
+
+        A private file without a link is gone too, whatever its size. macOS can still describe
+        a file while its name is removed, and its writer may have filled it by then.
+        """
         info = _entry(directory, name)
-        return info is None or _is_private_file(info) and info.st_size == 0
+        return info is None or _is_private_file(info) and 0 in (info.st_nlink, info.st_size)
 
     @contextmanager
     def _opened_record(self, directory: int, number: int) -> Iterator[int]:
