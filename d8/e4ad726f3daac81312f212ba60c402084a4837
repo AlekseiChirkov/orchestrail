@@ -1,0 +1,27 @@
+.ai/tasks/todo/055-independent-retrospective-review/T-10-fix-review-guards/description.md
+  s_63be9490b4856b::t_568fccff6d0b21 1-44
+.ai/tasks/todo/055-independent-retrospective-review/T-11-fix-critic-packet/description.md
+  s_63be9490b4856b::t_06523e56b15a33 1-36
+.ai/tasks/todo/055-independent-retrospective-review/T-12-fix-decision-reader/description.md
+  s_63be9490b4856b::t_310c1bc7d477b9 1-42
+.ai/tasks/todo/055-independent-retrospective-review/plan.md
+  s_63be9490b4856b::t_0fe1f7424c2938 14-16
+.ai/tasks/todo/055-independent-retrospective-review/state.md
+  s_63be9490b4856b::t_d78c09598c98c3 9,54,836,839-856,955,1002-1219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8e4ad726f3daac81312f212ba60c402084a4837",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
