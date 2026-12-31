@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 from signal import SIGKILL
+import socket
 import stat
 import subprocess
 import sys
@@ -38,6 +39,7 @@ STAGING = re.compile(r"\.journal-[0-9a-f]{32}\.tmp")
 STAGING_NAME = ".journal-" + "0123456789abcdef" * 2 + ".tmp"
 MARKER = "private-marker"
 PROCESS_LIMIT = 30
+FSTAT = os.fstat
 
 
 def load_module(path: Path) -> ModuleType | None:
@@ -80,6 +82,10 @@ def tree(directory: Path) -> dict[str, tuple[Any, ...]]:
     return entries
 
 
+def open_descriptors() -> int:
+    return len(os.listdir("/dev/fd"))
+
+
 def inode(path: Path) -> tuple[int, int]:
     info = path.stat()
     return info.st_dev, info.st_ino
@@ -92,14 +98,18 @@ class Crash(BaseException):
 class Disk:
     """Count the calls that can fail during a write and let one of them fail."""
 
-    PLACES = ((os, "listdir"), (os, "open"), (os, "write"), (os, "fchmod"), (os, "fsync"),
-              (os, "unlink"), (atomic_filesystem, "_native_function"),
-              (atomic_filesystem, "_check_result"))
+    PLACES = ((os, "listdir"), (os, "open"), (os, "fdopen"), (os, "fstat"), (os, "read"),
+              (os, "write"), (os, "fchmod"), (os, "fsync"), (os, "unlink"),
+              (atomic_filesystem, "_native_function"), (atomic_filesystem, "_check_result"))
 
     def __init__(self, fail_at: int | None = None, *, is_done_first: bool = False,
-                 error: BaseException | None = None) -> None:
+                 error: BaseException | None = None,
+                 actions: tuple[Callable[[], None], ...] = ()) -> None:
+        """Fail at one call, or run the actions there and at the calls that follow it."""
         self.fail_at, self.is_done_first = fail_at, is_done_first
         self.error = error or OSError(errno.ENOSPC, "no space left on device")
+        self.actions = list(actions)
+        self.is_acting = bool(actions)
         self.calls = 0
         self.synced: list[tuple[int, int]] = []
         self.synced_before_install: list[tuple[int, int]] = []
@@ -119,12 +129,14 @@ class Disk:
     def _watched(self, name: str, real: Callable[..., Any]) -> Callable[..., Any]:
         def call(*arguments: Any, **options: Any) -> Any:
             self.calls += 1
+            if self.is_acting:
+                return self._act(real, *arguments, **options)
             is_failing = self.calls == self.fail_at
             if is_failing and not self.is_done_first:
                 raise self.error
             result = real(*arguments, **options)
             if name == "fsync":
-                info = os.fstat(arguments[0])
+                info = FSTAT(arguments[0])
                 self.synced.append((info.st_dev, info.st_ino))
             elif name == "_check_result":
                 self.synced_before_install = list(self.synced)
@@ -134,6 +146,15 @@ class Disk:
                 raise self.error
             return result
         return call
+
+    def _act(self, real: Callable[..., Any], *arguments: Any, **options: Any) -> Any:
+        action = self.actions.pop(0) if self.actions and self.calls >= (self.fail_at or 0) else None
+        if action and not self.is_done_first:
+            action()
+        result = real(*arguments, **options)
+        if action and self.is_done_first:
+            action()
+        return result
 
 
 @contextmanager
@@ -428,6 +449,66 @@ class DamageTests(JournalFixture):
                 damage()
                 self.assert_damaged("record_invalid", head=head)
 
+    def test_a_record_that_cannot_be_opened_is_damage_and_no_reading_error(self) -> None:
+        def bind() -> None:
+            # The path of a socket is short, so it is bound from inside the directory.
+            place = Path.cwd()
+            os.chdir(self.directory)
+            try:
+                with socket.socket(socket.AF_UNIX) as server:
+                    server.bind(file_name(2))
+            finally:
+                os.chdir(place)
+
+        cases: dict[str, Callable[[], Any]] = {
+            "socket": bind, "mode 0000": lambda: self.write(file_name(2), b"", 0),
+            "mode 0200": lambda: self.write(file_name(2), b"", 0o200)}
+        for name, plant in cases.items():
+            with self.subTest(name):
+                self.fresh(name)
+                head = self.fill(1)[-1]
+                plant()
+                expected = {"status": "journal_damaged", "reasons": ["record_invalid"]}
+                before = sorted(os.listdir(self.directory))
+                self.assertEqual(self.open().records(), expected)
+                self.assertEqual(self.open().head(), expected)
+                self.assertEqual(self.append("key-2", second=2, head=head), expected)
+                self.assertEqual(self.append("key-1", second=2, head=head), expected)
+                self.assertEqual(sorted(os.listdir(self.directory)), before)
+
+    def test_a_reading_error_of_a_healthy_record_is_no_damage(self) -> None:
+        self.fill(1)
+        real = os.open
+
+        def failing(path: Any, *arguments: Any, **options: Any) -> int:
+            if Path(os.fsdecode(path)).name == file_name(1):
+                raise OSError(errno.EIO, "input or output error")
+            return real(path, *arguments, **options)
+
+        with mock.patch.object(os, "open", failing):
+            self.assert_unavailable()
+
+    def test_a_record_that_vanishes_with_a_reading_error_is_unavailable(self) -> None:
+        self.fill(1)
+        real = os.open
+
+        def failing(path: Any, *arguments: Any, **options: Any) -> int:
+            if Path(os.fsdecode(path)).name == file_name(1):
+                self.path(1).unlink()
+                raise OSError(errno.EIO, "input or output error")
+            return real(path, *arguments, **options)
+
+        with mock.patch.object(os, "open", failing):
+            self.assertEqual(self.open().records(), {"status": "journal_unavailable"})
+
+    def test_a_saved_record_of_one_byte_over_the_limit_is_damage(self) -> None:
+        room = RECORD_LIMIT - len(canonical(self.record(1, body={"text": ""})))
+        path = self.write(file_name(1), canonical(self.record(1, body={"text": "x" * room})))
+        self.assertEqual(self.open().head()["status"], "unchanged")
+        path.write_bytes(canonical(self.record(1, body={"text": "x" * (room + 1)})))
+        self.assertEqual(path.stat().st_size, RECORD_LIMIT + 1)
+        self.assert_damaged("record_invalid")
+
     def test_bytes_that_are_no_canonical_record(self) -> None:
         good = canonical(self.record(1))
         cases = {
@@ -676,6 +757,23 @@ class InputTests(JournalFixture):
                 journal.Journal(value)
             self.assertNotIn(MARKER, str(caught.exception))
 
+    def test_a_path_object_that_gives_no_text_is_invalid_input(self) -> None:
+        class Broken(os.PathLike):  # type: ignore[type-arg]
+            def __init__(self, answer: Any) -> None:
+                self.answer = answer
+
+            def __fspath__(self) -> Any:
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+        for number, answer in enumerate((None, 1, [MARKER], b"/journal", RuntimeError(MARKER),
+                                         TypeError(MARKER), OSError(MARKER))):
+            with self.subTest(number=number):
+                with self.assertRaises(ValueError) as caught:
+                    journal.Journal(Broken(answer))
+                self.assertNotIn(MARKER, str(caught.exception))
+
     def test_directory_can_be_text_or_a_path(self) -> None:
         head = self.fill(1)[-1]
         for value in (self.directory, str(self.directory)):
@@ -735,6 +833,15 @@ class DirectoryTests(JournalFixture):
         with mock.patch.dict(os.environ, {"ORCHESTRAIL_LOG_ROOT": str(store)}):
             self.assert_unavailable()
 
+    def test_an_unsafe_directory_is_not_even_listed(self) -> None:
+        self.fill(1)
+        self.directory.chmod(0o755)
+        opened = self.open()
+        with mock.patch.object(os, "listdir", side_effect=AssertionError("listed")):
+            for answer in (opened.records(), opened.head(),
+                           opened.append("seal", "key-1", 1, {"text": "key-1"}, at(1), None)):
+                self.assertEqual(answer, {"status": "journal_unavailable"})
+
     def test_directory_is_checked_again_for_each_operation(self) -> None:
         self.fill(1)
         opened = self.open()
@@ -768,6 +875,94 @@ class DirectoryTests(JournalFixture):
         self.assertEqual(tree(moved), {})
 
 
+class ReplacementTests(JournalFixture):
+    """Replace the directory at each call of an operation."""
+
+    OPERATIONS: dict[str, Callable[[Any], Json]] = {
+        "append": lambda self: self.append(
+            "key-2", second=2, head=digest(self.path(1).read_bytes())),
+        "equal retry": lambda self: self.append("key-1", second=1),
+        "records": lambda self: self.open().records(), "head": lambda self: self.open().head()}
+
+    def prepare(self, name: str, *, is_healthy: bool) -> tuple[Path, Path]:
+        """Fill a journal and return the places of its replacement and of the moved original."""
+        self.fresh(f"{name} replacement")
+        if is_healthy:
+            head = self.append("key-1", body={"text": "other"})["head"]
+            self.append("key-other", head=head)
+        spare = self.directory
+        self.fresh(name)
+        self.fill(1)
+        return spare, self.base / f"{name} moved"
+
+    def calls(self, name: str, *, is_healthy: bool) -> Iterator[tuple[str, int, bool]]:
+        """Name every call of an operation, before and after it takes effect."""
+        label = f"{name} {is_healthy}"
+        self.prepare(label, is_healthy=is_healthy)
+        with Disk().watch() as disk:
+            self.assertIn(self.OPERATIONS[name](self)["status"], ("appended", "unchanged"))
+        for number in range(1, disk.calls + 1):
+            for is_done_first in (False, True):
+                yield f"{label} {number} {is_done_first}", number, is_done_first
+
+    def test_no_answer_describes_a_directory_that_is_no_longer_in_place(self) -> None:
+        for name, operation in self.OPERATIONS.items():
+            for is_healthy in (False, True):
+                refused = 0
+                for label, number, is_done_first in self.calls(name, is_healthy=is_healthy):
+                    with self.subTest(label):
+                        spare, moved = self.prepare(label, is_healthy=is_healthy)
+
+                        def swap(place: Path = self.directory, spare: Path = spare,
+                                 moved: Path = moved) -> None:
+                            place.rename(moved)
+                            spare.rename(place)
+
+                        before = tree(spare)
+                        with Disk(number, is_done_first=is_done_first,
+                                  actions=(swap,)).watch():
+                            answer = operation(self)
+                        if answer == {"status": "journal_unavailable"}:
+                            refused += 1
+                            self.assertEqual(tree(self.directory), before)
+                        else:
+                            # The replacement came first, so the answer is about it alone.
+                            self.assertIn("head", answer)
+                            self.assertEqual(answer["head"], self.open().head()["head"])
+                            self.assertEqual(sorted(tree(moved)), [file_name(1)])
+                with self.subTest(name, is_healthy=is_healthy):
+                    self.assertGreater(refused, 5)
+
+    def test_a_directory_that_returns_was_the_only_one_in_use(self) -> None:
+        for name, operation in self.OPERATIONS.items():
+            self.fresh(f"{name} expected")
+            self.fill(1)
+            expected = operation(self)
+            for label, number, is_done_first in self.calls(name, is_healthy=True):
+                with self.subTest(label):
+                    spare, moved = self.prepare(label, is_healthy=True)
+
+                    def swap(place: Path = self.directory, spare: Path = spare,
+                             moved: Path = moved) -> None:
+                        place.rename(moved)
+                        spare.rename(place)
+
+                    def restore(place: Path = self.directory, spare: Path = spare,
+                                moved: Path = moved) -> None:
+                        if moved.exists():
+                            place.rename(spare)
+                            moved.rename(place)
+
+                    before = tree(spare)
+                    with Disk(number, is_done_first=is_done_first,
+                              actions=(swap, restore)).watch():
+                        answer = operation(self)
+                    restore()
+                    self.assertEqual(tree(spare), before)
+                    if number > 1 or is_done_first:
+                        self.assertIn(answer, (expected, {"status": "journal_unavailable"}))
+
+
 class BoundaryTests(JournalFixture):
     """Let each call of a write fail once, before or after it took effect."""
 
@@ -781,19 +976,20 @@ class BoundaryTests(JournalFixture):
         return [row["digest"] for row in rows]
 
     def boundaries(self, action: Callable[[], Any], prepare: Callable[[], Any], *,
-                   error: BaseException | None = None) -> Iterator[tuple[str, Disk]]:
+                   error: BaseException | None = None,
+                   name: str = "") -> Iterator[tuple[str, Disk]]:
         """Yield a prepared directory with a failing disk for each call that the action makes."""
-        self.fresh("counted")
+        self.fresh(f"{name}counted")
         prepare()
         with Disk().watch() as disk:
             action()
         self.assertGreater(disk.calls, 5)
         for number in range(1, disk.calls + 1):
             for is_done_first in (False, True):
-                name = f"{'after' if is_done_first else 'before'} call {number}"
-                self.fresh(name)
+                label = f"{name}{'after' if is_done_first else 'before'} call {number}"
+                self.fresh(label)
                 prepare()
-                yield name, Disk(number, is_done_first=is_done_first, error=error)
+                yield label, Disk(number, is_done_first=is_done_first, error=error)
 
     def second(self) -> Json:
         return self.append("key-2", second=2, head=digest(self.path(1).read_bytes()))
@@ -835,6 +1031,30 @@ class BoundaryTests(JournalFixture):
                     self.assertEqual(self.second(), {"status": "journal_unavailable"})
                 self.assertEqual(tree(self.directory), before)
 
+    def test_no_failure_leaves_a_descriptor_open(self) -> None:
+        for count in (1, 2):
+            for error in (None, Crash()):
+                for name, disk in self.boundaries(self.second, lambda: self.fill(count),
+                                                  error=error, name=f"{count} {error!r} "):
+                    with self.subTest(name):
+                        before = open_descriptors()
+                        try:
+                            with disk.watch():
+                                self.second()
+                        except Crash:
+                            pass
+                        self.assertEqual(open_descriptors(), before)
+
+    def test_an_unusual_mask_of_the_process_changes_no_mode(self) -> None:
+        previous = os.umask(0o277)
+        try:
+            answer = self.append("key-1", second=1)
+        finally:
+            os.umask(previous)
+        self.assertEqual(answer["status"], "appended")
+        self.assertEqual(stat.S_IMODE(self.path(1).lstat().st_mode), 0o600)
+        self.assertEqual(len(self.rows()), 1)
+
     def test_success_means_that_record_predecessor_and_directory_are_durable(self) -> None:
         self.fill(1)
         with Disk().watch() as disk:
@@ -856,6 +1076,22 @@ class BoundaryTests(JournalFixture):
     def test_a_number_taken_before_the_install_is_a_stale_head(self) -> None:
         head = self.fill(1)[-1]
         with at_first_sync(lambda: self.append("key-other", second=1, head=head)):
+            answer = self.append("key-2", second=2, head=head)
+        rows = self.rows()
+        self.assertEqual([row["record"]["key"] for row in rows], ["key-1", "key-other"])
+        self.assertEqual(answer, {"status": "stale_head", "head": rows[-1]["digest"]})
+
+    def test_a_number_taken_at_the_moment_of_the_install_is_a_stale_head(self) -> None:
+        head = self.fill(1)[-1]
+        real, waiting = atomic_filesystem._native_function, [True]
+
+        def native(name: str, *arguments: Any, **options: Any) -> Any:
+            if name in ("fclonefileat", "linkat") and waiting:
+                waiting.clear()
+                self.append("key-other", second=1, head=head)
+            return real(name, *arguments, **options)
+
+        with mock.patch.object(atomic_filesystem, "_native_function", native):
             answer = self.append("key-2", second=2, head=head)
         rows = self.rows()
         self.assertEqual([row["record"]["key"] for row in rows], ["key-1", "key-other"])
