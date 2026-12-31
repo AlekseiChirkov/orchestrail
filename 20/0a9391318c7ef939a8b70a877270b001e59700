@@ -1,0 +1,21 @@
+scripts/check-economics-ledger.py
+  s_63be9490b4856b::t_98d5c78f563011 1948-2094
+scripts/check-economics-report.py
+  s_63be9490b4856b::t_020b9db2f83280 60,63,85-86,355,495-566,1053,1057-1058,1105,2135-2136,2186-2189,2233-2235,2273,2306-2315,2501,2602,2730-2734,2754,2802,2841-3541,4728-4731,4752-4754,5167-5329,6923-6934,6957-6960
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "200a9391318c7ef939a8b70a877270b001e59700",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
