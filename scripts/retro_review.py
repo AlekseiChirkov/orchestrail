@@ -20,7 +20,12 @@ unchanged. A call that was interrupted between two records continues when it is 
 
 Each finding has one decision for each input revision and hypothesis revision. A decided
 finding stays open for a replication: a new revision of the same hypothesis keeps its digest,
-so the earlier trials and their results count in the next decision.
+so the earlier trials and their results count in the next decision. A trial counts only under the
+cohort, nature, metric and inputs of its reservation, and only one original counts. All other
+trials of the finding are named in `other_trials` beside the decision.
+
+A stated loss of the candidate is warned at its settlement, at each conclusion and, until a
+decision names the result, by `status`, `scan` and `summarize` in `undecided_results`.
 
 Limits, because the records cannot show it:
 
@@ -30,13 +35,15 @@ Limits, because the records cannot show it:
   the same trial themselves can each start it, unless the first one is taken over in order.
 - A confirmed older reserved copy can bring back a released trial.
 - An experiment is saved as a whole, so one that exceeds the size of a record is refused.
+- The task inputs and the expenses of a trial are not compared with those of its economic request.
+- Without a readable and enabled policy nothing is read, so then no loss is warned either.
 """
 from __future__ import annotations
 
 from collections.abc import Callable
 import copy
-from datetime import datetime, timedelta
 from fractions import Fraction
+import inspect
 from pathlib import Path
 import sys
 from typing import Any, NamedTuple
@@ -49,9 +56,11 @@ import retro_audit as audit
 import retro_delivery as delivery
 import retro_review_records as records
 from retro_review_records import (  # noqa: F401  The readers belong to the interface.
-    Call, Json, Operation, Saved, Stale, Step, Stop, Verifier, inconclusive, known,
+    Call, Json, Operation, Saved, Stale, Step, Stop, Verifier, inconclusive,
     read_closures, read_corrections, read_coverage, read_interrupted, read_report, read_triage,
-    recompute, refuse, unknown, validate_policy)
+    refuse, unknown, validate_policy)
+import retro_review_results as results
+from retro_review_results import recompute  # noqa: F401
 import retro_summary as summary
 import retro_triage as triage
 import retro_trials as trials
@@ -68,7 +77,7 @@ SIGNAL_VANISHED = "signal_vanished"
 # Codes of malformed input that tell the caller what to change
 _INPUT_CODES = {"cohort_mismatch", "recursive_subject", "reserved_finding_id", "origin_reserved",
                 "reference_outside_range", "range_outside_noise", "inventory_mismatch"}
-_ATTEMPTS = 3  # A faster writer makes an operation read and decide again.
+_ATTEMPTS = 25  # A faster writer makes an operation read and decide again.
 
 _OPERATIONS: dict[str, Operation] = {}
 
@@ -78,7 +87,10 @@ def _operation(*kinds: str, is_reading: bool = False, warns_first: bool = False
     """Enter a function in the table of operations, with the record kinds that it can append."""
     def enter(run: Callable[..., Any]) -> Callable[..., Any]:
         name = run.__name__.removeprefix("_")
-        _OPERATIONS[name] = Operation(name, run, kinds, is_reading, warns_first)
+        parts = list(inspect.signature(run).parameters.values())[1:]
+        _OPERATIONS[name] = Operation(
+            name, run, kinds, is_reading, warns_first, frozenset(part.name for part in parts),
+            frozenset(part.name for part in parts if part.default is part.empty))
         return run
     return enter
 
@@ -98,7 +110,8 @@ def _save(call: Call, kind: str, key: str, scope: str, *before: Step,
           conflict: str = RECORD_CONFLICT, **fields: Any) -> Json:
     """Save the only record of a key. Other content under the key is a conflict."""
     saved = call.records.last(kind, key)
-    if call.replays(saved, fields["request"], fields.get("inputs")):
+    if call.replays(saved, fields["request"], fields.get("inputs"), *before):
+        call.require_open(scope)
         return _shown(saved.body)
     if saved is not None:
         call.conflict(saved, fields["request"], scope, conflict)
@@ -134,12 +147,6 @@ def _finding(body: Json, finding_id: Any) -> Json:
     return found
 
 
-def _nature(body: Json, finding_id: str) -> str:
-    """Return the nature of an observation. A loss and an unobserved event are problems."""
-    return next((item["nature"] for item in body["input"]["observations"]
-                 if item["finding_id"] == finding_id), "problem")
-
-
 # Cohort, scan and intake
 
 @_operation("review_cohort")
@@ -148,31 +155,40 @@ def _record_cohort(call: Call, cohort: Any) -> Json:
     triage.validate_cohort(cohort)
     refuse(contract._instant(cohort["frozen_at"]) > contract._instant(call.now),
            COHORT_NOT_FROZEN)
-    digest, key = contract.content_id(cohort), f"{cohort['cohort_id']}:{cohort['revision']}"
+    digest, key = contract.content_id(cohort), records.cohort_key(cohort)
     return _save(call, "review_cohort", key, key, request=digest, cohort=cohort,
                  cohort_digest=digest)
 
 
 @_operation()
 def _scan(call: Call) -> Json:
-    """List every closure version and notice that has no decision or an open finding."""
-    registry = call.policy["registry"]
-    closures, signals = (read(registry, call.project) for read in (read_closures, read_triage))
-    if reason := closures["reason"] or signals["reason"]:
-        raise Stop("inconclusive", reason)
+    """List every closure version and notice that has no decision or an open finding.
+
+    A finding is also open if a trial has ended since its decision, or if the decision was
+    provisional and the closure is settled now.
+    """
+    events = records.read_events(call.policy["registry"], call.project)
+    if events["reason"] is not None:
+        raise Stop("inconclusive", events["reason"])
+    clock, closures, signals = (events["value"][name] for name in (
+        "clock", "closures", "notices"))
     reviewed = {row.body["decision"]["event_id"]: row.body["decision"]["subject"]["version"]
                 for row in call.records.decisions()}
     undecided = call.records.undecided()
+    latest = {row["event_id"]: row for row in closures}
+    for event_id, names in call.records.provisional().items():
+        if event_id in latest and triage._is_settled(
+                records.closure_facts(latest[event_id], clock)):
+            undecided[event_id] = sorted({*undecided.get(event_id, []), *names})
 
     def listed(rows: list[Json]) -> list[Json]:
         return [{**row, "undecided": undecided.get(row["event_id"], [])} for row in rows
                 if row["event_id"] in undecided
                 or reviewed.get(row["event_id"], 0) < row.get("version", 1)]
 
-    return {"clock": closures["value"]["clock"],
-            "closures": listed([row for row in closures["value"]["closures"]
-                                if row["state"] != "superseded"]),
-            "signals": listed(signals["value"])}
+    return {"clock": clock, "undecided_results": results.undecided_results(call),
+            "closures": listed([row for row in closures if row["state"] != "superseded"]),
+            "signals": listed(signals)}
 
 
 def _warn_critical(call: Call, record: Json, cohort: Json | None) -> None:
@@ -182,11 +198,6 @@ def _warn_critical(call: Call, record: Json, cohort: Json | None) -> None:
         if item["depth"] == audit.CRITICAL_DEPTH:
             call.warn(item["reason"], {"gaps": item["gaps"]}, record["subject"]["event_id"],
                       item["finding_id"])
-
-
-def _find_cohort(call: Call, digest: Any) -> Saved | None:
-    return next((row for row in call.records.of("review_cohort")
-                 if row.body["cohort_digest"] == digest), None)
 
 
 def _require_new_input(call: Call, event_id: str, cohort: Saved | None, cohort_digest: Any,
@@ -199,40 +210,89 @@ def _require_new_input(call: Call, event_id: str, cohort: Saved | None, cohort_d
         row.body["decision_digest"] for row in call.records.decisions()}, "forecast_unknown")
 
 
-@_operation("review_input", warns_first=True)
-def _intake(call: Call, event_id: Any, input_revision: Any, observations: Any, sources: Any,
-            cohort_digest: Any = None, draft_digest: Any = None,
-            forecast_link: Any = None) -> Json:
-    """Derive an input from the registry and its sources, and select the depth of each finding."""
+def _lost_safeguards(sources: Any) -> list[str]:
+    """Return the losses of a coverage record, whatever the other sources look like."""
+    record = sources.get("coverage") if isinstance(sources, dict) else None
+    found = None if record is None else read_coverage(record)["value"]
+    return [row["safeguard_id"] for row in (found["safeguards"] if found else [])
+            if row["state"] == "lost"]
+
+
+def _warn_readable(call: Call, event_id: Any, observations: Any, sources: Any) -> None:
+    """Warn about every critical statement of an input that is malformed elsewhere."""
+    name = records.name_or_none(event_id)
+    is_closed = name is not None and call.subject(name).facts["closure"] == "verified"
+    reason = triage.ROWS["D3" if is_closed else "D1"][1]
+    lost = _lost_safeguards(sources)
+
+    def is_critical(item: Any) -> bool:
+        if not isinstance(item, dict):
+            return False
+        named = item.get("depends_on")
+        return item.get("critical") == "yes" or isinstance(named, list) and any(
+            safeguard in named for safeguard in lost)
+
+    seen = observations if isinstance(observations, (list, tuple)) else ()
+    found = [*(records.name_or_none(item.get("finding_id")) for item in seen
+               if is_critical(item)), *(triage.SAFEGUARD_PREFIX + item for item in lost)]
+    for finding_id in dict.fromkeys(found):
+        call.warn(reason, {"gaps": ["input_malformed"]}, name, finding_id)
+
+
+class _Draft(NamedTuple):
+    """An input that is not saved yet."""
+
+    record: Json
+    read: records.Sources
+    cohort: Saved | None
+    reason: str | None  # Why the subject is not known completely
+
+
+def _draft_input(call: Call, event_id: Any, input_revision: Any, observations: Any, sources: Any,
+                 cohort_digest: Any, draft_digest: Any) -> _Draft:
+    """Derive an input and warn about its critical findings."""
     records.event_key(event_id, input_revision)
-    triage._optional_digest(forecast_link)
-    subject, reason = call.subject(event_id)
-    read = records.read_sources(sources, subject)
+    subject = call.subject(event_id)
+    read = records.read_sources(sources, subject.facts, subject.results)
     earlier = call.records.input(event_id, input_revision - 1)
     record = {
         "schema_version": 1, "kind": "review_input", "project_id": call.project,
-        "subject": subject, "input_revision": input_revision,
+        "subject": subject.facts, "input_revision": input_revision,
         "predecessor": earlier and earlier["input_digest"], "cohort_digest": cohort_digest,
         **read.facts, "observations": observations, "draft_digest": draft_digest,
         "policy_digest": call.policy_digest}
-    saved_cohort = _find_cohort(call, cohort_digest)
-    cohort = saved_cohort and saved_cohort.body["cohort"]
-    _warn_critical(call, record, cohort)
+    cohort = call.records.cohort(cohort_digest)
+    _warn_critical(call, record, cohort and cohort.body["cohort"])
+    return _Draft(record, read, cohort, subject.reason)
 
+
+@_operation("review_input", warns_first=True)
+def _intake(call: Call, event_id: Any = None, input_revision: Any = None,
+            observations: Any = None, sources: Any = None, cohort_digest: Any = None,
+            draft_digest: Any = None, forecast_link: Any = None) -> Json:
+    """Derive an input from the registry and its sources, and select the depth of each finding."""
+    try:
+        record, read, saved_cohort, reason = _draft_input(
+            call, event_id, input_revision, observations, sources, cohort_digest, draft_digest)
+    except (ValueError, RecursionError):
+        _warn_readable(call, event_id, observations, sources)
+        raise
+    triage._optional_digest(forecast_link)
     call.require_journal()
     refuse(reason == records.SUBJECT_UNKNOWN, records.SUBJECT_UNKNOWN)
     if failures := [*read.failures, *([reason] if reason else [])]:
         raise Stop("inconclusive", *failures)
-    refuse(any(owner != (call.project, subject["task_id"]) for owner in read.owners),
-           "source_differs")
+    refuse(read.is_foreign or any(owner != (call.project, record["subject"]["task_id"])
+                                  for owner in read.owners), "source_differs")
     call.require_open(event_id, saved_cohort and saved_cohort.key)
     request = contract.content_id([event_id, input_revision, cohort_digest, draft_digest,
                                    forecast_link, sorted(map(contract.content_id, observations))])
-    inputs = contract.content_id([subject, read.facts, read.digests])
+    inputs = contract.content_id([record["subject"], read.facts, read.digests])
     if saved := _saved_revision(call, "review_input", event_id, input_revision, event_id, request,
                                 inputs):
         return saved
     _require_new_input(call, event_id, saved_cohort, cohort_digest, forecast_link)
+    cohort = saved_cohort and saved_cohort.body["cohort"]
     packet = assessment.facts_packet(record, cohort)
     return _append(
         call, "review_input", event_id, request=request, inputs=inputs, input=record,
@@ -282,7 +342,7 @@ def _warn_notices(call: Call, notices: list[Json]) -> None:
 
 
 @_operation("notice_route", warns_first=True)
-def _route(call: Call, notices: Any) -> Json:
+def _route(call: Call, notices: Any = None) -> Json:
     """Route notices: critical ones first, then required duties, then one job for equal work."""
     given = _Notices(notices)
     given.keep(lambda notice: notice["project_id"] == call.project, "project_differs")
@@ -324,8 +384,9 @@ def _seal(call: Call, event_id: Any, input_revision: Any, seal: Any) -> Json:
     key = records.event_key(event_id, input_revision)
     if call.records.last("critic_seal", key) is None:
         refuse(not answer["accepted"], *answer["reasons"])
+        draft = body["input"]["draft_digest"]
         exposed = [call.records.seal(row.key) for row in call.records.of("review_disclosure")
-                   if row.body["event_id"] == event_id]
+                   if event_id == row.body["event_id"] or draft == row.body["draft_digest"]]
         refuse(any(assessment._is_same_worker(seal["critic"], old["critic"]) for old in exposed),
                "critic_exposed")
     return _save(call, "critic_seal", key, event_id, conflict="seal_exists",
@@ -379,7 +440,7 @@ def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
                                 request):
         return saved
     answer = assessment.check_hypothesis(
-        hypothesis, nature=_nature(body, finding_id), seal=seal, roles=call.policy["roles"],
+        hypothesis, nature=results.nature(body, finding_id), seal=seal, roles=call.policy["roles"],
         packet_digest=body["packet_digest"], remaining=_remaining(call))
     refuse(not answer["accepted"], *answer["reasons"])
     return _append(call, "review_hypothesis", name, request=request, event_id=event_id,
@@ -427,7 +488,7 @@ def _change(call: Call, kind: str, answer: Json, *before: Step, request: str | N
     row = answer["row"]
     if answer["status"] == "unchanged":
         source = call.records.sources[row["trial_id"]]
-        call.require_unchanged(source)
+        call.require_unchanged(source, None, *before)
         inconclusive(request is not None and source.body.get("request") != request,
                      records.INPUTS_CHANGED)
     else:
@@ -488,7 +549,7 @@ def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: A
     trials._check_plan(plan)
     task = _task(call, plan, project_id, authorization_digest)
     body = call.require_input(event_id, input_revision)
-    call.require_open(event_id)
+    call.require_open(*call.records.scopes(body))
     finding, latest = _finding(body, finding_id), call.records.of("review_input", event_id)[-1]
     refuse(all(item["finding_id"] != finding_id
                for item in latest.body["triage"]["findings"]), SIGNAL_VANISHED)
@@ -504,11 +565,25 @@ def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: A
         roles=call.trial_roles(seal), now=call.now)
     if answer["status"] == "unchanged":
         _require_authority(call, grant, is_current)
+    elif answer["status"] == "done" and role == "original":
+        results.require_single_original(call, body, finding_id, plan, seal)
     return _change(
         call, "trial_reservation", answer, budget, plan=plan, grant=grant, event_id=event_id,
         input_revision=input_revision, finding_id=finding_id, role=role, task=task,
         hypothesis_digest=plan["hypothesis_digest"], request=contract.content_id(
             [event_id, input_revision, finding_id, plan, grant, role, task]))
+
+
+def _require_start(call: Call, body: Json, reserved: Saved, grant: Json) -> None:
+    """Ask again at the start for what the reservation needed: safe case and open question."""
+    event_id, finding_id = reserved.body["event_id"], reserved.body["finding_id"]
+    refuse(_finding(body, finding_id)["trial"] == "safe_only" and grant["safe_case"] is None,
+           "safe_case_missing")
+    revision = body["input"]["input_revision"]
+    asked = [row.body["hypothesis"]["revision"] for row in call.records.of(
+        "review_hypothesis", audit.judgment_id(event_id, revision, finding_id))
+        if row.body["hypothesis_digest"] == reserved.body["hypothesis_digest"]]
+    _require_undecided(call, event_id, revision, finding_id, asked[-1])
 
 
 @_operation("trial_budget", "trial_start")
@@ -517,16 +592,19 @@ def _start_trial(call: Call, trial_id: Any, grant: Any) -> Json:
     row, reserved = _require_trial(call, trial_id), call.records.last("trial_reservation", trial_id)
     refuse(reserved is None or row["origin"] != trials.LOCAL_ORIGIN, "trial_not_local")
     event_id, revision = reserved.body["event_id"], reserved.body["input_revision"]
-    call.require_open(event_id)
+    body = call.records.input(event_id, revision)
+    call.require_open(*call.records.scopes(body))
     budget = _budget_step(call)
     answer = trials.start_trial(
         call.records.trials(), budget=call.policy["trial_budget"], trial_id=trial_id, grant=grant,
         roles=call.trial_roles(call.records.seal(records.event_key(event_id, revision))),
         now=call.now)
-    is_current = call.is_current(call.records.input(event_id, revision))
+    is_current = call.is_current(body)
     if answer["status"] == "unchanged":
         _require_authority(call, grant, is_current)
-    refuse(answer["status"] == "done" and not is_current, SIGNAL_VANISHED)
+    elif answer["status"] == "done":
+        refuse(not is_current, SIGNAL_VANISHED)
+        _require_start(call, body, reserved, grant)
     return _change(call, "trial_start", answer, budget, grant=grant,
                    request=contract.content_id([trial_id, grant]))
 
@@ -540,15 +618,19 @@ def _release_trial(call: Call, trial_id: Any, proof_digest: Any, reason: Any) ->
         call.records.trials(), trial_id=trial_id, **release), release=release)
 
 
-@_operation("trial_unresolved", "trial_settlement")
-def _settle_trial(call: Call, trial_id: Any, outcome: Any, reason: Any = None,
+@_operation("trial_unresolved", "trial_settlement", warns_first=True)
+def _settle_trial(call: Call, trial_id: Any = None, outcome: Any = None, reason: Any = None,
                   evidence_digest: Any = None, experiment: Any = None, expenses: Any = None,
                   shared_expenses: Any = None) -> Json:
     """Settle a trial, or mark one as unresolved whose beginning or end is unknown.
 
     The equal settlement of a row that another register settled leaves the row as it is, but it
-    brings the experiment, which a conclusion needs.
+    brings the experiment, which a conclusion needs. A stated loss is warned before every check.
     """
+    reading = results.read_losses(experiment)
+    results.warn_losses(call, trial_id, reading.losses, next(
+        (row for row in call.records.of("trial_reservation") if row.key == trial_id), None))
+    call.require_journal()
     triage._choice(outcome, ("settled", "unresolved"))
     _require_trial(call, trial_id)
     rows, statement = call.records.trials(), {"reason": reason, "evidence_digest": evidence_digest}
@@ -564,7 +646,9 @@ def _settle_trial(call: Call, trial_id: Any, outcome: Any, reason: Any = None,
     answer = trials.settle_trial(rows, trial_id=trial_id, **statement)
     if answer["status"] == "unchanged" and call.records.settlement(answer["row"]) is None:
         answer = {**answer, "status": "done"}
-    return _change(call, "trial_settlement", answer, settlement=statement)
+    changed = _change(call, "trial_settlement", answer, settlement=statement)
+    return {**changed, "losses": reading.losses,
+            "gaps": results.settled_gaps(call, trial_id, reading, answer["row"])}
 
 
 @_operation("trial_reconciliation")
@@ -606,162 +690,6 @@ def _export_trials(call: Call) -> Json:
 
 # Conclusion
 
-# The reasons of these conclusions say what is missing, so a decision shows them as gaps.
-_OPEN_ENDS = ("missing_data", "unresolved_investigation")
-
-
-class _Case(NamedTuple):
-    """Everything that is saved about one finding of one input."""
-
-    body: Json
-    finding: Json
-    seal: Json | None
-    hypothesis: Json | None
-    own: list[Saved]  # Reservations of the trials with the same hypothesis digest
-    others: list[Saved]
-
-
-def _case(call: Call, event_id: str, input_revision: int, finding_id: str) -> _Case:
-    body = call.require_input(event_id, input_revision)
-    is_ordinary = body["triage"]["status"] == summary.NO_SIGNAL
-    finding = body["triage"] if is_ordinary and finding_id == triage.EVENT_FINDING \
-        else _finding(body, finding_id)
-    proposed = call.records.last("review_hypothesis",
-                                 audit.judgment_id(event_id, input_revision, finding_id))
-    digest = proposed and proposed.body["hypothesis_digest"]
-    found = {row.key: row for row in call.records.of("trial_reservation")
-             if (row.body["event_id"], row.body["finding_id"]) == (event_id, finding_id)}
-    reserved = [found[name] for name in sorted(found)]
-    return _Case(
-        body, finding, call.records.seal(records.event_key(event_id, input_revision)),
-        proposed and proposed.body["hypothesis"],
-        [row for row in reserved if row.body["hypothesis_digest"] == digest],
-        [row for row in reserved if row.body["hypothesis_digest"] != digest])
-
-
-def _judged(call: Call, reserved: Saved, seal: Json | None, verify: Verifier | None
-            ) -> Json | None:
-    """Judge the saved experiment of a trial, or return None without one."""
-    settlement = call.records.settlement(call.records.register[reserved.key])
-    if settlement is None or settlement["experiment"]["value"] is None:
-        return None
-    started = call.records.last("trial_start", reserved.key) or reserved
-    return trials.check_result(
-        reserved.body["plan"], settlement["experiment"]["value"],
-        lambda request: recompute(request, verify), grant=started.body["grant"],
-        roles=call.trial_roles(seal))
-
-
-def _results(call: Call, case: _Case) -> dict[str, Json | None]:
-    """Judge every trial and warn about every stated loss, also when the verifier fails."""
-    def judged(verify: Verifier | None) -> dict[str, Json | None]:
-        return {row.key: _judged(call, row, case.seal, verify) for row in case.own}
-
-    has_failed = False
-    try:
-        results = judged(call.verify)
-    except records.VerifierFailed:
-        has_failed, results = True, judged(None)
-    except ImportError:
-        raise Stop("inconclusive", records.MODULE_UNAVAILABLE) from None
-    for row in case.own:
-        result = results[row.key]
-        if result and result["stated_losses"]:
-            call.warn(assessment._LOSS_STATED,
-                      {"trial_id": row.key, "losses": result["stated_losses"]},
-                      row.body["event_id"], row.body["finding_id"])
-    inconclusive(has_failed, "verifier_unavailable")
-    return results
-
-
-def _conclusion_facts(call: Call, case: _Case, results: dict[str, Json | None],
-                      statement: Json) -> Json:
-    """Join the saved facts of a case with what the coordinator states about it."""
-    result, source, register = case.body["triage"], case.body["input"], call.records.register
-    tried = {name for row in case.others if register[row.key]["state"] != "released"
-             for name in row.body["task"]["inputs"]}
-    return {
-        "schema_version": 1, "kind": "conclusion_facts", "depth": case.finding["depth"],
-        "nature": _nature(case.body, statement["finding_id"]), "cause": statement["cause"],
-        "closure": source["subject"]["closure"],
-        "evidence": case.finding["facts"]["evidence"] if "facts" in case.finding
-        else source["evidence"]["state"],
-        "remedy": statement["remedy"], "provisional": result["provisional"],
-        "positive_allowed": result["positive_allowed"],
-        "across_projects": statement["across_projects"], "safeguards": source["safeguards"],
-        "seal": case.seal and assessment.check_seal(
-            case.seal, packet_digest=case.body["packet_digest"], roles=call.policy["roles"]),
-        "used_inputs": sorted(tried.union(statement["used_inputs"])),
-        "trials": [{"trial_id": row.key, "role": row.body["role"], **row.body["task"],
-                    "state": register[row.key]["state"], "result": results[row.key]}
-                   for row in case.own]}
-
-
-def _follow_up(now: str, days: int) -> str:
-    try:
-        moment = datetime.fromisoformat(now[:19]) + timedelta(days=days)
-    except OverflowError:
-        raise ValueError("invalid follow-up") from None
-    return moment.isoformat() + now[19:]
-
-
-def _decision_gaps(case: _Case, conclusion: Json) -> list[str]:
-    """Collect everything that is missing or speaks against a decision."""
-    gaps = {*case.finding["gaps"], *conclusion["gaps"], *case.body["input"]["evidence"]["gaps"]}
-    if conclusion["status"] in _OPEN_ENDS:
-        gaps.update(conclusion["reasons"])
-    if case.seal and any(case.seal["judgment"][name] != "confirmed"
-                         for name in ("cost", "quality")):
-        gaps.add("critic_doubt")
-    if case.others:
-        gaps.add("other_hypothesis_tried")
-    return sorted(gaps)
-
-
-def _trial_fields(call: Call, case: _Case, results: dict[str, Json | None]) -> Json:
-    """Return what a decision repeats of its hypothesis, its trials and their expenses."""
-    rows = [call.records.register[row.key] for row in case.own]
-    originals = [results[row.key] for row in case.own if row.body["role"] == "original"]
-    expenses = {*(item["expense_id"] for item in case.body["input"]["expenses"]),
-                *(name for row in rows for name in row["expense_ids"])}
-    return {
-        "hypothesis_revision": case.hypothesis and case.hypothesis["revision"],
-        "alternatives": [case.hypothesis["rival"]] if case.hypothesis else [],
-        **{name: case.hypothesis and case.hypothesis[name]
-           for name in ("cap", "remaining_trials", "stop_rule")},
-        "trial_ids": [row["trial_id"] for row in rows],
-        "outcome_digests": [row["outcome_digest"] for row in rows if row["outcome_digest"]],
-        "recomputation_digest": next(
-            (result["recomputation_digest"] for result in originals if result), None),
-        "expense_ids": sorted(expenses)}
-
-
-def _decision(call: Call, case: _Case, conclusion: Json, results: dict[str, Json | None],
-              finding_id: str, duration_ms: int | None) -> Json:
-    source, result = case.body["input"], case.body["triage"]
-    trial_fields = _trial_fields(call, case, results)
-    event_id = source["subject"]["event_id"]
-    own = (event_id, source["input_revision"], finding_id, trial_fields["hypothesis_revision"])
-    earlier = [row for row in call.records.decisions() if records.decided_key(row) != own
-               and records.decided_key(row)[::2] == own[::2]]
-    return {
-        "schema_version": 1, "kind": "review_decision", "event_id": event_id,
-        "input_revision": source["input_revision"], "finding_id": finding_id,
-        "subject": result["subject"],
-        **{name: case.finding[name] for name in ("depth", "trial", "reason", "action")},
-        "gaps": _decision_gaps(case, conclusion),
-        **{name: conclusion[name] for name in ("status", "verification")},
-        **{name: result[name] for name in ("positive_allowed", "provisional")},
-        "cohort_digest": source["cohort_digest"],
-        "seal_digest": case.seal and contract.content_id(case.seal),
-        "objection": case.seal and case.seal["objection"], **trial_fields,
-        "forecast_link": case.body["forecast_link"],
-        "follow_up_by": _follow_up(call.now, call.policy["follow_up_days"]),
-        "coverage": {**source["evidence"], "sources": case.body["sources"]},
-        "duration_ms": unknown("not_recorded") if duration_ms is None else known(duration_ms),
-        "predecessor": earlier[-1].body["decision_digest"] if earlier else None}
-
-
 def _check_statement(statement: Json, duration_ms: Any, without_critic: Any) -> None:
     contract._identifier(statement["finding_id"])
     triage._choice(statement["cause"], assessment._FACT_CHOICES["cause"])
@@ -782,30 +710,37 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
                  "across_projects": across_projects,
                  "used_inputs": [] if used_inputs == () else used_inputs}
     _check_statement(statement, duration_ms, without_critic)
-    case = _case(call, event_id, input_revision, finding_id)
-    results = _results(call, case)
+    body = call.require_input(event_id, input_revision)
+    is_ordinary = body["triage"]["status"] == summary.NO_SIGNAL
+    finding = body["triage"] if is_ordinary and finding_id == triage.EVENT_FINDING \
+        else _finding(body, finding_id)
+    case = results.read_case(call, body, finding, finding_id)
+    found = results.judge(call, case)
     call.require_open(event_id)
     revision = case.hypothesis and case.hypothesis["revision"]
     name = contract.content_id([event_id, input_revision, finding_id, revision])
     if call.records.last("review_decision", name) is None:
         call.require_latest_input(event_id, input_revision)
         refuse(case.seal is None and not without_critic, records.SEAL_MISSING)
-    inconclusive(not call.is_current(case.body), records.INPUTS_CHANGED)
-    facts = _conclusion_facts(call, case, results, statement)
-    conclusion = assessment.conclude(facts)
-    decision = _decision(call, case, conclusion, results, finding_id, duration_ms)
-    judged = [Step("trial_recomputation", trial_id, {
-        "trial_id": trial_id, "outcome_digest": call.records.register[trial_id]["outcome_digest"],
-        "result": result}) for trial_id, result in results.items() if result]
+    inconclusive(not call.is_current(body), records.INPUTS_CHANGED)
+    facts = results.conclusion_facts(call, case, found, statement)
+    conclusion, others = assessment.conclude(facts), results.other_trials(found)
+    if results.is_positive(conclusion):
+        call.require_open(*call.records.scopes(body))
+    decision = results.make_decision(call, case, found, conclusion, duration_ms)
+    judged = [Step("trial_recomputation", row.item.reserved.key, {
+        "trial_id": row.item.reserved.key, "outcome_digest": row.item.row["outcome_digest"],
+        "result": row.result}) for row in found.judged if row.result]
     return _save(
         call, "review_decision", name, event_id, *judged,
         request=contract.content_id([
             event_id, input_revision, {**statement, "used_inputs": sorted(
                 statement["used_inputs"])}, duration_ms, without_critic]),
-        inputs=contract.content_id(facts), decision=decision,
+        inputs=contract.content_id([facts, others]), decision=decision,
         decision_digest=contract.content_id(decision), conclusion=conclusion,
+        other_trials=others,
         reviewer=case.seal["critic"] if case.seal else call.policy["roles"]["coordinator"],
-        facts_digest=case.body["packet_digest"])
+        facts_digest=body["packet_digest"])
 
 
 # Summary
@@ -831,6 +766,22 @@ def _scope_closures(call: Call, inventory: list[str]) -> list[Json]:
             for row in rows]
 
 
+def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> list[Json]:
+    """Name every event with an open conflict, and every success with a later stated loss."""
+    last = call.records.last_decisions()
+    tasks = {**{key[0]: row.body["decision"]["subject"]["task_id"] for key, row in last.items()},
+             **{row["event_id"]: row["task_id"] for row in scope["closures"]}}
+    closed = {row.body["scope"] for row in call.records.open_conflicts()}
+    inputs = {row.key: row.body for row in call.records.of("review_input")}
+    found = {("key_conflicted", event) for event in events if not closed.isdisjoint(
+        call.records.scopes(inputs[event]) if event in inputs else (event,))}
+    found |= {(results.LOSS_STATED, row["event_id"]) for row in late if row["losses"]
+              and (decision := last.get((row["event_id"], row["finding_id"])))
+              and results.is_positive(decision.body["decision"])}
+    return [{"reason": reason, "task_id": tasks[event], "references": [event]}
+            for reason, event in sorted(found)]
+
+
 @_operation("review_summary")
 def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, managed: Any,
                receipts: Any) -> Json:
@@ -838,6 +789,8 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
 
     `unassigned` are decided events without a known task. `undecided` are the open findings of
     the scope, also of a finding whose earlier decision a new hypothesis revision has reopened.
+    `undecided_results` are the ended trials of the scope that no decision names yet. A loss in
+    one of them holds back a summary that would count its finding as a success.
     """
     contract._identifier(scope_id)
     triage._identifiers(inventory)
@@ -851,14 +804,17 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
         row["event_id"] for row in decisions if row["subject"]["task_id"] in inventory}
     beside = {"unassigned": sorted({row["event_id"] for row in decisions
                                     if row["subject"]["task_id"] is None} - events),
-              "undecided": [row for row in _undecided(call) if row["event_id"] in events]}
+              "undecided": [row for row in _undecided(call) if row["event_id"] in events],
+              "undecided_results": [row for row in results.undecided_results(call)
+                                    if row["event_id"] in events]}
     saved = call.records.last("review_summary", scope_id)
     previous = saved and saved.body["summary"]
     answer = summary.summarize(scope, [row for row in decisions if row["event_id"] in events],
                                call.records.expenses(events), previous)
-    if answer["status"] == "withheld":
-        raise Stop("refused", *(row["reason"] for row in answer["reasons"]),
-                   result={"withheld": answer["reasons"], **beside})
+    withheld = [*answer["reasons"], *_disputed(call, scope, events, beside["undecided_results"])]
+    if withheld:
+        raise Stop("refused", *(row["reason"] for row in withheld),
+                   result={"withheld": withheld, **beside})
     if saved is not None and answer["summary"] == previous:
         call.require_expected(saved)
     else:
@@ -920,13 +876,42 @@ def _draw_audit(call: Call, audit_id: Any, reviewer: Any = None) -> Json:
                     draw_digest=digest), "packets": packets}
 
 
-def _answers(call: Call, audit_id: str) -> tuple[list[Json], list[Json]]:
-    """Return the answers that were not withdrawn, and all expenses, which stay spent."""
-    saved = [row.body for row in call.records.of("audit_answer", audit_id)]
-    withdrawn = {body["withdrawn"] for body in saved}
-    return ([body["answer"] for body in saved
-             if body["answer"] is not None and body["answer_digest"] not in withdrawn],
-            [item for body in saved for item in body["expenses"]])
+class _Answers(NamedTuple):
+    """The answers of an audit after every entry was applied in its order."""
+
+    active: list[Json]
+    withdrawn: list[Json]
+    expenses: list[Json]  # A withdrawn answer stays paid. The report counts equal copies once.
+
+
+def _answers(call: Call, audit_id: str) -> _Answers:
+    active: dict[str, Json] = {}
+    withdrawn, paid = [], []
+    for saved in call.records.of("audit_answer", audit_id):
+        body = saved.body
+        paid += body["expenses"]
+        if body["answer"] is not None:
+            active[body["answer_digest"]] = body["answer"]
+        else:
+            answer = active.pop(body["withdrawn"])
+            withdrawn.append({
+                "case": answer["case"], "depth": answer["depth"]["value"],
+                "answer_digest": body["withdrawn"], "confirmed_by": body["confirmed_by"],
+                "recorded_at": saved.time})
+    return _Answers([*active.values()], withdrawn, paid)
+
+
+def _repeated_answer(call: Call, audit_id: str, digest: str, request: str) -> Json | None:
+    """Return the equal entry only if it is the last one about its answer."""
+    found = [row for row in call.records.of("audit_answer", audit_id)
+             if digest in (row.body["answer_digest"], row.body["withdrawn"])]
+    return _shown(found[-1].body) if found and call.replays(found[-1], request) else None
+
+
+def _judges(call: Call, plan: Json, drawn: Json, case: int) -> list[str]:
+    """Return everyone who has judged the finding of a drawn case."""
+    cases = audit._drawn_cases(plan, audit._population(plan, call.records.judgments()), drawn)
+    return [row["worker_id"] for row in cases[case].reviewers] if case in cases else []
 
 
 class _AnyCase:
@@ -951,7 +936,7 @@ def _next_answers(answers: list[Json], answer: Json | None, withdrawn: str | Non
 
 
 @_operation("audit_answer", warns_first=True)
-def _record_audit(call: Call, audit_id: Any, answer: Any = None, expenses: Any = (),
+def _record_audit(call: Call, audit_id: Any = None, answer: Any = None, expenses: Any = (),
                   withdrawn: Any = None, confirmed_by: Any = None) -> Json:
     """Save one answer with its expenses, or the withdrawal of an earlier answer."""
     contract._identifier(audit_id)
@@ -962,18 +947,22 @@ def _record_audit(call: Call, audit_id: Any, answer: Any = None, expenses: Any =
     call.require_journal()
     plan, drawn = _require_plan_of(call, audit_id), _saved_draw(call, audit_id)
     refuse(drawn is None, "draw_missing")
+    expenses = [] if expenses == () else expenses
+    digest = withdrawn if answer is None else contract.content_id(answer)
+    named = answer or next((row.body["answer"] for row in call.records.of("audit_answer", audit_id)
+                            if row.body["answer_digest"] == withdrawn), None)
     if answer is None or answer["confirmation_digest"] is not None:
         refuse(confirmed_by is None, records.AUTHORITY_MISSING)
-        call.require_owner(confirmed_by, allows_coordinator=True,
-                           without=[answer["reviewer"]["worker_id"]] if answer else [])
-    expenses = [] if expenses == () else expenses
+        call.require_owner(confirmed_by, allows_coordinator=True, without=[
+            *(_judges(call, plan, drawn, named["case"]) if named else []),
+            *([answer["reviewer"]["worker_id"]] if answer else [])])
     request = contract.content_id([answer, expenses, withdrawn, confirmed_by])
-    if saved := _equal_entry(call, "audit_answer", audit_id, request):
+    if saved := _repeated_answer(call, audit_id, digest, request):
         return saved
-    answers, paid = _answers(call, audit_id)
-    kept = _next_answers(answers, answer, withdrawn)
+    known = _answers(call, audit_id)
+    kept = _next_answers(known.active, answer, withdrawn)
     audit.audit_report(plan, call.records.judgments(), drawn, kept,
-                       [*paid, *delivery._records(expenses)])
+                       [*known.expenses, *delivery._records(expenses)])
     return _append(call, "audit_answer", audit_id, request=request, answer=answer,
                    answer_digest=answer and contract.content_id(answer), expenses=expenses,
                    withdrawn=withdrawn, confirmed_by=confirmed_by)
@@ -981,13 +970,13 @@ def _record_audit(call: Call, audit_id: Any, answer: Any = None, expenses: Any =
 
 @_operation(is_reading=True)
 def _audit_report(call: Call, audit_id: Any) -> Json:
-    """Return the report over all saved judgments and answers."""
-    plan = _require_plan_of(call, audit_id)
+    """Return the report over all saved judgments and answers, and every withdrawal."""
+    plan, known = _require_plan_of(call, audit_id), _answers(call, audit_id)
     found = audit.audit_report(plan, call.records.judgments(), _saved_draw(call, audit_id),
-                               *_answers(call, audit_id))
+                               known.active, known.expenses)
     for row in found["escalations"]:
         call.warn(CRITICAL_ANSWER, {"audit_id": audit_id, **row})
-    return {"report": found["report"]}
+    return {"report": found["report"], "withdrawn": known.withdrawn}
 
 
 # Owner records and status
@@ -995,23 +984,33 @@ def _audit_report(call: Call, audit_id: Any) -> Json:
 @_operation("reconciliation")
 def _reconcile(call: Call, record_kind: Any, key: Any, offered_digest: Any, evidence_digest: Any,
                reconciled_by: Any) -> Json:
-    """Confirm the saved record of a key that was offered with other content."""
+    """Confirm the saved record of a key that was offered with other content.
+
+    A ruling belongs to one conflict. The same offer beside a later record needs its own ruling.
+    """
     for digest in (offered_digest, evidence_digest):
         contract._hash(digest)
     contract._identifier(record_kind)
     triage._text(key)
     call.require_owner(reconciled_by, allows_coordinator=False)
     named = (record_kind, key, offered_digest)
-    found = next((row.key for row in call.records.of("conflict") if named == tuple(
-        row.body[name] for name in ("record_kind", "scope", "offered_digest"))), None)
-    refuse(found is None, CONFLICT_UNKNOWN)
-    request = contract.content_id([found, offered_digest, evidence_digest, reconciled_by])
-    if saved := _equal_entry(call, "reconciliation", found, request):
+    found = [row.key for row in call.records.of("conflict") if named == tuple(
+        row.body[name] for name in ("record_kind", "scope", "offered_digest"))]
+    refuse(not found, CONFLICT_UNKNOWN)
+    waiting = [row.key for row in call.records.open_conflicts()
+               if row.key in found and row.body["offered_digest"] == offered_digest]
+
+    def request(target: str) -> str:
+        return contract.content_id([target, offered_digest, evidence_digest, reconciled_by])
+
+    if not waiting:
+        saved = next(filter(None, (_equal_entry(call, "reconciliation", target, request(target))
+                                   for target in found)), None)
+        refuse(saved is None, CONFLICT_UNKNOWN)
         return saved
-    refuse(any(row.body["offered_digest"] == offered_digest
-               for row in call.records.of("reconciliation", found)), CONFLICT_UNKNOWN)
-    return _append(call, "reconciliation", found, request=request, offered_digest=offered_digest,
-                   evidence_digest=evidence_digest, reconciled_by=reconciled_by)
+    return _append(call, "reconciliation", waiting[0], request=request(waiting[0]),
+                   offered_digest=offered_digest, evidence_digest=evidence_digest,
+                   reconciled_by=reconciled_by)
 
 
 def _debts(call: Call) -> list[Json]:
@@ -1038,7 +1037,7 @@ def _status(call: Call) -> Json:
                        **{name: row.body["decision"][name] for name in (
                            "event_id", "input_revision", "finding_id", "hypothesis_revision",
                            "status", "verification")}} for row in call.records.decisions()],
-        "undecided": _undecided(call)}
+        "undecided": _undecided(call), "undecided_results": results.undecided_results(call)}
 
 
 # Interface
@@ -1067,12 +1066,15 @@ class Review:
 
     def _run(self, operation: Operation, now: Any, expected_head: Any, parts: Json) -> Json:
         call = None
+        accepted = {name: value for name, value in parts.items() if name in operation.parts}
         for _ in range(_ATTEMPTS):
             try:
                 call = Call(operation, self.read_policy, self.verify, now, expected_head)
+                if len(accepted) < len(parts) or not accepted.keys() >= operation.required:
+                    call.stop_later(Stop("invalid", records.INPUT_INVALID))
                 if not operation.warns_first:
                     call.require_journal()
-                result = operation.run(call, **parts)
+                result = operation.run(call, **accepted)
                 is_done = call.has_written or not operation.kinds
                 return _answer(call, "done" if is_done else "unchanged", (), result)
             except Stale:
@@ -1082,12 +1084,12 @@ class Review:
             except (ValueError, RecursionError) as error:
                 code = str(error)
                 return _answer(call, "invalid", (
-                    "input_invalid", *([code] if code in _INPUT_CODES else [])), None)
-        return _answer(call, "refused", (records.STALE_HEAD,), None)
+                    records.INPUT_INVALID, *([code] if code in _INPUT_CODES else [])), None)
+        return _answer(call, "refused", ("repeat_call",), None)
 
 
 def _method(operation: Operation) -> Callable[..., Json]:
-    def method(self: Review, *, now: Any, expected_head: Any = records.UNSTATED,
+    def method(self: Review, /, *, now: Any = None, expected_head: Any = records.UNSTATED,
                **parts: Any) -> Json:
         return self._run(operation, now, expected_head, parts)
     method.__name__, method.__doc__ = operation.name, operation.run.__doc__
