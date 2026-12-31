@@ -42,7 +42,9 @@ Read every exit code before the next operation:
 
 - 0: the operation finished. Its result can still name gaps, so read it.
 - 4: it finished with an escalation. Hand the escalation lines to the owner at once, then continue.
-- 1: read `reasons`. Correct what they name, or end with the open gap in the report.
+- 1: read `reasons`. The [table of reason codes](../docs/RETROSPECTIVE-REVIEW.md#reason-codes) has the way
+  on for each one. Follow it, or end with the open gap in the report. After `clock_earlier` repeat the
+  call once. If it comes again, tell the owner, because a record with a later time blocks every write.
 - 2 for an input file → correct the file and repeat the operation.
 - 3 → **stop**: "The effect of the last operation is not known. Repeat the same call with the last known head."
   If the repeat gives `stale_head`, run `status` and repeat the same call with its head. `unchanged`
@@ -69,7 +71,8 @@ A stop after `claim`, or an end with an open gap, leaves the event claimed. Then
 
 A fresh critic needs the capability `sub-agents` under `contract-phases → ## Capabilities`.
 Without a critic no seal exists. The review can still end with `without_critic`, and it then
-stays unverified and has no positive conclusion.
+stays unverified and has no positive conclusion. After that `seal` refuses this input with
+`decision_exists`. For the judgment of a critic take the next input revision in Step 2.
 
 ## Step 1 — Find and claim the event
 
@@ -103,7 +106,10 @@ Never review a report, summary, draft or decision of this review.
 
 Skip this step without a finding, without a seal, or if `trial` of the finding is `none`.
 
-1. Run `propose` with one factor, a rival, a forecast and a rejection condition.
+1. Run `propose` with one factor, a rival, a forecast and a rejection condition. A released or settled
+   trial cannot be reserved again (`duplicate_trial`), and `hypothesis_trials_exhausted` permits no
+   further one. Both need a changed hypothesis. After `cohort_budget_exhausted` take a smaller cap, or
+   go on with Step 5.
 2. No grant of the owner for exactly this plan → continue with Step 5. Nothing is reserved.
    If another register has taken over, the end of this step replaces items 3 to 5.
 3. Run `reserve-trial`. If the event is claimed, run `start-effect` of the observer with the trial ID
@@ -141,20 +147,24 @@ the guide names.
 ## Step 5 — Conclude and hand over
 
 1. Run `conclude` for every finding, or for the finding `event` if there is none.
-2. Run `status`. Rows of `undecided` or `undecided_results` for this event are open gaps. So is a
+2. Run `decision` for the event. A row whose `is_present` is not true has its `reasons`: follow them, or
+   name them in the report. `trial_ids` of each decision names the trials of this event that were judged.
+   Rows of `audit_misses` need a further input or the withdrawal of the answer.
+3. Run `status`. Rows of `undecided` or `undecided_results` for this event are open gaps. So is a
    trial of this event that is `reserved`, `started`, `unresolved` or `conflicted` in `trials`, and
    an effect of this event that is not settled.
-3. If the event is claimed and such a gap is open, the review is not finished. Save no result and
+4. If the event is claimed and such a gap is open, the review is not finished. Save no result and
    go through "End early with a claimed event".
-4. If the event is claimed and no such gap is open, save the decisions in a private file. Run
+5. If the event is claimed and no such gap is open, save the decisions in a private file. Run
    `save-result` of the observer with it and then `acknowledge` with the digest of this result. The
    observer accepts a result also beside an open effect, so check this yourself. A gap that a
    decision names, for example `trial_missing`, belongs to the result and does not hold the event.
-5. Run `summarize` only after every task of its scope is closed and reviewed.
+6. Run `summarize` only after every task of its scope is closed and reviewed.
 
 ## End early with a claimed event
 
-1. Release a reserved trial that did not start, and settle a started one as in Step 4. If another
+1. Release a reserved trial that did not start, and settle a started one as in Step 4. For a trial in
+   conflict let the owner choose the copy that evidence confirms, and run `reconcile-trial`. If another
    register has taken over, leave every trial to it, also one that was reserved here before. Release
    nothing here, and settle nothing except for the equal settlement. Import the row after the trial has
    ended there. Settle the effect only after the trial has ended. If the review journal does not answer,

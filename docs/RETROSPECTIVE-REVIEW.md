@@ -79,6 +79,7 @@ An input file that cannot be decoded gives no warning, because nothing was read 
 | `audit-report` | `audit_id` | — | — |
 | `reconcile` | `record_kind`, `key`, `offered_digest`, `evidence_digest`, `reconciled_by` | — | `reconciliation` |
 | `status` | — | — | — |
+| `decision` | `event_id` | `finding_id`, `input_revision`, `hypothesis_revision` | — |
 
 An operation that meets other content under a saved key records a `conflict` instead. A record has at
 most 1 MiB. A larger one is refused with `input_invalid`. The shapes of the parts are in the example
@@ -92,14 +93,14 @@ name every part as optional here, but a call without the parts that it needs is 
 | Field | Meaning |
 |---|---|
 | `policy_id`, `revision` | Name and number of the policy. Raise the number with each change |
-| `enabled` | Without true only `status`, `export-trials` and `audit-report` answer |
+| `enabled` | Without true only `status`, `decision`, `export-trials` and `audit-report` answer |
 | `project_id` | The project of all events and records |
 | `journal` | Absolute path of a private directory (mode 0700) for this review only |
 | `registry` | Absolute path of the registry of [the finish observer](FINALIZATION-EVENTS.md) |
 | `roles` | Worker and session digest of `author`, `coordinator` and `experimenter`. The last one can be null |
 | `trial_budget` | The [shared budget](#trials-and-budget) or null |
 | `escalation` | `owner`, and an approved `route` or null for a local warning. The command only prints the route |
-| `retention` | `confirmed` with the digest of the approval. Without it only the three operations above answer |
+| `retention` | `confirmed` with the digest of the approval. Without it only the four operations above answer |
 | `follow_up_days` | Days until the follow-up date of a decision |
 
 The policy is read again before each record. An equal call under another policy is no repeat and
@@ -191,7 +192,7 @@ Save this as `seal.json`. The critic has seen only `packet` of the answer of `in
 {"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
  "input_revision": 1,
  "seal": {"schema_version": 1, "kind": "critic_seal",
-   "packet_digest": "bbc740bb25a3d1fbc80d28f90dc5c9ed925e8fd25663bdcaad33f704a9b63ee2",
+   "packet_digest": "e50c45bb54bfacd54568a28e046bf433bfb9e2e16fc6d0f561a13a712992221f",
    "critic": {"worker_id": "critic", "session_digest": "4b3fac97a5aeeabaeacdcf0314183179f1a3bafa51d35c766f33e5435e67722e"},
    "exposure": [],
    "judgment": {"cost": "confirmed", "quality": "unknown", "text": "Cheap, but no check is proven."},
@@ -212,6 +213,12 @@ Save this as `conclude.json`:
  "input_revision": 1, "finding_id": "finding-1"}
 ```
 
+Save this as `event.json`:
+
+```json
+{"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64"}
+```
+
 Run the steps in this order. Each one names the head that the last answer has shown:
 
 ```bash
@@ -227,12 +234,55 @@ step intake intake.json
 step seal seal.json
 step disclose draft.json
 step conclude conclude.json
+step decision event.json
 ```
 
 The decision is `missing_data` for three reasons. `evidence_incomplete`: there is neither a report nor a
 coverage record. `positive_not_allowed`: this follows from the first one. `trial_missing`: no trial has
 tested the finding. With complete evidence `trial_missing` alone gives `missing_data` too.
-This is the end of the first example.
+The last step reads the saved decision again, as [below](#read-a-decision). This is the end of the first example.
+
+## Read a decision
+
+`decision` gives the saved decisions of one event and says of each whether it still holds. It writes nothing,
+needs no expected head and works under a disabled policy. Only the ID of the event is needed. Without
+`finding_id` the answer has one row for each finding that was ever decided, sorted by its name. Each row is the
+last decision of the finding, or the last one with the given `input_revision` and `hypothesis_revision`.
+
+| Field | Meaning |
+|---|---|
+| `event_id` | The event |
+| `task_id` | The task that the event is counted for, or null |
+| `decisions` | The rows below |
+| `undecided` | Findings of the latest input without a decision |
+| `undecided_results` | Findings that a trial has [opened again](#findings-that-open-again) |
+| `audit_misses` | Confirmed audit answers that are deeper than the judgment |
+| `moved_tasks` | The event, if the registry names another task now. Null if the registry cannot be read |
+
+Each row of `decisions`:
+
+| Field | Meaning |
+|---|---|
+| `finding_id` | The finding |
+| `input_revision` | The input that was decided |
+| `hypothesis_revision` | The hypothesis that was decided, or null |
+| `is_present` | True, false, or null if nobody can know it now |
+| `reasons` | Why it is not true, as [codes](#saved-decisions) |
+| `record_digest` | The digest of the saved record |
+| `recorded_at` | When it was saved |
+| `record` | The complete record. `record.decision` is the decision and `record.decision_digest` its digest |
+
+Use a decision only if `is_present` is true. Not knowing is never the answer true: without a readable registry
+nobody can see whether the finish has changed, so the value is null, or false if another reason is known.
+Under a disabled policy the policy differs from that of the decision, so the value is always false with
+`policy_changed`. The other reasons beside it are still complete. The answer holds for the moment of the call.
+
+`status` has a short row for each decision under `decisions`. It also has `task_id`, `version`, `provisional`,
+`positive_allowed` and `gaps` of the decision. It does not say whether the decision still holds.
+
+`verified` in `verification` says only that an accepted seal of a critic exists. It does not say that the
+critic agrees: see the gap `critic_doubt`. It does not say that the finish was verified either: see
+`provisional`. Nor does it say that the conclusion is positive.
 
 ## Depth
 
@@ -275,7 +325,12 @@ An action permits nothing. Every trial needs its own grant.
 - The owner approves policy, budget and grants and reconciles a key with two contents.
 
 Without a critic, `conclude` needs `without_critic`. The decision then stays unverified and is never
-positive.
+positive. After it `seal` refuses this input with `decision_exists`. To get a judgment of a critic after all,
+take the next input revision, let the critic seal it and conclude again. If a seal exists, `without_critic`
+changes nothing.
+
+The auditor of [low depths](#audit-of-low-depths) is not the author, the coordinator or the experimenter, and
+has not judged the audited finding before.
 
 If the policy names the critic of a seal as author, coordinator or experimenter afterwards,
 `reserve-trial` and `propose` refuse with `critic_not_independent`. A finding that a trial has
@@ -296,7 +351,24 @@ The command runs no trial. It keeps the register of the trials that somebody els
 Spent and held amounts together never pass `limit` by a new reservation, and `max_trials` counts
 every trial that was not released. An overrun is a debt. It stops every reservation and start until
 a higher budget revision names the trial, exactly this amount and evidence in `accepted_debts`. The
-acceptance makes no room. A lower amount, time or a higher limit does not clear a debt.
+acceptance makes no room. A lower amount, time or a higher limit does not clear a debt. If a trial with a debt
+is known to several registers, each register needs the accepted debt in its own budget.
+
+Two more limits count for a new reservation:
+
+- `budget` of the cohort: a new cap has to fit into the budget of the cohort, together with everything that
+  the other trials of the cohort hold or have spent. The refusal is `cohort_budget_exhausted`. A trial that
+  holds or has spent any part leaves less for the next one: with a cohort budget of 5 and a cap of 5, as in
+  the examples here, a second trial with this cap is refused until the first one is released or has cost
+  nothing, although `remaining_trials` is 2 there. Freeze a cohort with room for every trial that you plan.
+- `remaining_trials` of the hypothesis: so many trials may still follow when this revision is saved. A
+  released trial does not count. The refusal is `hypothesis_trials_exhausted`. Every earlier number for the
+  same hypothesis stays in force, so a later revision can only lower the limit. Only a changed hypothesis
+  starts a new count.
+
+A trial has its ID from the hypothesis, the cohort, the variants and the criterion. The equal trial is refused
+with `duplicate_trial`, also after its release. If the question is still open, propose a changed hypothesis, or
+plan the trial with another task input.
 
 `reserve-trial` can also accept a trial that [another register](#handing-over-the-register) has
 reserved. This holds nothing, so `limit`, `max_trials` and an open debt do not refuse it.
@@ -394,6 +466,14 @@ end `draw-audit` draws the cases from the frozen seed, and with `reviewer` it re
 without the first judgment. `record-audit` saves each answer. `audit-report` gives the missed
 signals over the audited cases, or no rate with a reason. Only depths 1 and 2 can be audited.
 
+A confirmed answer that is deeper than the judgment is a miss. `status` and `scan` list it in `audit_misses`, and
+`decision` gives `audit_miss_confirmed` for the event. It ends with a decision that was made after the answer,
+with an earlier decision that is at least as deep, or with a withdrawal of the answer. So take the next input
+and conclude it. `not_counted` of `audit-report` lists the answers that do not count.
+
+After a change of the policy `draw-audit` refuses with `policy_changed` and gives no packet to anybody.
+`record-audit` still works, so give all packets to the auditors before you change the policy.
+
 An answer is withdrawn with `withdrawn` and the confirmation of the owner or the coordinator. Always
 repeat a withdrawal with its expected head. If the same answer was given again meanwhile, a late
 repeat without the head counts as a new withdrawal and withdraws it again. After exit code 3 take
@@ -409,7 +489,7 @@ head shows that the last records were removed or that the whole chain was writte
 is not in the journal. An equal repeat is accepted if only records of the same call follow. The
 check has limits:
 
-- `scan`, `status`, `export-trials` and `audit-report` do not check the head.
+- `scan`, `status`, `decision`, `export-trials` and `audit-report` do not check the head.
 - `route` and `import-trials` do not check it if they have nothing new to save.
 - A call that is refused for another reason does not say whether its head was current.
 - Without the option nothing is compared.
@@ -417,6 +497,16 @@ check has limits:
   between the reading and the record.
 
 Pass `empty` only after an answer whose head has the reason `journal_empty`.
+
+### Clock
+
+No record is earlier than the one before it. If two calls run at the same time, the one with the earlier
+time can be refused with `clock_earlier`. It has saved nothing. Repeat the call.
+
+If the clock of the host once was far ahead, one record with that time blocks every later write until the
+time is reached. This includes the settlement of a started trial. Warnings about losses are still printed,
+and `status` and `decision` still answer. Correct the clock and wait until that time. Until then keep the
+evidence of a started trial, and never edit the journal.
 
 ### After exit code 3
 
@@ -462,7 +552,7 @@ part can be private. Compare the file with its example here.
 | Amount, for example `"5"` or `"5.5"` | A decimal number as text, with its `basis` and `unit`. It has no sign, no exponent and no needless zero, so `"5.0"`, `"5.50"`, `"05"` and `".5"` are refused. Within a review use one pair of basis and unit |
 | Names: IDs that are no digest, `metric`, `unit`, `basis`, `factor`, `operator`, `safeguards`, names of settings and of conditions | 1 to 256 characters without a space, a slash, a backslash or a control character |
 | Digests | SHA-256 as 64 characters from 0 to 9 and from a to f, in lower case |
-| Times | UTC as in `2026-01-01T00:00:00Z`. No other time zone |
+| Times | UTC as in `2026-01-01T00:00:00Z`, also with a fraction of a second. No other time zone |
 | `revision`, `input_revision` and counts | These are whole numbers, not text. A revision starts at 1 |
 | Texts | Not empty and not only spaces. The values in `settings` are texts too, so write `"3"` and not `3` |
 | Lists of names or digests | No entry twice. Only `inputs` of an observation can repeat one |
@@ -486,6 +576,13 @@ part can be private. Compare the file with its example here.
 | `sources` | The four names of the first example, each with a record or null. `envelope` and `report` are the two records of a [delivery report](USAGE-TELEMETRY.md#delivery-reports), and `coverage` is the [result](OBLIGATION-COVERAGE.md#result) of an obligation check after the action. `interrupted` holds the lists `signals`, `assignments`, `inventory`, `watermarks`, `captures` and `expenses` of unfinished work for `project_signals` in [this module](../scripts/usage_telemetry_outcomes.py). `inventory` can be null |
 | `cost` and `quality` of a judgment | `confirmed`, `doubtful`, `unknown` |
 | `exposure` of a seal | Names of everything about the case that the critic knew besides the packet. A list with entries is refused with `exposure_declared` |
+
+The packet has an observation without its name and cause. `gap` in it is
+`baseline_missing` if the value cannot be compared with the cohort, and otherwise null. The bounds of the cohort belong to its `metric` only, and the packet
+names this metric beside them. A value of another metric is not compared with them.
+
+- Choose a `metric` name without an arm label, a cause or an ID, because the critic reads it.
+- An observation states no unit. If its value has another unit than the cohort, nobody notices it.
 
 The critic gives `judgment`, `objection` and `exposure`. The coordinator adds the other fields of the seal.
 
@@ -701,6 +798,13 @@ Save this as `scope.json` for `summarize`:
 or `unknown`. `accepted` and `terminal` need an evidence digest, and the other states can have null. With
 `managed` as false `receipts` is an empty list.
 
+### Tasks and totals of a summary
+
+- An event keeps the first task that a decision named. If a link is corrected later, its cost does not move.
+  `moved_tasks` of `intake`, `scan`, `decision` and `summarize` lists such an event.
+- `unassigned` names every event that belongs to no single task. Its cost and its findings are in no summary.
+- `accepted` names the tasks that their owner has accepted. It says nothing about the conclusions of the review.
+
 ### Audit plan and answer
 
 Save this as `audit.json` for `freeze-audit`:
@@ -739,6 +843,296 @@ owner or the coordinator. A withdrawal has `audit_id`, `withdrawn` with the dige
 is accepted in `reconciled_by`, and `evidence_digest` belongs to the reason of this ruling. The
 answer of `import-trials` lists the copies of its trials with the `row_digest` for `reconcile-trial`.
 
+## Reason codes
+
+Look here for each code of `reasons`, `escalations`, `gaps`, `refused`, a decision or a summary. Search the
+page for the code. The tables follow the steps of a review, and the codes that come from
+other tools stand at the end. A `reason` that you wrote into an input yourself is shown as you wrote it. `withheld` of a packet has
+names of fields that the critic does not see, and no codes.
+
+"Take the next input" means: run `intake` with the next `input_revision`, let a critic seal it, and run
+`conclude`. "Correct" means: change the file and repeat the call. A refused step has saved nothing.
+
+### Call, policy and journal
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `arguments_invalid` | The command line is wrong | Compare it with [the command](#command) |
+| `input_unavailable` | The input file cannot be read, or it is not private | Give a regular file with mode 0600 outside of a log store |
+| `input_invalid` | A part is malformed, missing, unknown or too large | Compare the file with its [example](#shapes-of-the-inputs) |
+| `input_malformed` | An escalation: a critical finding stands in an input that is otherwise malformed | Tell the owner, then correct the input |
+| `policy_missing` | There is no policy file | Ask the owner for a policy |
+| `policy_unavailable`, `policy_invalid` | The policy cannot be read, or a field of it is wrong | Correct the [policy](#policy) |
+| `policy_disabled`, `retention_unconfirmed` | The owner has not enabled the review, or has not approved that records are kept | Ask the owner. Reading still works |
+| `policy_changed` | The saved record belongs to another policy, or the policy has changed during the call | The record stays. To judge under the present policy, take the next input. `draw-audit` gives no packet any more, see [the audit](#audit-of-low-depths) |
+| `stale_head` | Other records follow the expected head, or the journal does not have it | Run `status`, read what is new and repeat the call with its head |
+| `stale_revision` | The input is not the latest one, a revision is not the next one, or the budget has a lower revision than the last saved one | Use the latest input, the next number or the present budget |
+| `clock_earlier` | The time of the call is earlier than the last record | See [the clock](#clock) |
+| `repeat_call` | Other writers were faster 25 times | Repeat the call |
+| `record_conflict`, `seal_exists` | The key is saved with other content. A conflict was recorded | The owner confirms the saved record with `reconcile`. New content needs the next revision |
+| `key_conflicted` | The event, its cohort or the audit has an open conflict | `status` lists it in `conflicts`. The owner ends it with `reconcile` |
+| `conflict_unknown` | `reconcile` names no conflict of the journal | Copy the three values from `conflicts` of `status` |
+| `authority_missing` | The named person may not confirm this, or has judged the case. As a gap of a decision: an action had no authority document | Let the owner confirm, or the coordinator where that is allowed. For the gap, correct the obligation check and take the next input |
+| `journal_unavailable` | The directory is missing, not private or was replaced. The record can be saved already | Follow [the steps after code 3](#after-exit-code-3) |
+| `journal_damaged` | The chain does not hold. The next row names why | Stop, keep the directory and restore it from a copy |
+| `chain_broken`, `record_invalid`, `record_missing`, `foreign_entry`, `revision_order`, `time_earlier` | What is wrong beside `journal_damaged`: the order, a changed file, a missing file, a file that does not belong there, a wrong revision or a time that runs back | As above. Never repair a file by hand |
+| `unsupported_version` | A record of the journal or the registry has a version that this program does not know | Use the program that wrote it |
+| `journal_empty` | A reason of the head: the journal has no record yet | Pass `empty` as the expected head |
+| `not_read` | A reason of the head: the call ended before the journal was read | Correct the named reason first |
+| `module_unavailable` | A file of the program is missing | Use a complete checkout |
+| `output_failed`, `unexpected_failure` | A warning on the error stream: the answer was not printed completely, or the program failed | Follow [the steps after code 3](#after-exit-code-3) |
+
+### Cohort, input and notice
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `reference_outside_range`, `range_outside_noise` | The bounds of the cohort contradict each other | Correct `range`, `reference` or `noise` |
+| `cohort_not_frozen` | The cohort is unknown, is dated in the future or was saved after the first input of the event. Or a plan names another cohort than its input | Name a cohort that was saved before the first input, or null. In a plan name the cohort of the input. Without a cohort no trial is possible |
+| `subject_unknown` | The registry has no event with this ID | Copy the ID from `scan` |
+| `registry_unavailable`, `registry_damaged`, `registry_unmapped` | The registry of the finishes cannot be read, does not hold or belongs to another project | See [its repair](FINALIZATION-EVENTS.md#repair-of-a-damaged-registry), or correct `registry` or `project_id` of the policy |
+| `source_differs` | A source belongs to another project, task or result | Give the sources of this event |
+| `report_unavailable`, `coverage_unavailable`, `records_unavailable` | The report with its envelope, the coverage record or the records of unfinished work are malformed | Build the source again, or give null, which leaves a gap |
+| `recursive_subject` | The input is about a review | A review never judges a review |
+| `reserved_finding_id` | A finding is named `event` or starts with `safeguard:` | Choose another name |
+| `forecast_unknown` | `forecast_link` is no decision of this journal | Give the `decision_digest` of a saved decision, or null |
+| `inputs_changed` | The closure, a source or a trial is not the one of the saved step any more | Take the next input. If only a trial has changed since the decision, run `propose` with the same hypothesis as the next revision and then `conclude` |
+| `input_missing` | The journal has no input with this event and revision | Run `intake` first |
+| `finding_unknown` | The input has no such finding. As a gap of a decision: a change after a finding does not say which one | Use a name from the answer of `intake`. For the gap, correct the obligation check and take the next input |
+| `notice_invalid` | A notice is malformed. The others are taken | Correct this notice |
+| `notice_conflict` | The ID of a notice is saved with other content | Give the new notice an ID of its own |
+| `root_missing` | A notice names no root assignment, so it cannot be joined with others | Look at it by hand, or name the assignment in a new notice |
+| `reconciliation_required` | Two notices have the same key and different evidence | Compare the evidence. Send the valid one with a higher `evidence_revision` |
+
+### Depth of a finding
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `critical_before_closure`, `critical_risk` | An escalation: the finding is critical, before or after the verified finish | Tell the owner at once. Then review it. A trial needs a safe case |
+| `mandatory_safeguard_lost` | A mandatory safeguard was lost. No saving or success can stand beside it | Tell the owner. Repair the safeguard outside of the review |
+| `critical_notice` | An escalation: a notice is critical | Tell the owner at once |
+| `provisional_signal` | The finish is not verified yet, so the depth is 2 | Take the next input after the verified finish |
+| `broad_claim` | The finding claims more than its own case | It needs a replication on another task |
+| `plausible_departure` | The value is beyond the noise, and a mechanism is known | Test it with one trial |
+| `ordinary_result` | The value is in the range of the cohort and nothing is open | Let the critic check cost and quality, then conclude the finding `event` |
+| `baseline_missing` | There is no cohort, or it does not fit the metric or the value | Name a cohort that was saved before the first input. Otherwise it stays a gap |
+| `mechanism_missing` | Nobody can say what caused the departure | Look for the mechanism, then take the next input with `mechanism` as `yes` |
+| `critical_unknown`, `broad_unknown` | Nobody has said whether the finding is critical or broad | Find out, then take the next input |
+| `competing_explanation` | Another explanation is still possible | Separate the two. Then take the next input with `uncertainty` as `no` |
+| `inside_noise` | The value is outside of the range and within the noise | Nothing is shown. Collect more results |
+
+### Seal, draft and hypothesis
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `packet_differs` | The seal is about another packet | Give the critic the `packet` of this input |
+| `exposure_declared`, `critic_exposed` | The critic knew more than the packet, or saw the draft before | Take another critic |
+| `critic_not_independent` | The critic or auditor is the author, the coordinator or the experimenter | Take somebody else. If the policy was changed later, see [the roles](#roles) |
+| `role_unknown` | The policy names no author or coordinator | Complete `roles` of the policy |
+| `seal_missing` | The input has no seal | Run `seal`, or end with `conclude` and `without_critic` |
+| `decision_exists` | The question is decided already | After a decision without a critic, take the next input for a review with one. For a trial, run `propose` with the next revision first |
+| `draft_missing` | The input names no draft | There is nothing to disclose. Go on without this step |
+| `draft_changed` | The text is not the one of `draft_digest` | Give the exact text, the last line break included |
+| `disclosure_missing` | The input names a draft that was not disclosed | Run `disclose` |
+| `seal_differs` | A rebuttal or hypothesis names another seal | Copy `seal_digest` from the answer of `seal` |
+| `check_missing`, `check_unknown` | A check of the hypothesis is absent or unknown | Do the check, then correct [`checks`](#hypothesis) |
+| `rival_not_distinct` | The rival says the same as the mechanism | Name another explanation |
+| `no_distinguishing_test` | No test tells the rival apart, or none fits into the cap and the rest of the budget | Add such a test, or make it cheaper |
+| `hypothesis_not_repeated` | The latest input does not name this opened finding, so only its last hypothesis is accepted | Propose the last hypothesis as the next revision |
+
+### Reserving and starting a trial
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `hypothesis_missing` | The latest hypothesis of this finding and input is not the one of the plan | Run `propose`, or correct `hypothesis_digest` |
+| `plan_mismatch` | Factor, stop rule, rejection condition or cap do not fit the hypothesis, or the result belongs to another plan | Correct the plan or the result. A result of another plan does not count |
+| `factor_not_single` | The variants differ in more or less than the named factor | Let them differ only there |
+| `copies_not_isolated` | The variants share a copy, or the isolation has no evidence | Use two copies and give `isolation_digest` |
+| `not_eligible` | The finding permits no trial | End with `conclude`, or take the next input with complete evidence |
+| `safe_case_missing` | A trial of a critical finding needs a safe case | Give its digest in the grant |
+| `signal_vanished` | The latest input does not name the finding, or the closure has changed | Release a reserved trial. Take the next input |
+| `grant_missing` | The trial has no grant | Ask the owner for one |
+| `grant_mismatch` | The grant is about another plan, trial or cap, or somebody else ran the trial | Get a grant for exactly this plan. A result of another operator does not count |
+| `grant_expired` | The grant has ended | Get a new grant and repeat the call with it. For an accepted trial see [the handover](#handing-over-the-register) |
+| `operator_not_separate` | The operator is the critic, the coordinator or the author | Let somebody else run the trial |
+| `budget_missing` | The policy has no trial budget | The owner adds one |
+| `budget_revision_conflict` | The budget has changed and has the same revision | Raise its `revision` |
+| `budget_exhausted` | Spent and held amounts would pass `limit` | Settle or release a trial, or the owner raises `limit` |
+| `trials_exhausted` | `max_trials` is reached | Release a trial that did not start, or the owner raises the number. After a handover only the later register goes on |
+| `budget_debt` | A trial has cost more than its cap | The owner [accepts the debt](#accepted-debt) in this register |
+| `cohort_budget_exhausted` | The trials of the cohort would pass the budget of the cohort | Take a smaller cap, settle or release another trial, or conclude. If `start-trial` says so, release the trial |
+| `hypothesis_trials_exhausted` | The hypothesis permits no further trial | Only a changed hypothesis helps. A higher `remaining_trials` does not |
+| `basis_mismatch` | Two amounts have another basis or unit: budget, cap, cost or budget of the cohort | Use one pair everywhere. A cohort cannot be corrected after the first input, so then conclude without a trial |
+| `duplicate_trial` | The equal trial exists already, also if it was released | Propose a changed hypothesis. A plan with another task input is another trial too |
+| `original_exists` | Another original trial of this question is open or has a result | Settle it and conclude, or reserve this one as `replication` |
+| `trial_not_local` | Another register has reserved the trial | Start it there |
+
+### Ending a trial and joining registers
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `reservation_missing`, `trial_unknown` | The register has no trial with this ID | Copy the ID from `trials` of `status` |
+| `proof_missing` | `release-trial` has no proof | Prove that nothing began. Otherwise settle it as `unresolved` |
+| `trial_not_started` | The trial is only reserved | Release it, or start it first |
+| `trial_started` | The trial has started and has no result. It cannot be released, and no copy without a start can be confirmed | Settle it, or confirm the copy that shows the start |
+| `trial_unresolved` | Nobody knows how the trial ended | Settle it as soon as somebody knows |
+| `trial_closed` | The trial is settled or released | Nothing is left to do |
+| `trial_conflict` | A trial of the register has two contents, which stops every reservation and start | Confirm one copy with `reconcile-trial` |
+| `trial_not_conflicted` | The trial has no conflict | Nothing is left to do |
+| `spent_would_fall` | The chosen copy has spent less than another one | Confirm the copy with the highest amount |
+| `evidence_missing` | A settlement, a signal or a replication has no evidence | Give its digest, or name the evidence in the economics request |
+| `expenses_not_allowed` | An unresolved trial cannot have expenses | Leave them out, and give them with the settlement |
+| `expense_mismatch` | The expenses in and beside the experiment differ, or one stands there twice | Give the same list in both places |
+| `expense_known` | The expense was paid by another trial | Move it to `shared_expenses` |
+| `payer_unknown` | No settled trial has paid the shared expense | Settle the paying trial first, or correct `paid_by` |
+| `expense_unknown` | The amount of an expense is not known | Find the amount. In a settlement it is needed, elsewhere the total stays unknown |
+| `origin_reserved` | `origin` is `local`, which only this register can use | Give the other register a name |
+
+### Results of a trial in a decision
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `trial_missing` | No original trial has tested the finding | Run one, or accept `missing_data` |
+| `trial_reserved` | The trial of the finding has not started | Run or release it, then decide the [opened finding](#findings-that-open-again) |
+| `trial_conflicted`, `trial_changed`, `result_replaced`, `result_not_decided` | A trial has changed since the decision: it is in conflict, is in another state, has another result, or has a first or late result | Confirm a copy if there is a conflict. Then decide the [opened finding](#findings-that-open-again) |
+| `result_incomplete`, `settings_missing`, `commands_missing`, `sample_missing`, `outcome_missing`, `costs_missing` | The experiment lacks the named part, or has no result | A settled result is not corrected. Only a trial of a changed hypothesis can give another one |
+| `recomputation_missing` | The economic report could not be built again from the request | Check the request with the [economics command](WORKFLOW-ECONOMICS.md#inputs) before you settle the next trial |
+| `recomputation_conflict` | The report that was built again differs from `reported_digest`. As a gate of the report: two calculations differ | Look for the cause. The result does not count |
+| `verdict_undecided` | The report confirms and rejects nothing | Read the [codes of the report](#codes-of-other-tools) beside it. The command has no verifier, so there it is always undecided |
+| `verdict_rejected` | The candidate is dearer or has lost something | This is a result. Do not use the candidate |
+| `verdict_confirmed` | The candidate is cheaper without a loss | This is a result. It still permits nothing |
+| `candidate_loss_stated` | An escalation: the result states a loss of the candidate, proven or not | Tell the owner, and look at the loss before anything else |
+| `losses_unread`, `losses_incomplete`, `harm_unknown` | The losses could not be read, or only in part, or the report does not know whether there was harm | Check the evidence by hand. Silence is no proof that nothing was lost |
+| `cause_not_reproduced` | The finding is critical, and its cause is not reproduced | Reproduce it, propose a changed hypothesis and conclude with `cause` as `reproduced` |
+| `earliest_cause_reproduced` | The earliest cause of the problem is reproduced | This is a result. Repair it outside of the review |
+| `verifier_unavailable` | The verifier of the calling program has failed | Repair it and repeat the call |
+| `authorization_missing`, `authorization_differs`, `project_differs` | The trial states no authorization, or its authorization or project is not the one of the result. For a notice: it belongs to another project | It was fixed with the reservation. State it correctly in the next trial. Send a notice to its own project |
+| `plan_differs` | The confirmed copy of the trial has another plan than the reservation | The result does not count. A changed hypothesis can be tested again |
+| `trial_basis_changed`, `other_hypothesis_tried` | A trial of this finding belongs to another cohort, nature, metric or input, or to another hypothesis | It is only named. Nothing is to do |
+| `other_trial_open` | Another trial of this finding has no result yet | Settle it. Then decide the finding again |
+| `original_repeated`, `original_not_single` | The question has several original trials, or several with a result. Two results together confirm nothing | Only a changed hypothesis with one original can be confirmed |
+
+### Claims beyond one trial
+
+These codes say why a decision is not `replicated_practice` or `supported_candidate`. They take nothing from
+a narrower result.
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `untouched_task_missing` | No replication used a task that nobody had used before | Reserve a trial as `replication` with a new task input |
+| `second_project_missing`, `project_not_independent` | The replication is not from a second project with an authorization of its own | Replicate in such a project |
+| `replication_unconfirmed` | The replication does not confirm the result | Read its own reasons |
+| `candidate_differs`, `comparison_differs` | The replication tests another candidate or another comparison | Replicate the same comparison |
+| `control_differs` | The control of the replication is another one | It limits the claim. Name it beside the result |
+| `cells_unsupported`, `claim_not_broad` | The replication covers fewer kinds of tasks, or one of the results holds only for some of them | Claim less, or replicate the missing kinds |
+| `evidence_shared` | Both trials rest on the same evidence | Replicate with evidence of its own |
+| `holdout_used`, `holdout_unknown` | The tasks that were kept back were used before, or nobody knows it for another trial | Keep other tasks back for the replication |
+| `subject_missing` | A result does not say what was compared | Give a complete request in the next trial |
+
+### Other gaps of a decision
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `evidence_incomplete` | A source is missing or names a gap. As a gate of the report: its evidence is not complete | Read the gaps beside it, complete the source and take the next input |
+| `report_missing`, `coverage_missing` | There is no delivery report or no coverage record | Take the next input with it |
+| `coverage_not_finished` | The coverage record is from before the action | Check again after the action |
+| `expenses_incomplete` | The report does not know every expense | Complete the report |
+| `task_unidentified` | No single task is linked to the notice | Take the next input when its result is linked to a task |
+| `result_unidentified` | Nobody can say whether the unfinished work belongs to this event | Link the result to its task. Until then its cost is not counted |
+| `safeguard_unproven` | A mandatory safeguard is unknown or has no evidence | Prove it with a new obligation check |
+| `closure_not_verified`, `provisional` | The finish or its parent is still open | Take the next input after the verified finish |
+| `critic_missing` | No accepted seal exists | Take the next input with a critic |
+| `critic_doubt` | The critic did not confirm cost and quality. The decision is still `verified` | Read `objection` before you use the decision |
+| `positive_not_allowed` | The evidence, the finish or a critical finding permits no positive result | Remove the cause that is named beside it |
+| `not_recorded` | `duration_ms` was not given | Nothing is to do. A repeat does not add it |
+| `cohort_missing` | The packet has no cohort, so it has no bounds | The critic judges without them |
+| `amount_absent` | An expense has no cost in this basis and unit, so the packet has no total | Use one pair of basis and unit |
+| `unnamed_gap`, `unnamed_reason` | The packet hides a name that is no code, because it could tell the critic something | Nothing is to do |
+
+### Saved decisions
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `decision_missing` | The event has an input and no decision with these values | Run `conclude`, or ask with fewer values |
+| `input_replaced` | The event has a later input | Read the decision of that input, or conclude it |
+| `hypothesis_replaced` | The finding has a later hypothesis | Read or make the decision about that one |
+| `finding_reopened` | A trial of the finding has changed since | See `undecided_results` in the same answer, and decide the [opened finding](#findings-that-open-again) |
+| `subject_changed` | The finish, its task or its delivery is not the one of the decision any more | Take the next input |
+| `audit_miss_confirmed` | A confirmed audit answer is deeper than the judgment of this event | Take the next input, or withdraw a wrong answer |
+
+### Summary
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `input_not_decided` | The latest input of an event has a finding without a decision | Run `conclude` for it |
+| `review_missing` | A task has no verified review of its latest finish, or a notice was linked to it after the review of the notice | Take the next input of the event, with a critic for a finish |
+| `task_missing` | A task of the scope has no finish in the registry | Wait for the finish, or use another scope |
+| `task_unlisted` | An event of the scope has decisions for a task outside of it | Use a scope with this task too |
+| `closure_unverified` | A finish of a task is not verified | Wait for a verified one |
+| `conflict_open` | Two records about a task contradict each other, or a record that an earlier summary has named is missing or changed | Give the record as it was. If one event has decisions for two tasks, [nothing ends it](#limits-of-a-local-record) |
+| `acceptance_missing`, `receipt_missing` | The acceptance or the receipt of a task is open or not given | Get it, then repeat `summarize` |
+| `assessment_unverified`, `review_provisional` | A counted decision has no critic, or was made before the finish was settled | Take the next input |
+| `version_not_reviewed` | A counted decision is about an earlier version of the finish | Take the next input to judge the present one |
+| `finding_not_repeated` | A later input does not name a finding that was decided before | Look whether it has vanished or was forgotten |
+| `expense_conflict` | An expense has two amounts, so its total is withheld | Correct the source, until every copy has the counted amount |
+| `expense_unpriced`, `basis_not_stated` | An expense has no amount at all, or none in this basis and unit | Complete the source |
+| `result_reopened`, `defect_recorded`, `closure_changed`, `review_changed`, `expenses_changed` | `cause` of a further summary: what has changed since the last one. `review_changed` is also a gap of a coverage record: its review list was changed | Nothing is to do. For the gap, repeat the obligation check with the unchanged list |
+
+### Audit
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `plan_missing`, `draw_missing` | The audit has no saved plan or no draw | Run `freeze-audit` or `draw-audit` first |
+| `plan_too_late` | The period of the plan has begun, or a decision was saved in it before | Freeze a plan for a later period |
+| `interval_open` | The period has not ended | Draw after `end` |
+| `reviewer_not_independent` | The auditor has judged this finding before | Give the case to another auditor |
+| `answer_exists` | The equal answer is saved and counts | Nothing is to do |
+| `answer_unknown` | No answer with this digest counts | Copy `answer_digest` from the answer of `record-audit` |
+| `critical_audit_answer` | An escalation: an auditor has found depth 5 | Tell the owner at once, who confirms or withdraws it |
+| `audit_missing`, `audit_incomplete` | No case, or not every case, has a settled answer | Record the missing answers and confirmations |
+| `no_eligible`, `no_cases` | The period, or this depth, has no judgment to audit | Nothing is to do. There is no rate |
+| `audit_budget_exhausted` | The expenses have used up the budget of the audit | Plan another audit with a higher budget |
+| `expense_missing` | A drawn case has no expense, so the cost of the depth is unknown | Give the expenses with the answers |
+
+### Codes of other tools
+
+A decision takes over the gaps of its sources and the reasons of an economic report. The review cannot end
+them. Correct the source with its own tool, build it again and take the next input. A settled trial keeps
+its report, so there only another trial helps.
+
+Gaps of a [delivery report](USAGE-TELEMETRY.md#read-a-report) or of unfinished work:
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `assignment_missing`, `assignment_unattempted`, `assignment_unlisted`, `no_assignments`, `inventory_absent` | Planned and seen assignments do not agree, or one of the lists is missing | Complete the inventory and the assignments |
+| `attempt_missing`, `attempt_status_unknown`, `attempt_unexpected`, `attempt_unlisted`, `nonstart_contradicted` | Planned and seen attempts do not agree, or the state of one is not known | Complete the records of the attempts |
+| `capture_absent`, `capture_loss`, `epoch_missing`, `phase_missing`, `sequence_missing`, `watermark_unproven` | The recording has gaps, or nobody can prove that it is complete. `phase_missing` is also a gap of a coverage record: the tests are missing in it | Add the missing captures. What was never recorded stays unknown |
+| `assignment_conflict`, `attempt_conflict`, `signal_conflict`, `watermark_conflict`, `conflict` | Two records about the same thing differ | Find out which one is right, and give only this one |
+| `expense_absent`, `expense_unattributed`, `price_missing`, `no_price_basis`, `unpriced_attempt` | An expense, its owner or its price is missing | Add the missing expense, its attempt or its price |
+| `coverage`, `coverage_incomplete`, `coverage_unknown`, `gap`, `decision_unresolved` | The report itself has gaps, or the acceptance of a result is not decided | Read the gaps of the report |
+| `lint_unknown`, `lint_unstable`, `observation_after_cutoff` | The log was not checked, has changed during the check, or has entries after the cutoff | Build the report again |
+
+Gaps of a [coverage record](OBLIGATION-COVERAGE.md):
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `authority_changed`, `authority_revoked`, `reservation_exhausted`, `reservation_unknown` | A research or protective action had no valid authority or no rest of its reservation | Get the authority from the owner |
+| `scope_missing`, `source_missing`, `source_repeated`, `source_unauthorized`, `source_unavailable`, `pin_changed` | The section of an authority cannot be read or is not permitted, or a pinned instruction has changed | Name the present, permitted section and check again |
+| `obligations_missing`, `evidence_conflict`, `transfer_conflict` | The acting role has no obligation, or two proofs or transfers contradict each other | Correct the input of the check |
+| `change_unknown`, `interface_unknown`, `interface_unnamed`, `publication_excluded`, `reuse_sites_unknown`, `surface_missing`, `surface_shared`, `surface_unexpected` | A change and its obligations do not agree | Complete the changes, interfaces and surfaces of the input |
+| `review_absent`, `review_empty`, `review_dependent`, `review_late` | The list of obligations has no independent review | Follow [the review list](OBLIGATION-COVERAGE.md#rules-for-callers) |
+
+Reasons of an [economic report](WORKFLOW-ECONOMICS.md#outcomes):
+
+| Code | Meaning | Way on |
+|---|---|---|
+| `hard_safeguard_loss`, `critical_failure`, `safeguard_worse`, `autonomy_reduced`, `delay_limit_exceeded` | A variant has lost a safeguard, has failed critically, or is worse for people | This is a loss. Do not use the variant |
+| `no_accepted_results` | An arm has no accepted result | Look for the reason in the runs |
+| `safeguard_unknown`, `obligations_unequal`, `delay_limit_missing` | Nobody knows whether both variants kept the same duties | Prove the duties of both |
+| `controls_failed`, `order_unbalanced`, `reading_modes_invalid`, `exposure_mismatch`, `contrast_not_admitted`, `release_not_exact` | The two variants were not compared under equal conditions | Plan the comparison again |
+| `interval_withheld`, `threshold_missing`, `savings_not_above_threshold`, `sizing_exploratory`, `sensitivity_missing`, `sensitivity_failed`, `precision_unproven`, `cost_basis_unverified` | The saving is too small, too uncertain or not proven | Plan more pairs, or accept that no saving is shown |
+| `stage_not_confirmatory`, `recomputation_absent` | The report is no confirmatory one, or nobody has calculated it a second time | It alone stops no confirmation here. For a claim outside of the review plan a confirmatory stage |
+| `replication_missing`, `replication_incomplete`, `replication_failed` | The replication inside the report is missing, not complete or has failed | Complete it |
+
 ## Limits of a local record
 
 - Digests prove equal bytes and never who wrote them. The owner of the files can write a complete new chain.
@@ -749,8 +1143,15 @@ answer of `import-trials` lists the copies of its trials with the `row_digest` f
   taken over in order.
 - Task inputs and expenses of a trial are not compared with those of its economic request.
 - Without a readable policy nothing is read, so no loss is warned either. Under a disabled policy only
-  `status` still warns about a loss that no decision names.
+  `status` and `decision` still warn about a loss that no decision names.
 - The command warns on this host only. It sends nothing.
+- An observation that does not name a lost safeguard in `depends_on` is judged without it, also beside a critical
+  finding of the same event. The critic and the owner have to notice the missing name.
+- If a journal has decisions of one event for two tasks, no summary with one of the two tasks ends, and no ruling
+  changes this. The present program does not write such decisions any more.
+- An event can change to another cohort that was saved before its first input. That cohort has its own budget.
+- A cohort budget with the wrong unit or basis cannot be corrected for an event that has an input. The event is
+  then concluded without a trial.
 - The look before a record reads the registry again. If the registry changes twice while a call of `intake`
   runs, the closing answer can have an escalation with a reason that was not printed before the record,
   for example `critical_before_closure` instead of `critical_risk`. The finding itself was printed.
@@ -768,8 +1169,8 @@ review replaces one.
 
 ## Rollback
 
-1. Set `enabled` to false. New records are refused, and `status`, `export-trials` and `audit-report`
-   still answer. No saved byte changes.
+1. Set `enabled` to false. New records are refused, and `status`, `decision`, `export-trials`
+   and `audit-report` still answer. No saved byte changes.
 2. Keep the journal directory. No other file has its decisions.
 3. Review by hand: take the facts of the saved `review_input`, find the depth in the table above, let a
    critic judge the facts before the draft, and use the ordered conclusion table in
