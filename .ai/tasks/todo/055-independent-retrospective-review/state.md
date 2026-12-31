@@ -5,7 +5,7 @@ branch_model: per-composite
 
 ## Phases
 - discovery: complete
-- execution: not-started
+- execution: complete
 - validation: not-started
 
 ## Task Analysis
@@ -833,7 +833,7 @@ T-09 | Reservation record of an imported trial | atomic-tests: green | atomic-ex
   branch: feat/imported-trial-reservation
   base_branch: feat/retrospective-review-command
   base_commit: 501bffcc406f7076162c42aa1f8710d42138cf6b
-  commits: d35268f9f618b25aea704cdcc1b96fe6b0da2b84 test: describe the reservation of an imported trial, 294e95cf7d6540dd1f313848cb6a94902e2290be feat: accept a trial that another register has reserved, ef8ebd9b024077b14e60796217573f8b6fb214ef test: cover repeats of an accepted foreign reservation, cc3c703b252340e79051e4b80333e5f888214318 fix: answer an outdated repeat of an accepted trial as inconclusive, d0e53190d4a6dcef2ed116eb9df2229fef16200d test: run the handover of a trial register through the command, e11090046b5abd4b916eedb1e07a1d2c2629ca58 docs: describe the review of a trial from a later register, 876a5121a34b5fd7e8f7d8eac65d2497936be98b test: cover the order of an accepted trial with the observer, c92560d247a4c7c031a6568c7cfbc2fab701bfe1 docs: leave every trial to a register that has taken over
+  commits: d35268f9f618b25aea704cdcc1b96fe6b0da2b84 test: describe the reservation of an imported trial, 294e95cf7d6540dd1f313848cb6a94902e2290be feat: accept a trial that another register has reserved, ef8ebd9b024077b14e60796217573f8b6fb214ef test: cover repeats of an accepted foreign reservation, cc3c703b252340e79051e4b80333e5f888214318 fix: answer an outdated repeat of an accepted trial as inconclusive, d0e53190d4a6dcef2ed116eb9df2229fef16200d test: run the handover of a trial register through the command, e11090046b5abd4b916eedb1e07a1d2c2629ca58 docs: describe the review of a trial from a later register, 876a5121a34b5fd7e8f7d8eac65d2497936be98b test: cover the order of an accepted trial with the observer, c92560d247a4c7c031a6568c7cfbc2fab701bfe1 docs: leave every trial to a register that has taken over, 2c8af9363f2ab2b922335ff95a32df55de2ceb5d chore: update task records
   pr: none
 
 ## Improvement Proposals (T-01)
@@ -966,3 +966,18 @@ grant: T-05.implementer.1 execution_id 667b91ec787449eea273f78037578088
 grant: T-07.implementer.1 execution_id a3d8c1d0337f46e4a488d01f6d2adb96
 grant: T-08.implementer.1 execution_id 6c1653c4a8c149ac8223565234834874
 grant: T-09.implementer.1 execution_id e350000d521b4e65ac43d86d6d4ae175
+
+## Execution Report
+- T-01: reviewed — depth table and routing of repeated notices, final independent verdict DONE
+- T-02: reviewed — sealed judgment, disclosure, rebuttal, hypothesis and conclusion table, final independent verdict DONE
+- T-03: reviewed — register of trials with budget, copies and results, final independent verdict DONE
+- T-04: reviewed — random audit of low-priority judgments, final independent verdict DONE
+- T-05: reviewed — summary of one proven complete scope, final independent verdict DONE
+- T-06: reviewed — ordered immutable journal, final independent verdict DONE
+- T-07: reviewed — guarded review operations, final independent verdict DONE after four repairs
+- T-08: reviewed — command, workflow, guide and registration, final independent verdict DONE after two repairs
+- T-09: reviewed — reservation record of an imported trial, final independent verdict DONE, checked again on the final T-08
+
+Completed 9, blocked 0, deferred 0, not reached 0. No composite.
+spec-run: proposals retained for post-delivery review; no application.
+Deferred to the single final run of the specification: full contract validator, both Python versions of the eight suites, the offline golden suite, and all delivery, cleanup, finalization, instruction, guard, inventory, packet, capture, deployment and test runner suites on the final revision.
