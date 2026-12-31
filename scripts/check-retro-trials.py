@@ -1336,6 +1336,27 @@ class InputTests(TrialCase):
             deep = deep.pop("next")
 
 
+class NestedInputTests(TrialCase):
+    def test_nesting_of_any_depth_is_judged_or_a_value_error(self) -> None:
+        plan, costs = make_plan(), [expense("e1", 2)]
+        for depth in (20, 90, 110, 200, 300, 400, 500, 700, 990):
+            for wrap in (lambda value: {"next": value}, lambda value: [value]):
+                deep: Any = {}
+                for _ in range(depth):
+                    deep = wrap(deep)
+                result = make_result(plan, costs, request={"part": deep})
+                answers = ((result, make_answer()),
+                           (make_result(plan, costs), make_answer(subject=deep)))
+                for given, answer in answers:
+                    with self.subTest(depth):
+                        try:
+                            judged = trials.check_result(plan, given, lambda request: answer)
+                        except ValueError:
+                            self.assertGreater(depth, 90)
+                        else:
+                            self.assertEqual(judged["verdict"], "confirmed")
+
+
 # Every strange value that a place takes, with the answer of the function. Nothing else fits.
 # A null or empty part of a result is missing and not malformed. It never gives a verdict.
 FITTING: dict[str, set[str]] = {
