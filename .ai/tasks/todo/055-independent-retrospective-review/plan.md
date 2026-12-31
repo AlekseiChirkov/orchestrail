@@ -10,10 +10,11 @@
 | T-06 | Ordered immutable journal | open a private directory → verify the chain → append with an expected head → keep equal retries → refuse conflicts and damage | — | reviewed | @session-default |
 | T-07 | Guarded review operations | read policy and foreign records → scan closures → guard the order → save each step → reserve and settle → conclude → summarize → audit | T-01, T-02, T-03, T-04, T-05, T-06 | reviewed | @session-default |
 | T-08 | Command, workflow, guide and registration | parse arguments first → print escalations first → map exit codes → write workflow and guide → register suites → refresh references | T-07 | not-started | @session-default |
+| T-09 | Reservation record of an imported trial | import the reserved row → check it like an own reservation → save the record without a new hold → judge its later result | T-08 | not-started | @session-default |
 
 ## Execution Strategy
 
-Table order is the delivery order and a valid sequential order. The specifications 050 to 054 and 058 are merged. T-01 to T-06 share no file and use no module of the economic protocol, so they can start now and at the same time, each in its own worktree and at most five at once. T-07 joins the reviewed parts and starts after them. T-08 follows T-07, because both change `scripts/retro_review.py` and its suite. It adds the command, the workflow and all shared files. T-08 must not run while another specification changes the same shared files. Each finished leaf is replayed onto the reviewed tip before its validation, so the delivered history stays linear. Quick focused checks run in each leaf. Heavy suites run once after T-08.
+Table order is the delivery order and a valid sequential order. The specifications 050 to 054 and 058 are merged. T-01 to T-06 share no file and use no module of the economic protocol, so they can start now and at the same time, each in its own worktree and at most five at once. T-07 joins the reviewed parts and starts after them. T-08 follows T-07, because both change `scripts/retro_review.py` and its suite. It adds the command, the workflow and all shared files. T-08 must not run while another specification changes the same shared files. Each finished leaf is replayed onto the reviewed tip before its validation, so the delivered history stays linear. Quick focused checks run in each leaf. T-09 was added after the review of T-07. It is written beside T-08 in its own worktree and replayed onto its reviewed tip. Heavy suites run once after T-09.
 
 Cross-repository dependencies: none
 
@@ -31,6 +32,7 @@ economics: structural-only
 | T-06 | leaf | S1=8, S2=1, S3=1, S4=false, S5=1 | Order and durability are one storage property with their own failure points. |
 | T-07 | leaf | S1=14, S2=1, S3=1, S4=false, S5=1 | All proofs of order need one journal and all parts, so they are accepted together. |
 | T-08 | leaf | S1=12, S2=1, S3=1, S4=false, S5=1 | The public boundary and all shared files have one owner. |
+| T-09 | leaf | S1=6, S2=1, S3=1, S4=false, S5=1 | One way of a trial between two registers, found while the later registry was planned against the finished operations. |
 
 ### Boundary Alternatives
 
@@ -49,20 +51,20 @@ economics: structural-only
 |---|---|---|
 | AC-01 | T-01, T-07 | T-07 |
 | AC-02 | T-01, T-07 | T-07 |
-| AC-03 | T-03, T-07 | T-07 |
+| AC-03 | T-03, T-07, T-09 | T-09 |
 | AC-04 | T-02, T-07 | T-07 |
-| AC-05 | T-01, T-07, T-08 | T-08 |
+| AC-05 | T-01, T-07, T-08, T-09 | T-09 |
 | AC-06 | T-02, T-07 | T-07 |
 | AC-07 | T-03, T-07 | T-07 |
-| AC-08 | T-03, T-07 | T-07 |
+| AC-08 | T-03, T-07, T-09 | T-09 |
 | AC-09 | T-05, T-07 | T-07 |
 | AC-10 | T-04, T-07 | T-07 |
 | AC-11 | T-01, T-07 | T-07 |
 | AC-12 | T-01, T-07 | T-07 |
-| AC-13 | T-03, T-07 | T-07 |
-| AC-14 | T-02, T-07 | T-07 |
+| AC-13 | T-03, T-07, T-09 | T-09 |
+| AC-14 | T-02, T-07, T-09 | T-09 |
 | AC-15 | T-01, T-07 | T-07 |
-| AC-16 | T-03, T-07 | T-07 |
+| AC-16 | T-03, T-07, T-09 | T-09 |
 | AC-17 | T-01, T-07 | T-07 |
 | AC-18 | T-04, T-07 | T-07 |
 
@@ -72,8 +74,8 @@ economics: structural-only
 |---|---|---|---|---|
 | depth-decision | T-01 | T-07 | INV-1 | T-07 |
 | sealed-assessment | T-02 | T-07 | INV-2 | T-07 |
-| trial-register | T-03 | T-07 | INV-3 | T-07 |
+| trial-register | T-03 | T-07, T-09 | INV-3 | T-09 |
 | audit-sample | T-04 | T-07 | INV-4 | T-07 |
 | scope-summary | T-05 | T-07 | INV-5 | T-07 |
-| review-journal | T-06 | T-07 | INV-6 | T-07 |
+| review-journal | T-06 | T-07, T-09 | INV-6 | T-09 |
 | review-operations | T-07 | T-08 | INV-7 | T-08 |
