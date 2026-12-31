@@ -405,16 +405,19 @@ def _budget_reasons(known: Register, budget: Json, added: Json | None) -> set[st
     return _applying(checks)
 
 
-def cohort_reasons(rows: Any, *, budget: Any, cap: Any) -> list[str]:
-    """Tell what the budget of a cohort refuses for a new trial with this cap.
+def cohort_reasons(rows: Any, *, budget: Any, cap: Any = None) -> list[str]:
+    """Tell what the budget of a cohort refuses for its trials, and for a new one with this cap.
 
-    `rows` are the known trials of the cohort. Amounts in another basis or unit are never compared.
+    `rows` are the known trials of the cohort. Amounts in another basis or unit are never
+    compared.
     """
     known = _register(rows).values()
     _check_amount(budget)
-    _check_amount(cap)
-    _refuse(not _number(cap), "a trial needs a positive cap")
-    amounts = [cap, *(row[name] for row in known for name in ("spent", "held"))]
+    amounts = [row[name] for row in known for name in ("spent", "held")]
+    if cap is not None:
+        _check_amount(cap)
+        _refuse(not _number(cap), "a trial needs a positive cap")
+        amounts.append(cap)
     if any(_basis(amount) != _basis(budget) for amount in amounts):
         return [BASIS_MISMATCH]
     total = sum(map(_number, amounts), Fraction(0))

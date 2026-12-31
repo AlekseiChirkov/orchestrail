@@ -437,6 +437,7 @@ class Answers(NamedTuple):
     active: list[Json]
     withdrawn: list[Json]
     expenses: list[Json]  # A withdrawn answer stays paid. The report counts equal copies once.
+    given: dict[str, int]  # The number of the record that has given each active answer last
 
 
 class Records:
@@ -474,6 +475,15 @@ class Records:
         """Return the body of the latest input of every event."""
         return {row.key: row.body for row in self.of("review_input")}
 
+    def kept_tasks(self) -> dict[str, str]:
+        """Return the first task that a decision of each event has named. The event keeps it."""
+        found: dict[str, str] = {}
+        for row in self.decisions():
+            decision = row.body["decision"]
+            if (task := decision["subject"]["task_id"]) is not None:
+                found.setdefault(decision["event_id"], task)
+        return found
+
     def cohort(self, digest: Any) -> Saved | None:
         return next((row for row in self.of("review_cohort")
                      if row.body["cohort_digest"] == digest), None)
@@ -499,9 +509,9 @@ class Records:
     def trials_left(self, event_id: str, finding_id: str, hypothesis_digest: str) -> int:
         """Return how many trials a saved hypothesis still permits for its finding.
 
-        Its number counts from the record that has stated it first. A later revision or input with
-        the same number renews nothing, and another number is a new statement. A trial that was
-        reserved or accepted since then is used, unless it was released.
+        Each statement of its number counts from its own record, and the smallest rest holds. So
+        a later one can lower the limit and never raise it. A trial that was reserved or accepted
+        after a statement is used, unless it was released.
         """
         def is_about(body: Json) -> bool:
             return (body["event_id"], body["finding_id"], body["hypothesis_digest"]) == (
@@ -509,12 +519,10 @@ class Records:
 
         stated = [(row.number, row.body["hypothesis"]["remaining_trials"])
                   for row in self.of("review_hypothesis") if is_about(row.body)]
-        remaining = stated[-1][1]
-        first = next((number for number, value in reversed(stated) if value != remaining), 0)
-        first = min(number for number, _ in stated if number > first)
-        used = {row.key for row in self.of("trial_reservation")
-                if is_about(row.body) and row.number > first}
-        return remaining - sum(self.register[name]["state"] != "released" for name in used)
+        used = [row.number for row in self.of("trial_reservation")
+                if is_about(row.body) and self.register[row.key]["state"] != "released"]
+        return min(remaining - sum(later > number for later in used)
+                   for number, remaining in stated)
 
     def seal(self, key: str) -> Json | None:
         saved = self.last("critic_seal", key)
@@ -551,44 +559,52 @@ class Records:
 
     def answers(self, audit_id: str) -> Answers:
         active: dict[str, Json] = {}
+        given: dict[str, int] = {}
         withdrawn, paid = [], []
         for saved in self.of("audit_answer", audit_id):
             body = saved.body
             paid += body["expenses"]
             if body["answer"] is not None:
                 active[body["answer_digest"]] = body["answer"]
+                given[body["answer_digest"]] = saved.number
             else:
                 answer = active.pop(body["withdrawn"])
                 withdrawn.append({
                     "case": answer["case"], "depth": answer["depth"]["value"],
                     "answer_digest": body["withdrawn"], "confirmed_by": body["confirmed_by"],
                     "recorded_at": saved.time})
-        return Answers([*active.values()], withdrawn, paid)
+        return Answers([*active.values()], withdrawn, paid, given)
 
     def audit_misses(self) -> list[Json]:
         """Return every confirmed answer that is deeper than its judgment and opens the event.
 
-        It does so until a later input revision of the event has a decision. It does not matter
-        whether the audit counts the answer, because its confirmation is enough to look again.
+        Only a decision about a later input ends this: one that was saved after the answer, or an
+        earlier one that is at least as deep. It does not matter whether the audit counts the
+        answer, because its confirmation is enough to look again.
         """
         judged = {audit.judgment_id(*decided_key(row)[:3]): row.body["decision"]
                   for row in self.decisions()}
-        reviewed: dict[str, int] = {}
-        for decision in judged.values():
-            event = decision["event_id"]
-            reviewed[event] = max(decision["input_revision"], reviewed.get(event, 0))
+
+        def is_reviewed(decision: Json, depth: int, given: int) -> bool:
+            return any(
+                later["event_id"] == decision["event_id"]
+                and later["input_revision"] > decision["input_revision"]
+                and (row.number > given or later["depth"] >= depth)
+                for row in self.decisions() for later in [row.body["decision"]])
+
         rows = []
         for drawn in self.of("audit_draw"):
             cases = {row["draw"]: judged[row["judgment_id"]]
                      for row in drawn.body["draw"]["cases"]}
-            for answer in self.answers(drawn.key).active:
+            known = self.answers(drawn.key)
+            for answer in known.active:
                 decision, depth = cases[answer["case"]], answer["depth"]["value"]
+                digest = contract.content_id(answer)
                 if (answer["confirmation_digest"] is not None and depth is not None
                         and depth > decision["depth"]
-                        and reviewed[decision["event_id"]] == decision["input_revision"]):
+                        and not is_reviewed(decision, depth, known.given[digest])):
                     rows.append({
-                        "audit_id": drawn.key, "case": answer["case"],
-                        "answer_digest": contract.content_id(answer),
+                        "audit_id": drawn.key, "case": answer["case"], "answer_digest": digest,
                         **{name: decision[name] for name in (
                             "event_id", "input_revision", "finding_id")},
                         "judged_depth": decision["depth"], "depth": depth})
@@ -723,6 +739,7 @@ class Subject(NamedTuple):
     facts: Json
     reason: str | None  # Why it is not known completely
     results: set[str]  # The results that belong to it
+    moved: list[Json]  # The row of `moved_tasks` about this event, if there is one
 
 
 class Operation(NamedTuple):
@@ -872,13 +889,16 @@ class Call:
     # Facts of the present
 
     def subject(self, event_id: str) -> Subject:
-        """Return the present subject of an event, and why it is not known completely."""
+        """Return the present subject of an event, and why it is not known completely.
+
+        A notice whose task was decided once keeps this task, wherever its result is linked now.
+        """
         events = read_events(self.policy["registry"], self.project)
         subject = {"kind": "closure", "event_id": event_id, "version": 1, "task_id": None,
                    "closure": "unknown", "delivery": "unknown", "parent": "unknown",
                    "evidence_digest": None}
         if events["reason"] is not None:
-            return Subject(subject, events["reason"], set())
+            return Subject(subject, events["reason"], set(), [])
         found = events["value"]
         links = found["links"]
         rows = [row for row in found["closures"] if row["event_id"] == event_id]
@@ -886,17 +906,31 @@ class Call:
             facts = closure_facts(rows[-1], found["clock"])
             return Subject({**subject, **facts}, None, {
                 link["result_id"] for link in links
-                if None is not link["task_id"] == facts["task_id"]})
+                if None is not link["task_id"] == facts["task_id"]}, [])
         signal = next((row for row in found["notices"] if row["event_id"] == event_id), None)
         if signal is None:
-            return Subject(subject, SUBJECT_UNKNOWN, set())
-        return Subject({**subject, **_signal_facts(signal, links)}, None,
-                       {signal["key"]["result_id"]})
+            return Subject(subject, SUBJECT_UNKNOWN, set(), [])
+        facts = _signal_facts(signal, links)
+        kept = self.records.kept_tasks().get(event_id, facts["task_id"])
+        return Subject({**subject, **facts, "task_id": kept}, None,
+                       {signal["key"]["result_id"]},
+                       self.moved_tasks({**found, "notices": [signal]}))
+
+    def moved_tasks(self, events: Json) -> list[Json]:
+        """Return every notice that keeps a task while the registry does not link it to this one.
+
+        The event ID of a finish names its task, so only the task of a notice can change.
+        """
+        kept = self.records.kept_tasks()
+        rows = [{"event_id": row["event_id"], "task_id": kept[row["event_id"]],
+                 "registry_tasks": sorted(filter(None, linked_tasks(row, events["links"])))}
+                for row in events["notices"] if row["event_id"] in kept]
+        return [row for row in rows if row["registry_tasks"] != [row["task_id"]]]
 
     def is_current(self, body: Json) -> bool:
         """Tell whether an input is still the latest one about an unchanged subject."""
         event_id = body["input"]["subject"]["event_id"]
-        subject, reason, _ = self.subject(event_id)
+        subject, reason, *_ = self.subject(event_id)
         if reason not in (None, SUBJECT_UNKNOWN):
             raise Stop("inconclusive", reason)
         latest = self.records.of("review_input", event_id)[-1].body
@@ -990,10 +1024,14 @@ def closure_facts(row: Json, clock: str) -> Json:
             "evidence_digest": row["proof_digest"]}
 
 
+def linked_tasks(signal: Json, links: list[Json]) -> set[str | None]:
+    return {link["task_id"] for link in links
+            if link["result_id"] == signal["key"]["result_id"]}
+
+
 def notice_task(signal: Json, links: list[Json]) -> str | None:
     """Return the task of a provisional notice if exactly one is linked."""
-    tasks = {link["task_id"] for link in links
-             if link["result_id"] == signal["key"]["result_id"]}
+    tasks = linked_tasks(signal, links)
     return tasks.pop() if len(tasks) == 1 else None
 
 

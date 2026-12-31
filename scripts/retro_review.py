@@ -37,14 +37,29 @@ Whatever was decided before, these facts hold back every summary of their task:
 - `input_not_decided`: the latest input of an event has a finding without any decision.
   `conclude` ends it, or a further input if the closure has changed since.
 - `audit_miss_confirmed`: a confirmed audit answer is deeper than the judgment of the event.
-  `status` and `scan` list it in `audit_misses` and its event among the open ones, until a later
-  input revision of the event has a decision or the answer is withdrawn. The audited judgment and
-  a saved summary stay as they are.
-- `review_missing`, beside the cases of a finish: a notice was taken without a task, and the
-  registry now links it to this one. `scan` lists it until an input with the task is decided, so
-  its known cost is never left out in silence. A notice that is linked to no task, or to several,
-  stays in `unassigned` beside the summary. A notice that was already decided for one task stays
-  with it if the registry links another one later.
+  `status` and `scan` list it in `audit_misses` and its event among the open ones. It ends when
+  the answer is withdrawn or when a later input revision of the event is decided after it. A
+  later input that was decided before ends it only if its judgment is at least as deep. The
+  audited judgment and a saved summary stay as they are.
+- `review_missing`, beside the cases of a finish: a notice was taken without a task or with
+  another one, no decision has named a task, and the registry now links it to this one. `scan`
+  lists it until an input with the task is decided, so its known cost is never left out in
+  silence.
+
+An event keeps the first task that a decision has named. The event ID of a finish names its task,
+so this matters for notices only. A later input takes this task and not a later link of the
+registry, because two task names in the decisions of one event are a conflict that no review can
+end. `intake`, `scan` and `summarize` name such an event in `moved_tasks`, with its task and with
+`registry_tasks`, the tasks that the registry links now. A summary does so for every event of one
+of its tasks on either side. Its cost is counted for the task that it keeps. A journal that
+already has decisions of one event for two tasks stays as it is: `scan` lists the event while the
+registry does not link it to the first one, and no summary with either task is issued. It is
+refused as `task_unlisted`, or as `conflict_open` if it has both tasks.
+
+`unassigned` beside a summary names every event that was taken and belongs to no single task: no
+decision has named one, and its latest input names none, or the registry now links it to none or
+to several. This does not depend on a decision about it, so its cost and its findings are in no
+summary, but they are never missing in silence.
 
 Only the latest input of an event is decided, with one exception. If a trial opens a finding
 again that the latest input does not name, `seal`, `disclose`, `propose` and `conclude` accept the
@@ -63,16 +78,21 @@ stated loss.
 
 An input that was decided without a critic takes no seal any more, and `seal` refuses it with
 `decision_exists`. The review of a critic needs a further input revision. Only a finding that the
-latest input does not name can still get a seal, which its next hypothesis needs. A repeated
-conclusion that differs only in `duration_ms` returns the first record.
+latest input does not name can still get a seal, which its next hypothesis needs. `conclude`
+without `without_critic` refuses it with the same reason. A repeated conclusion that differs only
+in `duration_ms` returns the first record. So does one that differs in `without_critic` if the
+decision has a seal, because the flag changes nothing there.
 
 Two more limits hold for a new trial beside the shared budget. `cohort_budget_exhausted`: the cap
 together with everything that the trials of the frozen cohort have spent or hold exceeds the budget
 of the cohort. It ends when a hold becomes free, or with a smaller cap. `basis_mismatch` names a
 budget of the cohort that cannot be compared. `hypothesis_trials_exhausted`: `remaining_trials` is
 the number of trials that may still follow when the hypothesis is saved, and that many were
-reserved since. A later revision with the same number renews nothing. One with another number is a
-new statement. A released trial is not counted, and an accepted one is.
+reserved since. Every statement about the same hypothesis stays in force, so a later revision can
+lower the limit and never raise it. The way on is a changed hypothesis. A released trial is not
+counted, and an accepted one is. `start_trial` compares what the trials of the cohort have spent
+and hold with its budget again, because another trial can have cost more than its cap since. A
+release ends this.
 
 A repeated hypothesis gives no new reservation. An own one needs the budget, and each one needs
 every check that the present nature of the finding asks for. A trial that is already reserved,
@@ -115,6 +135,10 @@ Limits, because the records cannot show it:
 - A row that came from another register is never started here. Two registers that both reserved
   the same trial themselves can each start it, unless the first one is taken over in order.
 - A confirmed older reserved copy can bring back a released trial.
+- The budget of a cohort belongs to its record. A later input can name another cohort that was
+  frozen before the first input of the event, also one with equal content under another ID, and
+  then has the budget of that one. A cohort that was frozen later never replaces it, so an event
+  whose cohort has a budget in the wrong unit gets no trial. `conclude` still works there.
 - A row that was only imported names neither its cohort nor its hypothesis. So the limits of both
   count the trials that were reserved or accepted here, and only the shared budget counts all.
 - An experiment is saved as a whole, so one that exceeds the size of a record is refused.
@@ -291,6 +315,7 @@ def _scan(call: Call) -> Json:
 
     return {"clock": clock, "undecided_results": results.undecided_results(call),
             "audit_misses": call.records.audit_misses(),
+            "moved_tasks": call.moved_tasks(events["value"]),
             "closures": listed([row for row in closures if row["state"] != "superseded"]),
             "signals": listed(signals)}
 
@@ -298,14 +323,11 @@ def _scan(call: Call) -> Json:
 def _late_notices(call: Call, events: Json) -> dict[str, str]:
     """Return each notice whose present task is unknown to the journal, with this task.
 
-    A notice that was decided for another task is left out, because a second task name would be a
-    conflict that no later review can end.
+    A notice that was decided for a task is left out, because it keeps this one.
     """
-    inputs = call.records.latest_inputs()
-    decided = {row.body["decision"]["event_id"] for row in call.records.decisions()
-               if row.body["decision"]["subject"]["task_id"] is not None}
+    inputs, kept = call.records.latest_inputs(), call.records.kept_tasks()
     tasks = {row["event_id"]: records.notice_task(row, events["links"])
-             for row in events["notices"] if row["event_id"] in inputs.keys() - decided}
+             for row in events["notices"] if row["event_id"] in inputs.keys() - kept.keys()}
     return {event: task for event, task in tasks.items() if task is not None
             and task != inputs[event]["input"]["subject"]["task_id"]}
 
@@ -365,6 +387,7 @@ class _Draft(NamedTuple):
     read: records.Sources
     cohort: Saved | None
     reason: str | None  # Why the subject is not known completely
+    moved: list[Json]  # Where the registry links the event, if it keeps another task
 
 
 def _draft_input(call: Call, event_id: Any, input_revision: Any, observations: Any, sources: Any,
@@ -382,16 +405,19 @@ def _draft_input(call: Call, event_id: Any, input_revision: Any, observations: A
         "policy_digest": call.policy_digest}
     cohort = call.records.cohort(cohort_digest)
     _warn_critical(call, record, cohort and cohort.body["cohort"])
-    return _Draft(record, read, cohort, subject.reason)
+    return _Draft(record, read, cohort, subject.reason, subject.moved)
 
 
 @_operation("review_input", warns_first=True)
 def _intake(call: Call, event_id: Any = None, input_revision: Any = None,
             observations: Any = None, sources: Any = None, cohort_digest: Any = None,
             draft_digest: Any = None, forecast_link: Any = None) -> Json:
-    """Derive an input from the registry and its sources, and select the depth of each finding."""
+    """Derive an input from the registry and its sources, and select the depth of each finding.
+
+    `moved_tasks` beside the record tells whether the registry names another task now.
+    """
     try:
-        record, read, saved_cohort, reason = _draft_input(
+        record, read, saved_cohort, reason, moved = _draft_input(
             call, event_id, input_revision, observations, sources, cohort_digest, draft_digest)
     except (ValueError, RecursionError):
         _warn_readable(call, event_id, observations, sources)
@@ -409,15 +435,16 @@ def _intake(call: Call, event_id: Any = None, input_revision: Any = None,
     inputs = contract.content_id([record["subject"], read.facts, read.digests])
     if saved := _saved_revision(call, "review_input", event_id, input_revision, event_id, request,
                                 inputs):
-        return saved
+        return {**saved, "moved_tasks": moved}
     _require_new_input(call, event_id, saved_cohort, cohort_digest, forecast_link)
     cohort = saved_cohort and saved_cohort.body["cohort"]
     packet = assessment.facts_packet(record, cohort)
-    return _append(
+    return {**_append(
         call, "review_input", event_id, request=request, inputs=inputs, input=record,
         input_digest=contract.content_id(record), sources=read.digests,
         triage=triage.triage(record, cohort), packet=packet,
-        packet_digest=contract.content_id(packet), forecast_link=forecast_link)
+        packet_digest=contract.content_id(packet), forecast_link=forecast_link),
+        "moved_tasks": moved}
 
 
 # Notices
@@ -686,12 +713,15 @@ def _require_undecided(call: Call, *decision: Any) -> None:
            DECISION_EXISTS)
 
 
+def _cohort_reasons(call: Call, cohort: str, cap: Json | None = None) -> list[str]:
+    return trials.cohort_reasons(
+        call.records.cohort_trials(cohort), cap=cap,
+        budget=call.records.cohort(cohort).body["cohort"]["budget"])
+
+
 def _require_limits(call: Call, event_id: str, finding_id: str, plan: Json) -> None:
     """Refuse a new trial that its cohort cannot pay or that its hypothesis does not permit."""
-    cohort = plan["cohort_digest"]
-    reasons = trials.cohort_reasons(
-        call.records.cohort_trials(cohort), cap=plan["cap"],
-        budget=call.records.cohort(cohort).body["cohort"]["budget"])
+    reasons = _cohort_reasons(call, plan["cohort_digest"], plan["cap"])
     if call.records.trials_left(event_id, finding_id, plan["hypothesis_digest"]) <= 0:
         reasons.append(HYPOTHESIS_EXHAUSTED)
     refuse(bool(reasons), *reasons)
@@ -808,6 +838,8 @@ def _start_trial(call: Call, trial_id: Any, grant: Any) -> Json:
     elif answer["status"] == "done":
         refuse(not is_current, SIGNAL_VANISHED)
         _require_start(call, body, reserved, grant)
+        reasons = _cohort_reasons(call, reserved.body["plan"]["cohort_digest"])
+        refuse(bool(reasons), *reasons)
     return _change(call, "trial_start", answer, budget, grant=grant,
                    request=contract.content_id([trial_id, grant]))
 
@@ -912,7 +944,8 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
 
     This is the latest input. Only a finding that it does not name, and that a trial has opened
     again, is decided with the last input that names it.
-    A repeat returns the saved decision, whatever time it has measured itself.
+    A repeat returns the saved decision, whatever time it has measured itself, and with a seal
+    also whatever it says about a missing critic.
     """
     statement = {"finding_id": finding_id, "cause": cause, "remedy": remedy,
                  "across_projects": across_projects,
@@ -927,11 +960,21 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
     call.require_open(event_id)
     revision = case.hypothesis and case.hypothesis["revision"]
     name = contract.content_id([event_id, input_revision, finding_id, revision])
+
+    def request(is_without_critic: bool) -> str:
+        return contract.content_id([
+            event_id, input_revision,
+            {**statement, "used_inputs": sorted(statement["used_inputs"])}, duration_ms,
+            is_without_critic])
+
     if saved := call.records.last("review_decision", name):
         decision = saved.body["decision"]
-        # The seal has come after this decision, so it can only belong to the next one.
-        refuse(case.seal is not None and decision["seal_digest"] is None, DECISION_EXISTS)
+        # A decision without a critic is no answer to a call that has or expects a seal.
+        refuse(decision["seal_digest"] is None and (
+            case.seal is not None or not without_critic), DECISION_EXISTS)
         duration_ms = decision["duration_ms"]["value"]
+        if decision["seal_digest"] is not None:
+            without_critic = saved.body["request"] == request(True)
     else:
         call.require_decidable_input(event_id, input_revision, finding_id, is_new=True)
         refuse(case.seal is None and not without_critic, records.SEAL_MISSING)
@@ -948,9 +991,7 @@ def _conclude(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
         "result": row.result}) for row in found.judged if row.result]
     return _save(
         call, "review_decision", name, event_id, *judged,
-        request=contract.content_id([
-            event_id, input_revision, {**statement, "used_inputs": sorted(
-                statement["used_inputs"])}, duration_ms, without_critic]),
+        request=request(without_critic),
         inputs=contract.content_id([facts, others]), decision=decision,
         decision_digest=contract.content_id(decision), conclusion=conclusion,
         other_trials=others,
@@ -1013,9 +1054,9 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
                receipts: Any) -> Json:
     """Issue the next summary of a scope, and name beside it what it cannot show.
 
-    `unassigned` are events that were decided without a known task. `undecided` are the open
-    findings of the scope, also of a finding whose earlier decision a new hypothesis revision has
-    reopened.
+    `unassigned` are events that belong to no single task. `moved_tasks` are events of the scope
+    that keep one task while the registry links them otherwise. `undecided` are the open findings
+    of the scope, also of a finding whose earlier decision a new hypothesis revision has reopened.
     `undecided_results` are the trials of the scope that no decision settles, each with its gap.
     A loss in one of them, an open conflict and a replaced result each hold back a summary while
     the last decision of their finding is a success. An undecided finding of a latest input, a
@@ -1035,16 +1076,19 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
     decisions = [row.body["decision"] for row in call.records.decisions()]
     events = {row["event_id"] for row in scope["closures"]} | {
         row["event_id"] for row in decisions if row["subject"]["task_id"] in inventory}
-    linked = _late_notices(call, reading["value"])
+    linked, kept = _late_notices(call, reading["value"]), call.records.kept_tasks()
     # An event also belongs to the scope if only its latest input or the registry names the task.
-    tasks = {event: task for event, task in (
-        *((event, body["input"]["subject"]["task_id"])
-          for event, body in call.records.latest_inputs().items() if event not in linked),
-        *((row["event_id"], row["subject"]["task_id"]) for row in decisions
-          if row["event_id"] in events),
-        *linked.items()) if task in inventory}
-    beside = {"unassigned": sorted({row["event_id"] for row in decisions
-                                    if row["subject"]["task_id"] is None} - events),
+    stated = {event: body["input"]["subject"]["task_id"]
+              for event, body in call.records.latest_inputs().items()}
+    tasks = {event: task for event, task in {**stated, **linked, **kept}.items()
+             if task in inventory}
+    present = {**stated, **{row["event_id"]: records.notice_task(row, reading["value"]["links"])
+                            for row in reading["value"]["notices"]}}
+    beside = {"unassigned": sorted(event for event, task in stated.items() if event not in kept
+                                   and None in (task, present[event])),
+              "moved_tasks": [row for row in call.moved_tasks(reading["value"])
+                              if not {row["task_id"], *row["registry_tasks"]}.isdisjoint(
+                                  inventory)],
               "undecided": [row for row in _undecided(call) if row["event_id"] in tasks],
               "undecided_results": [row for row in results.undecided_results(call)
                                     if row["event_id"] in events]}
