@@ -16,9 +16,12 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   trial has an unknown value in place of the adverse one, such as `safeguard_unknown` for
   `safeguard_worse`. Beside a success the verdict can then rise, so the caller must keep
   every finished report and not only the last one.
-- Projects, authorities and holdout families of replications are compared in the order of the
-  replication IDs. When they overlap, fewer successes can count than in the best selection,
-  never more. Another state of one row can then let two later ones count.
+- Replications are judged in the order of their IDs. Two are in conflict when they share a
+  project, an authority or a holdout family, or when the history of either one names the
+  family of the other. A row in conflict with a counted one is excluded, so the counted rows
+  are always independent of each other. When one row is in conflict with several, fewer
+  successes can count than in the best selection, never more. Another naming or another state
+  of one row can then change how many count.
 - Zero accepted results fail a series only with complete evidence. Otherwise it is
   inconclusive, which permits just as little for that series. As a replication of another
   series such a report claims no failure any more, because it does not show the lack.
@@ -517,12 +520,16 @@ def _is_dependent(row: Json, others: list[Json]) -> bool:
                                      for name in ("project_id", "authority_digest"))
 
 
-def _is_used_reserve(row: Json, counted: list[Json]) -> bool:
-    """Tell whether a counted trial or any earlier trial already had this holdout family."""
-    earlier = [*counted, row]
-    return (bool(row["prior_uses"])
-            or any(row["holdout_family"] == other["holdout_family"] for other in counted)
-            or any(row["holdout_family"] in (other["earlier_families"] or ()) for other in earlier))
+def _is_used_reserve(row: Json, subject: Json, counted: list[Json]) -> bool:
+    """Tell whether the holdout of a row was used, or the row used that of a counted trial.
+
+    A replication can follow the subject, so its history may name the family of the subject.
+    """
+    family, earlier = row["holdout_family"], row["earlier_families"] or ()
+    return (bool(row["prior_uses"]) or family in earlier
+            or any(family == other["holdout_family"] or family in other["earlier_families"]
+                   for other in (subject, *counted))
+            or any(other["holdout_family"] in earlier for other in counted))
 
 
 def _applying(checks: dict[str, bool]) -> set[str]:
@@ -548,7 +555,7 @@ def _judge_row(row: Json, subject: Json, counted: list[Json]) -> tuple[str, set[
     unusable = _applying({
         "project_not_independent": _is_dependent(row, used),
         "comparison_differs": row["comparison_digest"] != subject["comparison_digest"],
-        "holdout_used": _is_used_reserve(row, used),
+        "holdout_used": _is_used_reserve(row, subject, counted),
         "stage_not_replication": row["stage"] != "replication",
         "cells_unsupported": not set(subject["cells"]) <= set(row["cells"] or ())})
     return (_EXCLUDED, unusable) if unusable else (_SUCCESSFUL, set())

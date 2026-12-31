@@ -492,13 +492,22 @@ Some rules hold beside the digest. The candidate must be the same release, and p
 authority must be new. The `holdout.family` must be new too: a family that this series or a
 counted replication used gives `holdout_used`. A family that any earlier trial in the `history`
 of this series, of a counted replication or of the replication itself used gives `holdout_used`
-too. Families are compared by their ID, so one reserve
-needs one ID everywhere.
+too, and so does a replication whose own history names the family of a counted replication. It
+may name the family of this series in its own history. Families are compared by their ID, so
+one reserve needs one ID everywhere.
+
+Two replications are in conflict when they share a project, an authority or a family, or when
+the history of either one names the family of the other. Replications are judged in the order of
+their IDs, and one in conflict with a counted one is excluded. So of two the one with the
+lowest `replication_id` counts, and all counted replications are independent of each other. When
+one is in conflict with several, another naming can change how many count.
 
 The ordinary release of a replication may differ from the one here. `portability` shows it for
 each replication as `control_digest`, and `facts.subject.control_digest` is the own one. A saving
-against a slower ordinary practice says less, and no gate checks this. Compare the two releases,
-the weights and the minimum of blocks before you rely on a replication.
+against a slower ordinary practice says less, and no gate checks this. The economy may differ
+too, and a looser one can turn a failed trial into a successful one. Compare the two releases,
+the weights, the minimum of blocks, the forecast, the reserve and the adverse cases of both plans
+before you rely on a replication.
 
 ## Limits
 
