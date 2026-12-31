@@ -933,6 +933,16 @@ class ReplacementTests(JournalFixture):
                 with self.subTest(name, is_healthy=is_healthy):
                     self.assertGreater(refused, 5)
 
+    def test_an_empty_replacement_looks_new_only_without_the_earlier_head(self) -> None:
+        first = self.append("key-1", second=1)
+        self.directory.rename(self.base / "moved")
+        self.directory.mkdir(mode=0o700)
+        self.assertEqual(self.append("key-1", second=1, head=first["head"]),
+                         {"status": "stale_head", "head": None})
+        self.assertEqual(tree(self.directory), {})
+        self.assertEqual(self.append("key-1", second=1), first)
+        self.assertEqual(first["status"], "appended")
+
     def test_a_directory_that_returns_was_the_only_one_in_use(self) -> None:
         for name, operation in self.OPERATIONS.items():
             self.fresh(f"{name} expected")
