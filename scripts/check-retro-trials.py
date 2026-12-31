@@ -550,6 +550,72 @@ class BudgetTests(TrialCase):
         self.assert_done(self.unresolved(rows, plan_id(waiting)), "unresolved", 1, 0)
 
 
+class AcceptanceTests(TrialCase):
+    """The rule for a reserved row of another register."""
+
+    def accept(self, rows: list[Json], plan: Json, **changes: Any) -> Json:
+        return trials.accept_reservation(rows, **{
+            "plan": plan, "signal": make_signal(), "grant": make_grant(plan),
+            "roles": make_roles(), "now": NOW, **changes})
+
+    def foreign(self, plan: Json, state: str = "reserved", **changes: Any) -> Json:
+        return make_row(plan_id(plan), state, **{"plan_digest": digest(plan), **changes})
+
+    def test_reserved_row_of_another_register_is_accepted_as_it_is(self) -> None:
+        plan = make_plan()
+        row, other = self.foreign(plan), make_row("other", "conflicted", spent=9)
+        answer = self.accept([other, row], plan)
+        self.assert_done(answer, "reserved", 5, 0)
+        self.assertEqual(answer["row"], row)
+
+    def test_every_other_state_is_refused_with_its_own_reason(self) -> None:
+        plan = make_plan()
+        for state, reason in (("started", "trial_started"), ("unresolved", "trial_unresolved"),
+                              ("settled", "trial_closed"), ("released", "trial_closed"),
+                              ("conflicted", "trial_conflict")):
+            row = self.foreign(plan, state)
+            with self.subTest(state):
+                self.assert_withheld(self.accept([row], plan), row, reason)
+        self.assert_withheld(self.accept([make_row("other", "reserved")], plan), None,
+                             "trial_unknown")
+
+    def test_own_row_is_not_accepted_a_second_time(self) -> None:
+        plan = make_plan()
+        row = self.admitted(plan)
+        self.assert_withheld(self.accept([row], plan), row, "duplicate_trial")
+
+    def test_row_must_have_the_plan_and_the_cap(self) -> None:
+        plan = make_plan()
+        for changes in ({"plan_digest": digest(with_fresh_copies(plan))},
+                        {"cap": money(4), "held": money(4)}, {"cap": money(6), "held": money(6)},
+                        {name: money(amount, "estimate") for name, amount in (
+                            ("cap", 5), ("held", 5), ("spent", 0))}):
+            row = {**self.foreign(plan), **changes}
+            with self.subTest(changes):
+                self.assert_withheld(self.accept([row], plan), row, "plan_mismatch")
+
+    def test_signal_grant_roles_and_plan_are_checked_as_at_an_admission(self) -> None:
+        plan = make_plan()
+        grant = make_grant(plan)
+        for changes in ({"signal": make_signal(current=None)}, {"grant": None},
+                        {"signal": make_signal(trial="none")},
+                        {"signal": make_signal(evidence_digest=None)},
+                        {"signal": make_signal(trial="safe_only")}, {"now": LATER},
+                        {"roles": make_roles(critic=None)},
+                        {"grant": {**grant, "operator": "author-1"}},
+                        {"grant": {**grant, "cap": money(4)}},
+                        {"grant": None, "signal": make_signal(current=False)}):
+            row = self.foreign(plan)
+            with self.subTest(changes):
+                expected = self.admit([], plan, **changes)["reasons"]
+                self.assertTrue(expected)
+                self.assert_withheld(self.accept([row], plan, **changes), row, *expected)
+        for shared_copy in (make_plan(isolation_digest=None), make_plan(factor="model")):
+            row = self.foreign(shared_copy)
+            self.assert_withheld(self.accept([row], shared_copy), row,
+                                 *self.admit([], shared_copy)["reasons"])
+
+
 class StateTableTests(TrialCase):
     """Every pair of a start state and a changing function."""
 
@@ -1242,6 +1308,10 @@ class InputTests(TrialCase):
         return {
             "admit": (trials.admit_trial, {"rows": [payer], "plan": plan,
                                            "signal": make_signal(), **authority}),
+            "accept": (trials.accept_reservation, {
+                "rows": [{**reserved, "origin": "register-b"}], "plan": plan,
+                "signal": make_signal(),
+                **{key: authority[key] for key in ("grant", "roles", "now")}}),
             "start": (trials.start_trial, {"rows": [reserved], "trial_id": name, **authority}),
             "release": (trials.release_trial, {"rows": [reserved], "trial_id": name,
                                                "proof_digest": sha("proof"), "reason": "unused"}),

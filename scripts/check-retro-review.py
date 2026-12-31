@@ -4439,6 +4439,276 @@ class SecondAnswerTests(AuditTests):
         self.done("record_audit", confirmed_by="owner-1", **withdrawal)
 
 
+class TakeoverTests(DisputeTests, RivalTests):
+    """A trial that another register has reserved is judged here if it was accepted in time."""
+
+    # The tests of the base classes run once.
+    locals().update({name: None for name in {*dir(DisputeTests), *dir(RivalTests)}
+                     if name.startswith("test_")})
+
+    def hand_over(self, stage: str = "proposed", **changes: Any) -> Json:
+        """Give the register away and import a trial that the other one has reserved since."""
+        self.at_stage(stage)
+        self.policy = make_policy(self.base, trial_budget=make_budget(revision=2, max_trials=0))
+        self.assertTrue(self.done("export_trials")["is_final"])
+        return self.take_reserved(self.trial_parts(**changes))
+
+    def reserved_elsewhere(self, trial: Json) -> Json:
+        roles = {name: name for name in ("critic", "coordinator", "author")}
+        return trials.admit_trial(
+            [], budget=make_budget(), plan=trial["plan"], grant=trial["grant"], roles=roles,
+            signal={"trial": "eligible", "current": True, "evidence_digest": sha("signal")},
+            now=later(50))["row"]
+
+    def take_reserved(self, trial: Json, **changes: Any) -> Json:
+        self.kept["trial"] = trial
+        row = {**self.reserved_elsewhere(trial), **changes}
+        self.done("import_trials", rows=[row], origin="register-b")
+        return row
+
+    def run_elsewhere(self, row: Json, settlement: Json) -> tuple[Json, Json]:
+        """Return the started and the settled row of the other register."""
+        started = {**row, "state": "started"}
+        return started, trials.settle_trial([started], reason=None, **{
+            name: value for name, value in settlement.items() if name != "outcome"})["row"]
+
+    def confirm(self, row: Json) -> None:
+        """Import a later copy of a trial and confirm it."""
+        answer = self.done("import_trials", rows=[row], origin="register-b")
+        self.assertEqual(answer["conflicted"], [row["trial_id"]])
+        self.rule(row)
+
+    def test_accepted_trial_is_judged_like_an_own_one(self) -> None:
+        self.at_stage("settled")
+        own = self.conclude()
+        for is_start_shown in (False, True):
+            with self.subTest(is_start_shown=is_start_shown):
+                row = self.hand_over()
+                trial = self.kept["trial"]
+                self.done("reserve_trial", **trial)
+                parts = self.settlement_parts(trial)
+                started, settled = self.run_elsewhere(row, parts)
+                for copied in (started, settled) if is_start_shown else (settled,):
+                    self.confirm(copied)
+                    self.refused("start_trial", "trial_not_local", **self.start_parts(trial))
+                self.done("settle_trial", **parts)
+                self.unchanged("settle_trial", **parts)
+                found = self.conclude()
+                self.assertEqual(found["decision"]["status"], "conditional_success")
+                self.assertEqual(found["conclusion"], own["conclusion"])
+                self.assertEqual({**found["decision"], "follow_up_by": None},
+                                 {**own["decision"], "follow_up_by": None})
+
+    def test_accepted_replication_in_another_project_supports_a_general_claim(self) -> None:
+        self.at_stage("proposed")
+        first = self.trial_parts(authorization_digest=AUTHORITY)
+        self.run_trial(first, self.settlement_parts(first))
+        self.policy["trial_budget"] = make_budget(revision=2, max_trials=0)
+        second = self.trial_parts("2", task="fresh task", role="replication",
+                                  project_id="project-2", authorization_digest=sha("authority 2"))
+        row = self.take_reserved(second)
+        self.done("reserve_trial", **second)
+        parts = self.settlement_parts(second, "2")
+        self.confirm(self.run_elsewhere(row, parts)[1])
+        self.done("settle_trial", **parts)
+        self.assertEqual(self.conclude(across_projects=True)["decision"]["status"],
+                         "supported_candidate")
+
+    def test_only_a_reserved_row_of_the_same_plan_and_cap_is_accepted(self) -> None:
+        ended = {"held": money(0), "outcome_digest": sha("outcome")}
+        for name, changes, reason in (
+                ("started", {"state": "started"}, "trial_started"),
+                ("unresolved", {"state": "unresolved", "outcome_digest": sha("lost")},
+                 "trial_unresolved"),
+                ("settled", {"state": "settled", **ended}, "trial_closed"),
+                ("released", {"state": "released", **ended}, "trial_closed"),
+                ("conflicted", {"state": "conflicted"}, "trial_conflict"),
+                ("other plan", {"plan_digest": sha("another plan")}, "plan_mismatch"),
+                ("other hold", {"cap": money(4), "held": money(4)}, "plan_mismatch")):
+            with self.subTest(name):
+                self.at_stage("proposed")
+                self.take_reserved(self.trial_parts(), **changes)
+                self.refused("reserve_trial", reason, **self.kept["trial"])
+        self.hand_over()
+        self.done("reserve_trial", **self.kept["trial"])
+
+    def test_every_guard_of_an_own_reservation_refuses_alone(self) -> None:
+        def closed_cohort() -> None:
+            self.do("record_cohort", cohort=make_cohort(stop_rule="Never."))
+
+        def closed_event() -> None:
+            name, parts = self.closing()
+            self.do(name, **parts)
+
+        def no_budget() -> None:
+            self.policy["trial_budget"] = None
+
+        def disabled() -> None:
+            self.policy["enabled"] = False
+
+        def nothing() -> None:
+            pass
+
+        grant = self.at_stage("reserved")["trial"]["grant"]
+        for name, change, reason, parts in (
+                ("closure changed", lambda: self.register(
+                    proof(corrections=(closures.correction("defect"),))), "signal_vanished", {}),
+                ("finding vanished", lambda: self.next_input(observation(value="10")),
+                 "signal_vanished", {}),
+                ("earlier input", self.next_input, "signal_vanished", {}),
+                ("other hypothesis", lambda: self.done(
+                    "propose", **self.key("finding-1"), hypothesis=self.changed()),
+                 "hypothesis_missing", {}),
+                ("decided", self.conclude, "decision_exists", {}),
+                ("closed event", closed_event, "key_conflicted", {}),
+                ("closed cohort", closed_cohort, "key_conflicted", {}),
+                ("no budget", no_budget, "budget_missing", {}),
+                ("disabled", disabled, "policy_disabled", {}),
+                ("no grant", nothing, "grant_missing", {"grant": None}),
+                ("other grant", nothing, "grant_mismatch", {"grant": {**grant, "cap": money(4)}}),
+                ("late", nothing, "grant_expired", {"grant": {**grant, "expires_at": later(1)}}),
+                ("not separate", nothing, "operator_not_separate",
+                 {"grant": {**grant, "operator": "critic"}})):
+            with self.subTest(name):
+                self.hand_over()
+                change()
+                self.refused("reserve_trial", reason, **{**self.kept["trial"], **parts})
+        self.hand_over()
+        self.done("reserve_trial", **self.kept["trial"])
+
+    def test_plan_and_question_are_checked_as_for_an_own_trial(self) -> None:
+        self.hand_over()
+        trial = self.trial_parts(task="shared copies", role="replication")
+        row = self.reserved_elsewhere(trial)
+        trial["plan"]["isolation_digest"] = None
+        trial["grant"] = make_grant(trial["plan"])
+        self.done("import_trials", origin="register-b",
+                  rows=[{**row, "plan_digest": content_id(trial["plan"])}])
+        self.refused("reserve_trial", "copies_not_isolated", **trial)
+
+        self.hand_over("reserved", task="second task")
+        self.refused("reserve_trial", "original_exists", **self.kept["trial"])
+        self.done("reserve_trial", **{**self.kept["trial"], "role": "replication"})
+
+        self.at_stage("settled")
+        hypothesis = make_hypothesis(self.next_input(observation(nature="problem")))
+        key = self.key("finding-1", revision=2)
+        self.done("propose", **key, hypothesis=hypothesis)
+        trial = {**self.trial_parts(hypothesis=hypothesis, task="third task",
+                                    role="replication"), **key}
+        self.take_reserved(trial)
+        self.refused("reserve_trial", "check_missing", **trial)
+
+    def test_lost_guarantee_needs_a_safe_case_here_as_well(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(
+            sources=make_sources(coverage=unproven())))
+        name, seal = "safeguard:tester:tests:write-tests", make_seal(found["packet_digest"])
+        self.done("seal", **self.key(), seal=seal)
+        self.done("disclose", **self.key(), draft=DRAFT)
+        hypothesis = make_hypothesis(seal, **PROBLEM)
+        self.done("propose", **self.key(name), hypothesis=hypothesis)
+        trial = {**self.trial_parts(hypothesis=hypothesis), "finding_id": name}
+        self.take_reserved(trial)
+        self.refused("reserve_trial", "safe_case_missing", **trial)
+        self.done("reserve_trial", **{**trial, "grant": {
+            **trial["grant"], "safe_case": sha("safe case")}})
+
+    def test_accepted_reservation_uses_nothing_of_the_budget(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=8))
+        self.policy["trial_budget"] = make_budget(1, revision=2, max_trials=0)
+        self.take_reserved(self.trial_parts(task="second task", role="replication"))
+        before, exported = self.records(), self.done("export_trials")
+        shown = self.done("status")
+        answer = self.done("reserve_trial", **self.kept["trial"])
+        name = trial_name(self.kept["trial"]["plan"])
+        self.assertEqual(answer, {"row": self.rows()[name], "debt": None})
+        [added] = self.records()[len(before):]
+        self.assertEqual((added["record_kind"], added["key"], "rows" in added["body"]),
+                         ("trial_reservation", name, False))
+        self.assertEqual(self.done("export_trials"), exported)
+        self.assertEqual(self.done("status"), {**shown, "records": shown["records"] + 1})
+        self.refused("start_trial", "trial_not_local", **self.start_parts(self.kept["trial"]))
+        self.refused("reserve_trial", "budget_debt", "budget_exhausted", "trials_exhausted",
+                     **self.trial_parts(task="own task", role="replication"))
+
+    def test_equal_repeat_is_unchanged_and_other_content_is_a_conflict(self) -> None:
+        for change in ("role", "grant"):
+            with self.subTest(change):
+                self.hand_over()
+                trial, head = self.kept["trial"], self.head()
+                self.done("reserve_trial", expected_head=head, **trial)
+                self.unchanged("reserve_trial", expected_head=head, **trial)
+                other = {**trial, **({"role": "replication"} if change == "role" else {
+                    "grant": {**trial["grant"], "grant_id": "grant-2"}})}
+                answer = self.do("reserve_trial", **other)
+                self.assertEqual((answer["status"], answer["reasons"]),
+                                 ("conflict", ["record_conflict"]))
+                self.refused("reserve_trial", "key_conflicted", **trial)
+                [conflict] = self.done("status")["conflicts"]
+                self.assertEqual(conflict["record_kind"], "trial_reservation")
+                self.done("reconcile", **conflict, evidence_digest=sha("ruling"),
+                          reconciled_by="owner-1")
+                self.unchanged("reserve_trial", **trial)
+                self.assertEqual(len(self.records("trial_reservation")), 1)
+        self.policy["revision"] = 2
+        self.silent("reserve_trial", "inconclusive", "policy_changed", **trial)
+
+    def test_rival_that_changes_the_row_makes_the_call_refuse(self) -> None:
+        row = self.hand_over()
+        started = {**row, "state": "started"}
+        copied = "import_trials", {"rows": [started], "origin": "register-b"}
+        ruled = "reconcile_trial", {
+            "trial_id": row["trial_id"], "row_digest": trials.row_digest(started),
+            "evidence_digest": sha("ruling")}
+        for others, reason in (([copied], "trial_conflict"), ([copied, ruled], "trial_started"),
+                               ([self.release()], "trial_closed"),
+                               ([self.closing()], "key_conflicted")):
+            with self.subTest(reason):
+                self.hand_over()
+                self.refuses(self.meanwhile("reserve_trial", self.kept["trial"], *others), reason)
+                self.assertEqual(self.records("trial_reservation"), [])
+        self.hand_over()
+        equal = "reserve_trial", self.kept["trial"]
+        self.assertEqual(self.meanwhile(*equal, equal)["status"], "unchanged")
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_later_copies_follow_the_rules_of_every_trial(self) -> None:
+        row = self.hand_over()
+        trial = self.kept["trial"]
+        self.done("reserve_trial", **trial)
+        saved = read_tree(self.base)
+        started = {**row, "state": "started"}
+        self.done("import_trials", rows=[started], origin="register-b")
+        self.refused("reserve_trial", "trial_conflict", **trial)
+        self.refused("reconcile_trial", "trial_started", trial_id=row["trial_id"],
+                     row_digest=trials.row_digest(row), evidence_digest=sha("ruling"))
+        self.rule(started)
+        self.refused("reserve_trial", "trial_started", **trial)
+
+        write_tree(self.base, saved)
+        self.confirm(trials.release_trial([row], trial_id=row["trial_id"], reason="Not needed.",
+                                          proof_digest=sha("proof"))["row"])
+        self.refused("reserve_trial", "trial_closed", **trial)
+        self.take_reserved(self.trial_parts(task="second task"))
+        self.done("reserve_trial", **self.kept["trial"])
+        self.assertEqual(self.conclude()["decision"]["status"], "unresolved_investigation")
+
+    def test_seal_and_hypothesis_are_older_than_the_accepted_reservation(self) -> None:
+        self.at_stage("disclosed")
+        self.kept["hypothesis"] = make_hypothesis(self.kept["seal"])
+        trial = self.trial_parts()
+        self.take_reserved(trial)
+        self.refused("reserve_trial", "hypothesis_missing", **trial)
+        self.done("propose", **self.key("finding-1"), hypothesis=self.kept["hypothesis"])
+        self.done("reserve_trial", **trial)
+        order = [row["record_kind"] for row in self.records()]
+        self.assertLess(order.index("critic_seal"), order.index("review_hypothesis"))
+        self.assertLess(order.index("review_hypothesis"), order.index("trial_reservation"))
+        self.assertIn("is a statement of the other register", " ".join(review.__doc__.split()))
+
+
 class VerdictTableTests(ReviewCase):
     """Every row of the table of verdicts on a request that the economic view accepts."""
 
