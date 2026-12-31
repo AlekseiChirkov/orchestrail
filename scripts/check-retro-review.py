@@ -6231,6 +6231,61 @@ class DecisionReaderTests(EventTaskTests):
         self.assertIsNone(self.read(event_id=notice)["task_id"])
         self.link("task-1")
         self.assertEqual(self.holds(event_id=notice), (False, ["subject_changed"]))
+        # The event keeps no task yet, whatever the registry links now.
+        self.assertIsNone(self.read(event_id=notice)["task_id"])
+
+    def test_event_of_two_tasks_keeps_the_first_one_that_was_decided(self) -> None:
+        notice = self.two_tasks()
+        self.link("task-1")
+        self.take_notice(notice)
+        self.link("task-3")
+        self.assertEqual(self.read(event_id=notice)["task_id"], "task-1")
+        self.link("task-1", "task-3")
+        self.assertEqual(self.read(event_id=notice)["task_id"], "task-1")
+
+    def test_decision_of_a_vanished_finding_is_replaced_and_leaves_nothing_open(self) -> None:
+        self.at_stage("started")
+        self.conclude()
+        self.next_input(observation("finding-2"))
+        self.conclude("finding-2", input_revision=2)
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"]))
+        found = self.read()
+        self.assertEqual([row["finding_id"] for row in found["undecided_results"]], ["finding-1"])
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.conclude()
+        found = self.read()
+        self.assertEqual(self.holds(finding_id="finding-1"), (False, ["input_replaced"]))
+        self.assertEqual((found["undecided"], found["undecided_results"]), ([], []))
+
+    def test_second_finish_is_an_event_of_its_own(self) -> None:
+        self.at_stage("cohort")
+        reopened = (closures.correction("reopened"),)
+        self.register(proof(corrections=reopened))
+        self.take(observation())
+        self.conclude(without_critic=True)
+        second = event_name(generation=2)
+        self.assertEqual(self.register(proof(
+            closure="closure-2", finish="finish-2", created=1000)), second)
+        self.assertEqual(self.holds(), (True, []))
+        self.assertIn(second, [row["event_id"] for row in self.done("scan")["closures"]])
+        self.refused("decision", "input_missing", event_id=second)
+
+    def test_new_budget_makes_no_decision_present_but_a_summary_still_counts_it(self) -> None:
+        self.decided()
+        self.policy = make_policy(self.base, revision=2,
+                                  trial_budget=make_budget(120, revision=2))
+        self.assertEqual(self.holds(), (False, ["policy_changed"]))
+        found = self.done("summarize", **self.scope())["summary"]
+        self.assertEqual([row["finding_id"] for row in found["observations"]], ["finding-1"])
+
+    def test_notice_that_was_never_taken_is_shown_by_the_scan_only(self) -> None:
+        notice = self.two_tasks()
+        self.link("task-1")
+        found = self.done("summarize", **self.scope())
+        self.assertEqual((found["unassigned"], found["undecided"]), ([], []))
+        self.assertNotIn(notice, json.dumps(found))
+        self.assertIn(notice, [row["event_id"] for row in self.done("scan")["signals"]])
 
     def test_change_of_an_answer_changes_no_later_answer(self) -> None:
         self.decided()

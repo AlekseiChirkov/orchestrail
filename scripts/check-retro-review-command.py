@@ -2021,7 +2021,7 @@ class WorkflowTests(TextCase):
         self.assert_named(trial, "`release-trial` with proof that nothing began", "`nothing_ran`",
                           "`unresolved`", "works after the lease", "`not_pending`")
         guard = section(self.text, "## Guard")
-        self.assert_named(guard, "A stop after `claim`", "(../docs/FINALIZATION-EVENTS.md#start)",
+        self.assert_named(guard, "A stop after `claim`", "`$SOURCE_ROOT/docs/FINALIZATION-EVENTS.md#start`",
                           "If the repeat gives `stale_head`", "`unchanged` means", "`done` that")
         self.assert_named(self.text, "It cannot be renewed")
 
@@ -2038,7 +2038,7 @@ class WorkflowTests(TextCase):
         self.assert_named(
             section(self.text, "## Step 4 — Test one hypothesis"),
             "If another register has taken over, the end of this step replaces items 3 to 5.",
-            "(../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register)",
+            "`$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register`",
             "every trial, also one that was reserved here before the handover",
             "Never run `start-trial` or `release-trial` here",
             "`settle-trial` only for the equal settlement",
@@ -2065,16 +2065,29 @@ class WorkflowTests(TextCase):
             self.assertNotIn(name, self.text)
         self.assert_links()
 
+    def test_every_document_is_found_from_an_installed_copy(self) -> None:
+        self.assertNotIn("](", self.text)
+        found = re.findall(r"`\$SOURCE_ROOT/(docs/[A-Z-]+\.md)(?:#([a-z0-9-]+))?`", self.text)
+        self.assertGreaterEqual(len(found), 5)
+        self.assertEqual(self.text.count("docs/"), len(found))
+        for name, anchor in found:
+            with self.subTest(name, anchor=anchor):
+                headings = re.findall(r"(?m)^#+ (.*)$", (ROOT / name).read_text(encoding="utf-8"))
+                self.assertIn(anchor, {"", *(re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(
+                    " ", "-") for heading in headings)})
+
     def test_every_dead_end_has_its_way_on(self) -> None:
         self.assert_named(section(self.text, "## Guard"),
-                          "(../docs/RETROSPECTIVE-REVIEW.md#reason-codes)", "`clock_earlier`")
+                          "`$SOURCE_ROOT/docs/RETROSPECTIVE-REVIEW.md#reason-codes`",
+                          "`clock_earlier`")
         self.assert_named(section(self.text, "## Roles"), "`decision_exists`",
                           "take the next input revision")
         self.assert_named(section(self.text, "## Step 4 — Test one hypothesis"),
                           "`duplicate_trial`", "a changed hypothesis",
                           "`cohort_budget_exhausted`", "`hypothesis_trials_exhausted`")
         self.assert_named(section(self.text, "## Step 5 — Conclude and hand over"),
-                          "`trial_ids`", "`decision`", "`is_present`", "`audit_misses`")
+                          "`trial_ids`", "`decision`", "`is_present`", "`audit_misses`",
+                          "Before `summarize` run `scan`")
         self.assert_named(section(self.text, "## End early with a claimed event"),
                           "`reconcile-trial`")
 
@@ -2093,10 +2106,48 @@ class WorkflowTests(TextCase):
 
 class GuideTests(TextCase):
     path = GUIDE
+    # Examples that no block runs. They fit the records of the first example as they are printed.
+    LATER = (("rebut", "rebuttal"), ("propose", "hypothesis"), ("route", "notices"),
+             ("freeze-audit", "audit"))
+
+    def examples(self) -> list[tuple[str, str]]:
+        """Return the name and the text of every file that the guide lets a reader save."""
+        return re.findall(r"^Save this as `([a-z-]+)\.json`[^`]*(?:`[^`]+`[^`]*)*?\n\n"
+                          r"```json\n(.*?)^```$", self.text, re.DOTALL | re.MULTILINE)
+
+    def test_every_printed_digest_is_the_one_of_its_content(self) -> None:
+        files = {name: json.loads(text) for name, text in self.examples()}
+        self.assertEqual(self.text.count("```json"), len(files))
+        plan, grant = files["trial"]["plan"], files["trial"]["grant"]
+        wanted = {
+            "event_id": {project.event_name("task-1")},
+            "cohort_digest": {content_id(files["cohort"]["cohort"])},
+            "draft_digest": {sha(files["draft"]["draft"])},
+            "seal_digest": {content_id(files["seal"]["seal"])},
+            "plan_digest": {content_id(plan), files["rows"]["rows"][0]["plan_digest"]},
+            "trial_id": {project.trial_name(plan), files["rows"]["rows"][0]["trial_id"]}}
+        # The run of the examples compares these two with the answers of the command.
+        run = {"packet_digest", "hypothesis_digest"}
+        # They name evidence, inputs or sessions of the reader, so no example has their content.
+        own = {"session_digest", "evidence_digest", "evidence_digests", "inputs", "input_digest",
+               "isolation_digest", "frozen_digest", "source_digest", "outcome_digest",
+               "proof_digest", "reported_digest", "confirmation_digest"}
+        found: dict[str, set[str]] = {}
+        for name, value in re.findall(r'"([a-z_]+)": \[?"([0-9a-f]{64})"', self.text):
+            found.setdefault(name, set()).add(value)
+        # No digest stands without a name, as a second entry of a list would.
+        self.assertEqual(len(re.findall(r'"[0-9a-f]{64}"', self.text)),
+                         len(re.findall(r'"[a-z_]+": \[?"[0-9a-f]{64}"', self.text)))
+        self.assertEqual(set(found) - run - own, set(wanted))
+        for name, values in wanted.items():
+            with self.subTest(name):
+                self.assertEqual(found[name], values)
+        self.assertEqual(grant["trial_id"], project.trial_name(plan))
+        self.assertEqual({files[name]["trial_id"] for name in ("settle", "nothing-ran", "release")},
+                         {grant["trial_id"]})
 
     def test_every_example_works_as_a_reader_would_run_it(self) -> None:
-        files = re.findall(r"^Save this as `([a-z-]+\.json)`[^`]*(?:`[^`]+`[^`]*)*?\n\n"
-                           r"```json\n(.*?)^```$", self.text, re.DOTALL | re.MULTILINE)
+        files = [(f"{name}.json", text) for name, text in self.examples()]
         blocks = re.findall(r"^```bash\n(.*?)^```$", self.text, re.DOTALL | re.MULTILINE)
         self.assertEqual(self.text.count("```json"), len(files))
         self.assertEqual({name for name, _ in files}, {
@@ -2111,11 +2162,18 @@ class GuideTests(TextCase):
             for name, content in files:
                 (work / name).write_text(content, encoding="utf-8")
             done = subprocess.run(
-                ["bash", "-c", "set -eu\n" + "\n".join(blocks)], cwd=work, capture_output=True,
+                ["bash", "-c", "set -eu\n" + "\n".join([*blocks, *(
+                    f"step {operation} {name}.json" for operation, name in self.LATER)])],
+                cwd=work, capture_output=True,
                 timeout=120, text=True, env={"PATH": f"{programs}:{os.defpath}",
                                              "ORCHESTRAIL_HOME": str(ROOT)})
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
-        *answers, digests = [json.loads(line) for line in done.stdout.splitlines()]
+        lines = [json.loads(line) for line in done.stdout.splitlines()]
+        answers, digests, later = lines[:10], lines[10], lines[11:]
+        self.assertEqual([(row["status"], row["reasons"]) for row in later],
+                         [("done", [])] * len(self.LATER))
+        self.assertEqual(json.loads(dict(files)["trial.json"])["plan"]["hypothesis_digest"],
+                         later[1]["result"]["hypothesis_digest"])
         grant = json.loads(dict(files)["trial.json"])["grant"]
         self.assertEqual(digests, {name: grant[name] for name in ("plan_digest", "trial_id")})
         self.assertEqual([(row["status"], row["reasons"]) for row in answers], [("done", [])] * 10)
@@ -2211,7 +2269,12 @@ class GuideTests(TextCase):
                          {*answer, *answer["decisions"][0]})
         self.assert_named(part, "`verified`", "`provisional`", "`critic_doubt`",
                           "is never the answer true", "disabled policy", "writes nothing",
-                          "`task_id`, `version`, `provisional`, `positive_allowed` and `gaps`")
+                          "`task_id`, `version`, `provisional`, `positive_allowed` and `gaps`",
+                          "`input_replaced`", "neither `undecided` nor `undecided_results` names",
+                          "is an event of its own", "a new budget revision",
+                          "nothing in the evidence has changed", "a new summary still counts")
+        self.assert_named(review.__doc__, "a new budget revision",
+                          "a new summary still counts", "nothing in the evidence has changed")
 
     def test_ways_on_and_limits_are_stated(self) -> None:
         self.assert_named(section(self.text, "## Trials and budget"),
@@ -2228,7 +2291,11 @@ class GuideTests(TextCase):
         self.assert_named(section(self.text, "### Tasks and totals of a summary"),
                           "`unassigned`", "`moved_tasks`",
                           "`accepted`", "says nothing about the conclusions",
-                          "keeps the first task")
+                          "keeps the first task", "was taken with `intake`",
+                          "was never taken", "`scan` lists it", "Before `summarize`")
+        self.assertNotIn("A refused step has saved nothing", self.text)
+        self.assert_named(section(self.text, "## Reason codes"), "can have saved a first record",
+                          "Compare the `head`")
         self.assert_named(section(self.text, "## Limits of a local record"), "`depends_on`",
                           "is judged without it", "decisions of one event for two tasks",
                           "another cohort", "wrong unit")
@@ -2298,6 +2365,7 @@ class GuideTests(TextCase):
 
 
 CODE = re.compile(r"[a-z]+(?:_[a-z0-9]+)+")
+WORD = re.compile(r"[a-z]+(?:[_-][a-z0-9]+)*")
 PARTS = ("review", "review_records", "review_results", "triage", "assessment", "trials", "audit",
          "summary", "journal")
 # Every other literal of these modules that looks like a code. A new literal that is neither here
@@ -2356,9 +2424,11 @@ def own_codes(*trees: ast.Module) -> set[str]:
     placed = [key for call in calls if called(call) == "_applying" for part in call.args
               if isinstance(part, ast.Dict) for key in part.keys if key is not None]
     placed += [part for call in calls for part in (
-        call.args if called(call) in ("refuse", "unknown", "warn", "_Damaged")
+        call.args if called(call) in ("refuse", "inconclusive", "unknown", "warn", "add", "_Damaged")
         else call.args[1:] if called(call) == "Stop" else [])]
-    return (found - fields) | {text.value for text in texts(placed)}
+    placed += [side for part in placed if isinstance(part, ast.IfExp)
+               for side in (part.body, part.orelse)]
+    return (found - fields) | {text.value for text in texts(placed) if WORD.fullmatch(text.value)}
 
 
 def built_codes(tree: ast.Module) -> set[str]:
@@ -2435,10 +2505,10 @@ class ReasonTests(TextCase):
     def rows(self) -> list[tuple[list[str], str, str]]:
         """Return the codes, the meaning and the way on of every row."""
         found = []
-        for line in re.findall(r"(?m)^\| `[a-z_]+`.*\|$", section(self.text, self.HEADING)):
+        for line in re.findall(r"(?m)^\| `[a-z0-9_-]+`.*\|$", section(self.text, self.HEADING)):
             names, meaning, way = [cell.strip() for cell in line.split("|")[1:-1]]
-            self.assertRegex(names, r"\A`[a-z_]+`(, `[a-z_]+`)*\Z")
-            found.append((re.findall(r"`([a-z_]+)`", names), meaning, way))
+            self.assertRegex(names, r"\A`[a-z0-9_-]+`(, `[a-z0-9_-]+`)*\Z")
+            found.append((re.findall(r"`([a-z0-9_-]+)`", names), meaning, way))
         return found
 
     def test_every_code_has_exactly_one_row(self) -> None:
@@ -2474,6 +2544,14 @@ class ReasonTests(TextCase):
                 self.assertEqual(own_codes(ast.parse(text)), {"new_code"})
         self.assertEqual(own_codes(ast.parse('_applying({"new": True})\nrefuse(x, "late")')),
                          {"new", "late"})
+        for text in ('gaps.add("late")', 'gaps.add("too-late")', 'inconclusive(x, "late")',
+                     'inconclusive(x, "too-late")', 'refuse(x, "too-late")',
+                     'gaps.add("late" if x else "too-late")', 'found.add("late")'):
+            with self.subTest(text):
+                codes = own_codes(ast.parse(text))
+                self.assertTrue(codes and codes <= {"late", "too-late"}, codes)
+                self.assertEqual(len(codes), text.count("late"))
+        self.assertEqual(own_codes(ast.parse('gaps.add("a.field")\nrefuse(x == "word")')), set())
         self.assertEqual(own_codes(ast.parse('_refuse(x, "new_code")\nrow["new_field"]')), set())
         self.assertEqual(built_codes(ast.parse('f"{x}_late"\nf"{x} late"')), {"{}_late"})
 
