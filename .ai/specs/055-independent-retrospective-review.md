@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 055-independent-retrospective-review
+completed_at: 2026-12-31
+---
 # Independent retrospective review of completed work
 
 ## Source
@@ -67,7 +72,7 @@ An observation belongs to one event. Each new report revision supersedes the pri
 
 ## Contracts & Interfaces
 
-Proposed workflows/retro-review.md consumes only authorized report fields. scripts/retro_review.py classifies, records and summarizes. Return reasoned no-signal, refuted, missing-data, local problem, conditional success, replicated practice, ineffective remedy, unresolved investigation or supported general candidate. Record exclusions and evidence references separately from the short decision. Use the deepest applicable level. Missing baseline or mechanism routes a deviation to level 2 unless level 4 or 5 applies. Require the frozen expected task inventory, verified closures, scope acceptance and any managed terminal receipts before summarizing. No automatic trial without a prior budget and duplicate check.
+Proposed workflows/retro-review.md consumes only authorized report fields. scripts/retro_review.py classifies, records and summarizes. The operation `decision` reads a saved decision with its digest and says whether it still holds. A confirmed audit miss opens its event until a later judgment, without changing the draw, the rate or the expenses. `docs/RETROSPECTIVE-REVIEW.md` describes use and limits. Return reasoned no-signal, refuted, missing-data, local problem, conditional success, replicated practice, ineffective remedy, unresolved investigation or supported general candidate. Record exclusions and evidence references separately from the short decision. Use the deepest applicable level. Missing baseline or mechanism routes a deviation to level 2 unless level 4 or 5 applies. Require the frozen expected task inventory, verified closures, scope acceptance and any managed terminal receipts before summarizing. No automatic trial without a prior budget and duplicate check.
 
 The proposed review/v1 input contains a delivery report, applicable safeguards and policy. Return level, rationale, action, evidence gaps and status per finding. Freeze the cohort range inside the noise bounds around the same reference. With complete evidence, no uncertainty and no higher trigger, an in-range result including endpoints yields one event-level no-signal at level 1 with an empty findings list. Apply precedence 5, 4, 3, 2, 1. Incomplete evidence permits triage and immediate escalation but prevents a positive recommendation. An open parent makes the review provisional. If the independent critic is unavailable, retain the assessment as unverified. Freeze the initial objection before releasing the author’s proposed explanation. Experiments require a separate authorized operator and a recorded cap.
 
@@ -165,6 +170,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Use synthetic reports from 050 and verified events from 054. Check the ordinary no-finding case against `workflows/retro.md:432–454` and exercise every level, including success and incomplete evidence. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-31 — Reconciled 18 criteria with the contract check of task 055-independent-retrospective-review. All are met. Two implemented-beyond deltas, both added under Contracts & Interfaces: the reading operation `decision`, and an event that a confirmed audit miss opens again. Source: ADR 0077 and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 

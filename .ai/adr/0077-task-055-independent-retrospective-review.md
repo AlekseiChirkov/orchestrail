@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -158,4 +158,6 @@ Opening an event after a confirmed miss and the operation `decision` go beyond t
 
 ## Verification
 
-Not yet verified — decision recorded before implementation completed.
+Verified on 2026-12-31 with synthetic data on macOS. Independent reviews of the whole specification found every invariant, criterion and limit met after three repair tasks. The contract validator passed with 1011 checks, 0 failures and 2 skipped, and the 1061 tests of the eight new suites passed on Python 3.13 and 3.12. The offline golden suite fails 43 of 323 tests on macOS, the same ones as before this change. Four other suites failed only in their comparison with the file count of the architecture record, which Finalization updates.
+
+Not verified: Linux, a review with a real critic, live data, a paid trial and a real verifier.
