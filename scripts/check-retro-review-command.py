@@ -228,6 +228,36 @@ class OperationTests(CommandCase):
         step("reconcile", **conflict, evidence_digest=sha("ruling"), reconciled_by="owner-1")
         self.assertEqual(set(seen), set(review.OPERATIONS))
 
+    def test_first_run_of_every_operation_that_can_write_saves_nothing(self) -> None:
+        """The first run ends at the second question for the policy, right before a record."""
+        runs: list[str] = []
+        saves: list[int] = []
+        seen: dict[str, tuple[int, set[int]]] = {}
+        real_run, real_append = self.run_command, retro_journal.Journal.append
+
+        class Counted(review.Review):
+            def __init__(self, *arguments: Any, **options: Any) -> None:
+                runs.append("run")
+                super().__init__(*arguments, **options)
+
+        def append(journal: Any, *arguments: Any, **options: Any) -> Json:
+            saves.append(len(runs))
+            return real_append(journal, *arguments, **options)
+
+        def run_command(operation: str, *arguments: Any, **options: Any) -> Answer:
+            runs.clear()
+            saves.clear()
+            answer = real_run(operation, *arguments, **options)
+            seen.setdefault(operation, (len(runs), set(saves)))
+            return answer
+
+        self.run_command = run_command
+        with mock.patch.object(review, "Review", Counted), \
+                mock.patch.object(retro_journal.Journal, "append", append):
+            self.test_every_operation_is_the_direct_call()
+        self.assertEqual(seen, {name: (2, {2}) if kinds else (1, set())
+                                for name, kinds in review.OPERATIONS.items()})
+
     def test_refusals_are_the_direct_ones_and_name_their_exit_code(self) -> None:
         self.at_stage("taken")
         for code, status, reason, operation, parts in (
@@ -449,6 +479,21 @@ class EscalationTests(CommandCase):
             answer = self.run_command("conclude", **self.key("finding-1"))
         self.assertEqual((answer.code, len(answer.lines)), (ESCALATED, 2))
         self.escalation(answer, "candidate_loss_stated")
+
+    def test_refusal_after_a_record_of_another_caller_is_an_unknown_effect(self) -> None:
+        self.at_stage("cohort")
+        real, noticed = review.Call.commit, []
+
+        def late(call: Any, *steps: Any) -> None:
+            if not noticed:
+                noticed.append(True)
+                self.done("route", now=project.later(self.minute), notices=[project.make_notice()])
+            real(call, *steps)
+
+        with mock.patch.object(review.Call, "commit", late):
+            answer = self.run_command("intake", head=self.head(), **self.intake_parts())
+        self.assertEqual(answer.summary(), (UNKNOWN_EFFECT, "refused", ["stale_head"]))
+        self.assertEqual(self.records("review_input"), [])
 
     def test_reading_operation_names_a_lost_journal_as_a_gap(self) -> None:
         """It cannot have written, so its effect is known."""
@@ -927,10 +972,6 @@ class GuideTests(TextCase):
             work.mkdir(mode=0o700)
             programs.mkdir()
             (programs / "python3").symlink_to(sys.executable)
-            (work / "registry").mkdir(mode=0o700)
-            answer = project.retro_events.Registry(work / "registry", project_id="project-1") \
-                .register(project.proof(), "2030-01-10T00:00:00Z")
-            self.assertEqual(answer["status"], "created")
             for name, content in files:
                 (work / name).write_text(content, encoding="utf-8")
             done = subprocess.run(
