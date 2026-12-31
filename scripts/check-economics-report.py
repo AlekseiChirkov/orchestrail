@@ -3176,6 +3176,33 @@ class DeliverySetTest(ViewCase):
                         self.assertTrue(value in ([], False, None) or "details" in path)
         verify.assert_not_called()
 
+    def test_strange_part_of_a_flag_raises_only_value_errors_before_the_verifier(self) -> None:
+        request = delivered(winning()[0])
+        found = request["delivery_sets"][0]["set"]
+        found.update(flags=books.flags_of_every_kind(), complete=False)
+        part = importlib.import_module("economics_view")
+        part._check_delivery_sets(request)
+        verify, strange = mock.Mock(return_value=True), books.strange_values()
+        for path, old in list(books.paths(found["flags"])):
+            for value in strange if path else ():
+                if value is old or value == [] and path[-1] in ("details", "costs"):
+                    continue
+                holder = books.container_of(found["flags"], path)
+                with self.subTest(path, value=type(value).__name__):
+                    holder[path[-1]] = value
+                    try:
+                        with self.assertRaises(ValueError):
+                            part._check_delivery_sets(request)
+                    finally:
+                        holder[path[-1]] = old
+        claim = next(flag for flag in found["flags"] if flag["kind"] == "conflict")["details"][0]
+        for value in (None, True, 5, 1.5, object()):
+            with self.subTest("view", value=type(value).__name__):
+                claim["reference"] = value
+                with self.assertRaises(ValueError):
+                    view(request, verify)
+        verify.assert_not_called()
+
     def test_refused_or_unknown_cost_of_a_delivery_is_no_zero(self) -> None:
         def unpriced(envelope: Json) -> None:
             envelope["responses"][0]["costs"][0].update(value=None, reason="price_unverified")
@@ -5315,6 +5342,36 @@ class FinishedReportTest(ViewCase):
                 with self.assertRaisesRegex(ValueError, f"^{message}$"):
                     self.check({**value, **decision.decide(value["facts"])})
 
+    def test_hidden_shared_proof_looks_like_refused_decisions_and_supports_nothing(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, CANDIDATE)
+        results = {first["result_id"], second["result_id"]}
+        shared = SharedProofTest().shared(request, first, second, "technical")
+        rejected = copy.deepcopy(shared)
+        for item in rejected["ledger_input"]["decisions"]:
+            if (item["result_id"], item["kind"]) == (second["result_id"], "technical"):
+                item["state"] = "rejected"
+        report, honest = view(shared), view(
+            rejected, lambda record: (
+                record.get("result_id") not in results or "state" not in record))
+
+        self.assertIn("proof_shared", report["diagnostics"]["evidence_flags"])
+        self.assertNotIn("proof_shared", honest["diagnostics"]["evidence_flags"])
+        hidden = changed(report, "exclusions", value=[])
+        hidden = changed(hidden, "diagnostics", "evidence_flags", value=[
+            name for name in report["diagnostics"]["evidence_flags"] if name != "proof_shared"])
+        for path in (("input_digest",), ("diagnostics", "recomputation")):
+            hidden = changed(hidden, *path, value=functools.reduce(
+                lambda value, name: value[name], path, honest))
+        # Both requests give the same report, so a check that refuses one refuses the other.
+        self.assertEqual(hidden, honest)
+        self.check(honest)
+        self.assertEqual((honest["outcome"], honest["export_allowed"]), ("inconclusive", False))
+        bare = changed(changed(hidden, "diagnostics", "evidence_flags", value=[]),
+                       "facts", "evidence", "complete", value=True)
+        with self.assertRaisesRegex(ValueError, "^a flag contradicts the records$"):
+            self.check({**bare, **decision.decide(bare["facts"])})
+
     def test_every_changed_leaf_of_the_deliveries_is_refused_or_named_as_open(self) -> None:
         report = self.delivered_report()
         self.check(report)
@@ -6931,6 +6988,7 @@ class GuideTest(CommandCase):
             with self.subTest(words):
                 self.assertIn(words, text)
         self.assertRegex(text, r"harmed blocks[^.]*unknown count[^.]*as stated")
+        self.assertRegex(text, r"`proof_shared` was removed[^.]*still supports no saving")
 
     def test_guide_lists_the_bound_and_the_free_choices_of_a_replication(self) -> None:
         part = self.text.split("\n## Replications\n")[-1].split("\n## ")[0]

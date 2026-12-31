@@ -1956,6 +1956,56 @@ def delivery_row(envelope: Json | None = None, *names: str) -> Json:
          "observed_at": EARLY} for item in found["expenses"]]}
 
 
+def disputed_envelope() -> Json:
+    """Dispute expenses and attempts in every way that a delivery report can show."""
+    value = make_envelope()
+    priced, whole = value["responses"][0], value["subtotals"][0]
+    shared = value["shared_expenses"][0]
+
+    def response(name: str, amount: str) -> Json:
+        return dict(priced, response_id=name, costs=[cost(amount)])
+
+    def subtotal(name: str, amount: str, *covered: str, **changes: Any) -> Json:
+        keys = [{**whole["coverage"]["value"][0], "response_id": item} for item in covered]
+        return {**whole, "subtotal_id": name, "costs": [cost(amount)], "coverage": known(keys),
+                **changes}
+
+    value["observed_attempts"][1]["parent_attempt_id"] = "attempt-1"
+    value["responses"] += [response("resp-twice", "1"), response("resp-twice", "2"),
+                           response("resp-outside", "1"), response("resp-other", "1")]
+    value["subtotals"] += [
+        subtotal("sub-twice", "1", "resp-3"), subtotal("sub-twice", "2", "resp-3"),
+        subtotal("sub-overlap", "1", "resp-4"), subtotal("sub-overlap-2", "1", "resp-4"),
+        subtotal("sub-outside", "1", "resp-outside"),
+        subtotal("sub-other", "9", "resp-other", attempt_id="attempt-1"),
+        subtotal("sub-open", "1", coverage=unknown("not_itemized"))]
+    value["shared_expenses"] += [
+        dict(shared, expense_id="shared-twice"),
+        dict(shared, expense_id="shared-twice", costs=[cost("5")]),
+        dict(shared, expense_id="shared-part", coverage=[
+            {"attempt_id": "attempt-1", "share": "1/2"}])]
+    return value
+
+
+def flags_of_every_kind() -> list[Json]:
+    """Return one flag of every kind and with every conflict and every kind of claim."""
+    flags = delivery_row(disputed_envelope())["set"]["flags"]
+    chosen = {(flag["kind"], flag["name"] if flag["kind"] == "conflict" else ""): flag
+              for flag in flags if flag["kind"] != "gap" or flag["details"]}
+    chosen["unpriced_attempt", ""] = {
+        "kind": "unpriced_attempt", "name": "attempt-3", "details": []}
+    return list(chosen.values())
+
+
+def strange_values() -> list[Any]:
+    """Return values of every type that no field of a set accepts without a check."""
+    deep: list[Any] = []
+    for _ in range(5000):
+        deep = [deep]
+    return [None, True, -1, 1.5, 10 ** 5000, "", "\ud800", "x" * 10 ** 5, [], [None], [[]], [{}],
+            {}, {1: 2, "a": 3}, {"a"}, object(), deep]
+
+
 class DeliveryRowTest(LedgerCase):
     """The ledger takes the amounts of a delivery only from its finished set."""
 
@@ -2074,6 +2124,27 @@ class DeliveryRowTest(LedgerCase):
                          {True, False})
         self.assertEqual(len(ledger.expenses_of_delivery(row)), 3)
 
+    def test_only_the_reference_of_an_attempt_can_name_a_parent(self) -> None:
+        row = delivery_row()
+        row["set"].update(flags=flags_of_every_kind(), complete=False)
+        flags = row["set"]["flags"]
+        kinds = set()
+        for number, flag in enumerate(flags):
+            for index, claim in enumerate(flag["details"] if flag["kind"] == "conflict" else ()):
+                path = ("set", "flags", number, "details", index, "reference")
+                named = {**claim["reference"], "parent_attempt_id": "attempt-1"}
+                with self.subTest(claim["kind"]):
+                    if claim["kind"] in ("expected_attempt", "observed_attempt"):
+                        ledger.expenses_of_delivery(replaced(row, path, named))
+                    else:
+                        self.assertRowRefused(replaced(row, path, named))
+                    for field in claim["reference"].keys() - {"parent_attempt_id"}:
+                        self.assertRowRefused(without(row, (*path, field)))
+                kinds.add(claim["kind"])
+        self.assertEqual(kinds, set(delivery._CLAIM_REFERENCES))
+        expense = ("set", "expenses", 0, "reference", "parent_attempt_id")
+        self.assertRowRefused(replaced(row, expense, "attempt-1"))
+
     def test_deep_or_strange_value_raises_only_a_value_error(self) -> None:
         deep: list[Any] = []
         for _ in range(5000):
@@ -2090,6 +2161,38 @@ class DeliveryRowTest(LedgerCase):
                         changed = copy.deepcopy(row)
                         container_of(changed, path)[path[-1]] = value
                         self.assertRowRefused(changed)
+
+    def test_flags_of_every_kind_are_a_part_of_a_booked_set(self) -> None:
+        flags = flags_of_every_kind()
+        self.assertEqual({flag["kind"] for flag in flags}, set(ledger.FLAG_KINDS))
+        conflicts = {flag["name"]: flag["details"] for flag in flags if flag["kind"] == "conflict"}
+        self.assertEqual(set(conflicts), delivery._CONFLICT_KINDS)
+        self.assertEqual({claim["kind"] for claims in conflicts.values() for claim in claims},
+                         set(delivery._CLAIM_REFERENCES))
+        row = delivery_row(disputed_envelope())
+        self.assertEqual(len(ledger.expenses_of_delivery(row)), len(row["expenses"]))
+        self.assertTrue(ledger.expenses_of_delivery(replaced(row, ("set", "flags"), flags)))
+
+    def test_strange_value_in_any_part_of_a_flag_raises_only_a_value_error(self) -> None:
+        row, strange, fitting = delivery_row(), strange_values(), set()
+        row["set"].update(flags=flags_of_every_kind(), complete=False)
+        ledger.expenses_of_delivery(row)
+        for path, old in list(paths(row)):
+            for value in strange if path else ():
+                if value is old:
+                    continue
+                changed = copy.deepcopy(row)
+                container_of(changed, path)[path[-1]] = value
+                with self.subTest(path, value=type(value).__name__):
+                    try:
+                        ledger.expenses_of_delivery(changed)
+                    except ValueError as error:
+                        self.assertLess(len(str(error)), 200)
+                    else:
+                        fitting.add((path[-1], value == [], type(old).__name__))
+        # Only an empty list of reasons, costs, flags or shares can stand for another value.
+        self.assertLessEqual(fitting, {("details", True, "list"), ("costs", True, "list"),
+                                       ("value", True, "list")})
 
 
 if __name__ == "__main__":
