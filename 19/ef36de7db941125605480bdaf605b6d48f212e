@@ -1,0 +1,23 @@
+scripts/check-context-pack.py
+  s_63be9490b4856b::t_224c413b9fe023 2378-2382
+scripts/check-controller-step.py
+  s_63be9490b4856b::t_db3e172c80025d 3177-3181,3282,3286
+scripts/check-lint-instructions.py
+  s_63be9490b4856b::t_bcde1e8027d686 2165-2167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19ef36de7db941125605480bdaf605b6d48f212e",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
