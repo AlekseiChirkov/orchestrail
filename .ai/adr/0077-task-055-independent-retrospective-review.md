@@ -12,7 +12,7 @@ Accepted
 
 - Task: 055-independent-retrospective-review
 - Related pull request: none
-- Related files: [specification](../specs/055-independent-retrospective-review.md)
+- Related files: [specification](../specs/completed/055-independent-retrospective-review.md)
 
 ## Summary
 

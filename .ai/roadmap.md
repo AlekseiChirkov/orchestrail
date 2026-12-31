@@ -9,19 +9,19 @@ on 2026-12-29. For current blockers read [state](memory/state.md).
 
 ### Planned work
 
-[050](specs/completed/050-delivery-cost-report.md), [051](specs/completed/051-role-obligation-coverage.md), [052](specs/completed/052-targeted-context-requests.md), [053](specs/completed/053-verified-resume-and-reuse.md), [054](specs/completed/054-finalization-event-recovery.md) and [058](specs/completed/058-workflow-economics-pilot.md) are delivered. The others of [050–063](specs/README.md#continuous-improvement) are designs under
+[050](specs/completed/050-delivery-cost-report.md), [051](specs/completed/051-role-obligation-coverage.md), [052](specs/completed/052-targeted-context-requests.md), [053](specs/completed/053-verified-resume-and-reuse.md), [054](specs/completed/054-finalization-event-recovery.md), [055](specs/completed/055-independent-retrospective-review.md) and [058](specs/completed/058-workflow-economics-pilot.md) are delivered. The others of [050–063](specs/README.md#continuous-improvement) are designs under
 [provisional ADR-0070](adr/0070-task-unknown-bounded-improvement.md).
 The [risk review](../docs/analysis/2026-12-29-improvement-risk-review.md)
 and [parallel plan](../docs/analysis/2026-12-29-parallel-implementation-prompt.md)
 are inputs. The latter covers only those fourteen designs. No implementation
-acceptance was found for 055–057 and 059–063. Verify again before dispatch.
+acceptance was found for 056, 057 and 059–063. Verify again before dispatch.
 Read the selected original in full, including its exclusions and acceptance criteria.
 
 | Proposed work | Existing starting point | Still to prove |
 |---|---|---|
 | 050 cost, 051 obligations | `workflows/retro.md`, `scripts/measure-context.py` | Use of the delivered cost report and coverage command with live data |
 | 052 context, 053 reuse | `scripts/context-pack.py`, `rules/contract-verification.md` | Use of the delivered context requests and of the verified recovery with live data |
-| 054 events, 055 review | `scripts/phase-finalize.py`, `workflows/retro.md` | Use of the delivered finalization events with live data, and independent decisions |
+| 054 events, 055 review | `scripts/phase-finalize.py`, `workflows/retro.md` | Use of the delivered finalization events and of the independent review with live data and a real critic |
 | 056 roles, 058 pilot | `scripts/selection_checkpoint.py`, `scripts/golden_report.py` | Controlled comparison of cost per accepted result, with the delivered offline protocol and an authorized trial |
 | 057 decisions, 059 transfer | `scripts/delivery_numbers.py`, `rules/contract-run-log.md` | Retained negative decisions and consent-bound exchange |
 | 060 delegation, 061 reversal | `rules/contract-delivery.md`, `scripts/install_transactions.py` | Scoped authority and reversible release selection |

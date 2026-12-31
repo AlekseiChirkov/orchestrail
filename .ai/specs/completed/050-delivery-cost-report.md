@@ -21,7 +21,7 @@ Explain the resources consumed and independently accepted results of a selected 
 
 First implement a pure transformation. Then connect the existing retrospective loader. Add optional producer fields only for gaps demonstrated by a reconciliation of authorized runs.
 
-Start with synthetic data. No dependency on a testing-method rollout. Supply the binding to [054](054-finalization-event-recovery.md) and the reports to [055](../055-independent-retrospective-review.md) and [058](058-workflow-economics-pilot.md).
+Start with synthetic data. No dependency on a testing-method rollout. Supply the binding to [054](054-finalization-event-recovery.md) and the reports to [055](055-independent-retrospective-review.md) and [058](058-workflow-economics-pilot.md).
 
 Delivery order — Reconcile synthetic responses, bind quality evidence, connect the loader, then verify compatibility and identify any missing producer fields.
 

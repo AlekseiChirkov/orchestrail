@@ -786,3 +786,7 @@ and [contract policy](../principles/coding.md#changing-a-contract).
 - **2026-12-31 — Workflow economics.** A frozen plan, a cost ledger, exact resampling, planning, safeguards and an ordered verdict give one checked savings report. Two reviews of the whole specification found ways to support a false saving, which five repairs closed. Only a host with an authenticated verifier can get a supporting verdict. Verified with synthetic data on macOS. No trial was run and no saving was measured.
 
 - **2026-12-31 — Specification 058 archived.** Moved the [workflow economics pilot](../specs/completed/058-workflow-economics-pilot.md) to the completed archive after integration at `137d9749` and corrected its references. The offline golden suite still fails 43 of 323 tests on macOS, with and without this change.
+
+- **2026-12-31 — Independent retrospective review.** A private chain of records proves that the critic judged before reading the explanation. One table gives the depth, and trials share one budget that never resets. Two reviews of the whole specification led to twelve approved issues, which three repair tasks closed. Verified with synthetic data on macOS. No real critic and no trial was run.
+
+- **2026-12-31 — Specification 055 archived.** Moved the [independent retrospective review](../specs/completed/055-independent-retrospective-review.md) to the completed archive after integration at `fd5e355b` and corrected its references.

@@ -2,7 +2,7 @@
 
 ## Active Tasks
 
-Reviewed on 2026-12-31 after the integration of specifications 050 through 054 and 058. Check
+Reviewed on 2026-12-31 after the integration of specifications 050 through 055 and 058. Check
 `tasks/todo/` for tasks that started later.
 [044](../tasks/completed/task-044-parallel-spec-worktrees/state.md) is archived
 with Execution complete and Validation in progress. Formal Validation,
@@ -14,9 +14,9 @@ is reconciled and the contract validator passed on macOS on 2026-12-30.
 Deployment still needs a fresh validation and separate approval.
 Private-pattern checks require local configuration.
 
-**Next work.** Specifications 050 through 054 and 058 of [050–063](../specs/README.md#continuous-improvement)
+**Next work.** Specifications 050 through 055 and 058 of [050–063](../specs/README.md#continuous-improvement)
 are implemented, validated and integrated. The others have no implementation
-acceptance at this review. 055 is in progress. ADR-0070 is provisional.
+acceptance at this review. 056 and 057 are in progress. ADR-0070 is provisional.
 [064](../specs/064-testing-methodology.md) is a separate candidate with
 distribution and pilot decisions outstanding. Follow
 [prerequisites and operating limits](../roadmap.md) before selecting work.
@@ -128,3 +128,5 @@ distribution and pilot decisions outstanding. Follow
 - [053-verified-resume-and-reuse] | completed | note: Optional recovery of an interrupted run. It saves the intent before a worker, a check or a guarded provider request, reuses a check only with equal inputs and an unchanged runtime, and never repeats a request whose outcome is unknown. Off by default. No live use or deployment.
 
 - [058-workflow-economics-pilot] | completed | note: Offline protocol and report for absolute savings of a workflow, with matched blocks, exact arithmetic, safeguards, replications and an ordered verdict. The command never supports a saving by itself. No trial was run and no saving was measured. No live use or deployment.
+
+- [055-independent-retrospective-review] | completed | note: Independent review of finished work with a sealed critic, one hypothesis, guarded trials, a random audit and a summary of a complete scope. The optional `/retro-review` starts no trial itself, and its command confirms none. No live review was run. No deployment.

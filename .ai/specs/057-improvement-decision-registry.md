@@ -16,7 +16,7 @@ Consolidate evidence about recurring causes, retain negative decisions and trans
 
 Separate the local decision register, owner adoption and later review from optional manual exchange.
 
-Use outcomes from [055](055-independent-retrospective-review.md) and event identity from [054](completed/054-finalization-event-recovery.md). Start locally. Gate exchange on independent local reproduction and synthetic second-project channel qualification under [058](completed/058-workflow-economics-pilot.md).
+Use outcomes from [055](completed/055-independent-retrospective-review.md) and event identity from [054](completed/054-finalization-event-recovery.md). Start locally. Gate exchange on independent local reproduction and synthetic second-project channel qualification under [058](completed/058-workflow-economics-pilot.md).
 
 Delivery order — Verify local grouping and reservations, exercise owner adoption and forecast review, then test optional intake with synthetic payloads before any authorized exchange.
 

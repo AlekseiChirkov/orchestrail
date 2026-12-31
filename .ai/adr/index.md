@@ -86,3 +86,4 @@ so that a contributor can find the *why* without reading every rule. ADR-0007 an
 | 0074 | Private registry of verified finalization events | Accepted | 2026-12-30 | [0074-task-054-recoverable-finalization-events.md](0074-task-054-recoverable-finalization-events.md) |
 | 0076 | Recovery records beside the existing sources and separate read-back permission | Accepted | 2026-12-30 | [0076-task-053-verified-recovery-records.md](0076-task-053-verified-recovery-records.md) |
 | 0075 | Offline protocol for workflow economics | Accepted | 2026-12-30 | [0075-task-058-workflow-economics-protocol.md](0075-task-058-workflow-economics-protocol.md) |
+| 0077 | Ordered records for independent retrospective review | Accepted | 2026-12-30 | [0077-task-055-independent-retrospective-review.md](0077-task-055-independent-retrospective-review.md) |

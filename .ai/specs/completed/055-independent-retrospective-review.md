@@ -21,7 +21,7 @@ Turn successful and failed work into bounded, independently checked decisions wi
 
 Classify findings, conduct independent assessment, then aggregate completed specifications and audit selection quality.
 
-Use [050](completed/050-delivery-cost-report.md) manually, then [054](completed/054-finalization-event-recovery.md) for automatic processing. Supply checked outcomes to [057](057-improvement-decision-registry.md). Use a local manual trial register until that registry exists.
+Use [050](050-delivery-cost-report.md) manually, then [054](054-finalization-event-recovery.md) for automatic processing. Supply checked outcomes to [057](../057-improvement-decision-registry.md). Use a local manual trial register until that registry exists.
 
 Delivery order — Classify per finding, seal independent assessments, control experimental spend, then reconcile the specification summary and follow-up revisions.
 
@@ -80,7 +80,7 @@ The proposed review/v1 input contains a delivery report, applicable safeguards a
 
 Add provisional signal review to scripts/retro_review.py. Critical losses always enter level 5, all other pre-closure signals enter level 2 for triage only, overriding recurrence and level 4 until closure. Apply ordinary precedence to verified closures. With complete evidence test both tails. Seal a fresh critic's assessment of redacted primary facts before revealing arm labels, cause, author hypothesis or proposed fix. Then record the strongest rival, cheapest distinguishing test within budget, expected outcome under each cause and a falsifier. For wins isolate cache, model, workload and omitted duties. For failures distinguish symptom from earliest reproducible cause. Require independent replication for broad claims. On enabling 057 import existing trials once by frozen trial ID and digest. A conflict suspends both copies.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -161,7 +161,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 
