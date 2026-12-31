@@ -556,14 +556,14 @@ class ConflictTest(Suite):
                               for number in (1, 2)], make_scope(),
                              [moved, *make_decisions()[1:]])
 
-    def test_one_event_with_and_without_a_task_name_is_not_issued(self) -> None:
+    def test_a_judgment_without_a_task_name_still_names_its_predecessor(self) -> None:
         unnamed = make_signal(1, input_revision=2)
         unnamed["subject"]["task_id"] = None
         decisions = [*make_decisions(), make_signal(1), unnamed]
         answer = summary.summarize(make_scope(), decisions, [], None)
 
         self.assertEqual(answer["status"], "withheld")
-        self.assertIn(reason("task_unlisted", None, "signal-1"), answer["reasons"])
+        self.assertEqual(answer["reasons"], [reason("conflict_open", "task-1", "signal-1")])
         self.assertEqual(summary.summarize(make_scope(), decisions[::-1], [], None), answer)
 
     def test_equal_copies_of_closures_and_receipts_count_once(self) -> None:
@@ -1814,6 +1814,160 @@ class LateEvidenceTest(Suite):
 
         self.assert_withheld([reason("conflict_open", "task-1", "event-1")], scope,
                              [early, self.review(earlier=early)])
+
+
+class HypothesisRevisionTest(Suite):
+    """Only the last judgment of a finding speaks for it within one input revision."""
+
+    MISSING = [reason("review_missing", "task-1", "event-1")]
+
+    @staticmethod
+    def scope() -> Json:
+        return make_scope(1, closures=[
+            make_closure(1, closure="unverified", evidence_digest=None),
+            make_closure(1, version=2, evidence_digest=sha("version 2"))])
+
+    @staticmethod
+    def judged(finding_id: str = "finding-1", **changes: Any) -> Json:
+        return make_decision(1, finding_id, "refuted", make_subject(
+            1, version=2, evidence_digest=sha("version 2")),
+            **{"input_revision": 2, "hypothesis_revision": 1, **changes})
+
+    def starts(self, **changes: Any) -> dict[str, Json]:
+        """Return a judgment without a critic, and one before the closure was verified."""
+        early = make_subject(1, closure="unverified", delivery="provisional",
+                             evidence_digest=None)
+        return {"no critic": self.judged(verification="unverified", **changes),
+                "before the closure": make_decision(
+                    1, "finding-1", "missing_data", early,
+                    **{"input_revision": 2, "hypothesis_revision": 1, **changes})}
+
+    def test_a_replaced_judgment_of_the_same_input_is_history(self) -> None:
+        for name, start in self.starts().items():
+            last = self.judged(hypothesis_revision=2, predecessor=digest(start))
+            with self.subTest(name=name):
+                result = self.issue(self.scope(), [start, last])
+                self.assertEqual(result["conclusions"], counts(refuted=1))
+                self.assertEqual((result["accepted"], result["gaps"]), (["task-1"], []))
+                self.assertEqual(result["observations"][0]["history"], [digest(start)])
+
+    def test_the_same_holds_after_an_issued_summary(self) -> None:
+        first_review = self.judged(input_revision=1)
+        first = self.issue(self.scope(), [first_review])
+        for name, start in self.starts(predecessor=digest(first_review)).items():
+            last = self.judged(hypothesis_revision=2, predecessor=digest(start))
+            with self.subTest(name=name):
+                self.assert_withheld(self.MISSING, self.scope(), [first_review, start],
+                                     previous=first)
+                second = self.issue(self.scope(), [first_review, start, last], previous=first)
+                self.assertEqual(second["revision"], 2)
+                self.assertEqual(second["observations"][0]["history"],
+                                 [digest(first_review), digest(start)])
+
+    def test_the_last_judgment_of_every_finding_has_to_be_verified(self) -> None:
+        for name, start in self.starts().items():
+            verified = self.judged()
+            relapse = {**start, "hypothesis_revision": 2, "predecessor": digest(verified)}
+            with self.subTest(name=name):
+                for rows in itertools.permutations([start, self.judged("finding-2")]):
+                    self.assert_withheld(self.MISSING, self.scope(), list(rows))
+                self.assert_withheld(self.MISSING, self.scope(), [verified, relapse])
+
+    def test_a_replaced_judgment_does_not_need_the_current_version(self) -> None:
+        scope = make_scope(1)
+        scope["closures"].append(make_closure(1, version=2, evidence_digest=sha("version 2")))
+        start = make_decision(1, "finding-1", "refuted", input_revision=2, hypothesis_revision=1)
+        last = self.judged(hypothesis_revision=2, predecessor=digest(start))
+
+        self.assertEqual(self.issue(scope, [start, last])["accepted"], ["task-1"])
+        self.assert_withheld(self.MISSING, scope, [start])
+
+    def test_a_provisional_judgment_of_a_version_that_is_not_listed_is_a_conflict(self) -> None:
+        scope = self.scope()
+        del scope["closures"][0]
+        for start in self.starts().values():
+            start["subject"]["version"] = 1
+            last = self.judged(hypothesis_revision=2, predecessor=digest(start))
+            self.assert_withheld([reason("conflict_open", "task-1", "event-1")], scope,
+                                 [start, last])
+
+
+class TaskNameTest(Suite):
+    """A judgment without a task name says nothing about the task of its event."""
+
+    @staticmethod
+    def signals(*names: str | None) -> list[Json]:
+        """Return linked judgments of one signal, each with the given task name."""
+        rows: list[Json] = []
+        for name in names:
+            row = make_revision(rows[-1]) if rows else make_signal(1)
+            rows.append({**row, "subject": {**row["subject"], "task_id": name}})
+        return rows
+
+    def test_an_event_belongs_to_the_one_task_that_its_judgments_name(self) -> None:
+        for names in ((None, "task-2"), ("task-2", None), (None, "task-2", None),
+                      ("task-2", None, "task-2")):
+            rows = self.signals(*names)
+            for order in (rows, rows[::-1]):
+                with self.subTest(names=names, first=order[0]["input_revision"]):
+                    result = self.issue(make_scope(), [*order, *make_decisions()])
+                    found = [row for row in result["observations"]
+                             if row["event_id"] == "signal-1"]
+                    self.assertEqual([(row["task_id"], row["decision_digest"], row["history"])
+                                      for row in found],
+                                     [("task-2", digest(rows[-1]),
+                                       [digest(row) for row in rows[:-1]])])
+                    self.assertEqual(result["conclusions"],
+                                     counts(no_signal=3, local_problem=1))
+
+    def test_a_later_judgment_with_or_without_a_name_gives_a_linked_revision(self) -> None:
+        for names in (("task-2", None), ("task-2", None, "task-2"), (None, "task-2", None)):
+            rows = self.signals(*names)
+            first = self.issue(make_scope(), [*make_decisions(), *rows[:-1]])
+            with self.subTest(names=names):
+                second = self.issue(make_scope(), [*make_decisions(), *rows], previous=first)
+                self.assertEqual((second["revision"], second["predecessor"]), (2, digest(first)))
+                self.assertEqual(second["cause"], [cause("review_changed", "task-2", "event-2")])
+
+    def test_a_name_that_arrives_after_an_issued_summary_ends_the_wait(self) -> None:
+        first = self.issue(make_scope(), make_decisions())
+        rows = self.signals(None, "task-2")
+
+        self.assert_withheld([reason("task_unlisted", None, "signal-1")], make_scope(),
+                             [*make_decisions(), rows[0]], previous=first)
+        second = self.issue(make_scope(), [*make_decisions(), *rows], previous=first)
+        self.assertEqual(second["revision"], 2)
+
+    def test_two_different_names_are_a_conflict_for_both_tasks(self) -> None:
+        both = [reason("conflict_open", f"task-{number}", "signal-1") for number in (1, 2)]
+        first = self.issue(make_scope(), make_decisions())
+        for names in set(itertools.permutations(["task-1", "task-2", None])) | {
+                ("task-1", "task-2"), ("task-2", "task-1")}:
+            for previous in (None, first):
+                with self.subTest(names=names, has_previous=previous is not None):
+                    self.assert_withheld(both, make_scope(),
+                                         [*make_decisions(), *self.signals(*names)],
+                                         previous=previous)
+
+    def test_no_name_or_a_name_outside_the_inventory_stays_unlisted(self) -> None:
+        first = self.issue(make_scope(), make_decisions())
+        for names, task in (((None, None), None), ((None, "task-9"), "task-9"),
+                            (("task-9", None), "task-9"),
+                            (("task-1", None, "task-9"), "task-9")):
+            for previous in (None, first):
+                with self.subTest(names=names, has_previous=previous is not None):
+                    self.assert_withheld([reason("task_unlisted", task, "signal-1")],
+                                         make_scope(),
+                                         [*make_decisions(), *self.signals(*names)],
+                                         previous=previous)
+
+    def test_a_listed_closure_does_not_replace_the_missing_name(self) -> None:
+        unnamed = make_decision(subject=make_subject(1, task_id=None))
+
+        self.assert_withheld([reason("task_unlisted", None, "event-1")], make_scope(1),
+                             [unnamed])
+        self.issue(make_scope(1), [unnamed, make_revision(make_decision(),
+                                                          predecessor=digest(unnamed))])
 
 
 if __name__ == "__main__":
