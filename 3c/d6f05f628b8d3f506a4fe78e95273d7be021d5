@@ -1,0 +1,19 @@
+scripts/check-economics-report.py
+  s_63be9490b4856b::t_5a7e3cb7acbb2d 5726-5763,5824-5977,6150,6153-6158,6646-6661,7971-7979,7985-7987
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3cd6f05f628b8d3f506a4fe78e95273d7be021d5",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
