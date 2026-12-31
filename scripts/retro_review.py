@@ -48,10 +48,18 @@ the finding. So the result of a hypothesis before the last one may stay without 
 decision is then `missing_data` with `other_hypothesis_tried` and `trial_missing`, and it names a
 stated loss.
 
-A repeated hypothesis gives no new reservation. That needs the budget, and every check that the
-present nature of the finding asks for. A trial that is already reserved, and whose start the decision
-had refused, can start again within its own hold and with a checked grant. A trial that was
-reserved for an earlier input never starts, whatever has changed since.
+A repeated hypothesis gives no new reservation. An own one needs the budget, and each one needs
+every check that the present nature of the finding asks for. A trial that is already reserved,
+and whose start the decision had refused, can start again within its own hold and with a checked
+grant. A trial that was reserved for an earlier input never starts, whatever has changed since.
+
+After another register has taken over, only that one reserves and starts trials. `reserve_trial`
+then accepts its imported row while the row is still reserved here, with the same plan and cap and
+with all checks of an own reservation. The record holds nothing, counts nothing and leaves the
+row as it is, so it needs no room in the budget. Without it no conclusion counts the trial. The
+trial never starts here. An equal repeat is `unchanged`, and other content is a conflict.
+The journal proves that seal and hypothesis were saved before the row was accepted here. When
+the trial really began is a statement of the other register.
 
 Limits, because the records cannot show it:
 
@@ -619,7 +627,10 @@ def _task(call: Call, plan: Json, project_id: Any, authorization_digest: Any) ->
 def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: Any, plan: Any,
                    grant: Any, role: Any = "original", authorization_digest: Any = None,
                    project_id: Any = None) -> Json:
-    """Hold the cap of a trial of the latest hypothesis revision, while its signal is present."""
+    """Hold the cap of a trial of the latest hypothesis revision, while its signal is present.
+
+    A trial that another register has reserved is accepted without a hold of its own.
+    """
     triage._choice(role, assessment.TRIAL_ROLES)
     trials._check_plan(plan)
     task = _task(call, plan, project_id, authorization_digest)
@@ -638,20 +649,36 @@ def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: A
     refuse(not asked["accepted"], *asked["reasons"])
     is_current = call.is_current(body)
     budget = _budget_step(call)
+    claim = {"plan": plan, "grant": grant, "roles": call.trial_roles(seal), "now": call.now,
+             "signal": {"trial": finding["trial"], "current": is_current,
+                        "evidence_digest": body["input_digest"]}}
+    fields = {"plan": plan, "grant": grant, "event_id": event_id,
+              "input_revision": input_revision, "finding_id": finding_id, "role": role,
+              "task": task, "hypothesis_digest": plan["hypothesis_digest"],
+              "request": contract.content_id(
+                  [event_id, input_revision, finding_id, plan, grant, role, task])}
+    known = call.records.register.get(trials._plan_id(plan))
+    if known is not None and known["origin"] != trials.LOCAL_ORIGIN:
+        return _accept_reservation(call, body, seal, claim, fields)
     answer = trials.admit_trial(
-        call.records.trials(), budget=call.policy["trial_budget"], plan=plan, grant=grant,
-        signal={"trial": finding["trial"], "current": is_current,
-                "evidence_digest": body["input_digest"]},
-        roles=call.trial_roles(seal), now=call.now)
+        call.records.trials(), budget=call.policy["trial_budget"], **claim)
     if answer["status"] == "unchanged":
         _require_authority(call, grant, is_current)
     elif answer["status"] == "done" and role == "original":
         results.require_single_original(call, body, finding_id, plan, seal)
-    return _change(
-        call, "trial_reservation", answer, budget, plan=plan, grant=grant, event_id=event_id,
-        input_revision=input_revision, finding_id=finding_id, role=role, task=task,
-        hypothesis_digest=plan["hypothesis_digest"], request=contract.content_id(
-            [event_id, input_revision, finding_id, plan, grant, role, task]))
+    return _change(call, "trial_reservation", answer, budget, **fields)
+
+
+def _accept_reservation(call: Call, body: Json, seal: Json, claim: Json, fields: Json) -> Json:
+    """Save the reservation of an imported trial. Without `rows` it leaves the register alone."""
+    answer = trials.accept_reservation(call.records.trials(), **claim)
+    refuse(answer["status"] == "withheld", *answer["reasons"])
+    row = answer["row"]
+    is_new = call.records.last("trial_reservation", row["trial_id"]) is None
+    if is_new and fields["role"] == "original":
+        results.require_single_original(call, body, fields["finding_id"], fields["plan"], seal)
+    _save(call, "trial_reservation", row["trial_id"], fields["event_id"], **fields)
+    return {"row": row, "debt": answer["debt"]}
 
 
 def _require_start(call: Call, body: Json, reserved: Saved, grant: Json) -> None:

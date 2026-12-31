@@ -30,6 +30,8 @@ Limits that the caller has to cover:
 - A shorter task list changes the plan digest but not the trial ID, so it can hide a missing
   outcome. The caller compares the plan digest with the row before `check_result`, which
   itself compares the plan with the supplied grant only.
+- `accept_reservation` sees only that the known copy is still reserved. Whether the other
+  register has started the trial since is a statement of that register.
 - A confirmed older reserved copy can bring back a released trial without a new admission.
   Its start is bound by the limit of the budget but not by a positive trial count.
 """
@@ -81,6 +83,7 @@ _ANSWER_FIELDS = {"report_digest", "frozen_digest", "verdict", "reasons", "subje
 
 # Reason codes that more than one rule can give
 BASIS_MISMATCH = "basis_mismatch"
+DUPLICATE_TRIAL = "duplicate_trial"
 EVIDENCE_MISSING = "evidence_missing"
 EXPENSE_KNOWN = "expense_known"
 EXPENSE_MISMATCH = "expense_mismatch"
@@ -421,7 +424,7 @@ def admit_trial(rows: Any, *, budget: Any, plan: Any, signal: Any, grant: Any, r
                | _budget_reasons({key: item for key, item in known.items() if key != name},
                                  budget, new))
     if row:
-        reasons |= {"duplicate_trial"} | _applying(
+        reasons |= {DUPLICATE_TRIAL} | _applying(
             {TRIAL_CONFLICT: row["state"] == "conflicted"})
     return _answer("withheld", reasons, row) if reasons else _changed(new)
 
@@ -436,6 +439,30 @@ def _state_reasons(row: Json | None, allowed: tuple[str, ...]) -> set[str]:
     if row is None:
         return {TRIAL_UNKNOWN}
     return set() if row["state"] in allowed else {_STATE_REASONS[row["state"]]}
+
+
+def accept_reservation(rows: Any, *, plan: Any, signal: Any, grant: Any, roles: Any,
+                       now: Any) -> Json:
+    """Tell whether a trial that another register holds as reserved fits this plan and grant.
+
+    `done` returns the row as it is. The function takes no budget, because it admits nothing:
+    the row already holds its cap, and it is already counted.
+    """
+    known = _register(rows)
+    _check_plan(plan)
+    _check_signal(signal)
+    _check_authority(grant, roles, now)
+    name = _plan_id(plan)
+    wanted = {"trial_id": name, "plan_digest": contract.content_id(plan), "cap": plan["cap"]}
+    row = known.get(name)
+    reasons = (_state_reasons(row, ("reserved",)) | _plan_reasons(plan)
+               | _signal_reasons(signal, grant) | _grant_reasons(grant, wanted, roles, now))
+    if row and row["state"] == "reserved":
+        reasons |= _applying({
+            DUPLICATE_TRIAL: row["origin"] == LOCAL_ORIGIN,
+            PLAN_MISMATCH: row["plan_digest"] != wanted["plan_digest"]
+            or row["held"] != plan["cap"]})
+    return _answer("withheld", reasons, row) if reasons else _answer("done", (), row)
 
 
 def start_trial(rows: Any, *, budget: Any, trial_id: Any, grant: Any, roles: Any,
