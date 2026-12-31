@@ -11,10 +11,12 @@ A depth is no permission, `trial` tells only which kind of trial could be asked 
 An unknown fact never lowers a depth:
 
 - A cohort that is not available, or that measures another metric, is a missing baseline.
-- A mandatory safeguard that is unknown, or that is called met or not applicable without
-  evidence, makes the evidence of the whole event incomplete. The same holds for one
-  observation without evidence. A stated loss needs no evidence to escalate.
+- A mandatory safeguard that is unknown, or whose state has no evidence, makes the evidence
+  of the whole event incomplete. A stated loss without evidence still escalates.
+- An observation without evidence makes only its own evidence incomplete. The finding of a
+  lost safeguard concerns the event, so it takes the weakest evidence of all observations.
 - An event without any observation gives the finding `event`, which is never ordinary.
+- Notices with an unknown critical answer or an unknown root are listed under `conflicts`.
 
 Limits, because the records cannot show it: whether a stated fact is true, whether the cohort
 was frozen before the result was known, and whether two task inputs are really independent.
@@ -22,7 +24,7 @@ was frozen before the result was known, and whether two task inputs are really i
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 import copy
 from fractions import Fraction
 from pathlib import Path
@@ -41,13 +43,30 @@ Key = tuple[Any, ...]
 
 ANSWERS = ("yes", "no", "unknown")
 CLOSURES = ("verified", "unverified", "unknown")
+# Each of these two goes from the strongest value to the weakest one.
 EVIDENCE_STATES = ("complete", "incomplete", "unknown")
-# From the strongest measurement to the weakest one
 POSITIONS = ("in_range", "within_noise", "beyond", "unknown")
 FACTS = {"closure": CLOSURES, "critical": ANSWERS, "broad": ANSWERS, "position": POSITIONS,
          "mechanism": ANSWERS, "evidence": EVIDENCE_STATES, "uncertainty": ANSWERS}
 ACTIONS = {1: "verify_with_critic", 2: "find_baseline_and_rivals", 3: "isolated_trial",
            4: "generality_test", 5: "escalate"}
+# Depth and reason of each row. The reason of the last row is its first gap.
+ROWS: dict[str, tuple[int, str | None]] = {
+    "D1": (5, "critical_before_closure"), "D2": (2, "provisional_signal"),
+    "D3": (5, "critical_risk"), "D4": (4, "broad_claim"), "D5": (3, "plausible_departure"),
+    "D6": (1, "ordinary_result"), "D7": (2, None)}
+# The order decides which gap is the reason of the last row.
+GAPS: dict[str, Callable[[Json], bool]] = {
+    "baseline_missing": lambda facts: facts["position"] == "unknown",
+    "mechanism_missing": lambda facts: (facts["position"] == "beyond"
+                                        and facts["mechanism"] != "yes"),
+    "evidence_incomplete": lambda facts: facts["evidence"] != "complete",
+    "critical_unknown": lambda facts: facts["critical"] == "unknown",
+    "broad_unknown": lambda facts: facts["broad"] == "unknown",
+    "competing_explanation": lambda facts: facts["uncertainty"] != "no",
+    "inside_noise": lambda facts: facts["position"] == "within_noise"}
+REASONS = (*(reason for _, reason in ROWS.values() if reason is not None), *GAPS)
+STATUSES = ("no_signal", "signal")
 # From the strictest answer to the widest one
 TRIALS = ("none", "safe_only", "eligible")
 SUBJECT_KINDS = ("closure", "signal")
@@ -90,6 +109,10 @@ def _refuse(condition: bool, reason: str) -> None:
 
 def _choice(value: Any, choices: Iterable[str]) -> None:
     contract._choice(value, frozenset(choices))
+
+
+def _flag(value: Any) -> None:
+    _refuse(type(value) is not bool, "invalid flag")
 
 
 def _positive(value: Any) -> None:
@@ -225,7 +248,7 @@ def _check_safeguards(safeguards: Any) -> None:
         contract._fields(item, {"safeguard_id", "mandatory", "state", "evidence_digest"})
         contract._identifier(item["safeguard_id"])
         contract._identifier(SAFEGUARD_PREFIX + item["safeguard_id"])  # It names a finding.
-        _refuse(type(item["mandatory"]) is not bool, "invalid flag")
+        _flag(item["mandatory"])
         _choice(item["state"], SAFEGUARD_STATES)
         _optional_digest(item["evidence_digest"])
     delivery._unique((item["safeguard_id"] for item in safeguards), "repeated safeguard")
@@ -279,31 +302,19 @@ def validate_input(record: Any) -> None:
 
 # Depth table
 
-def _gap_checks(facts: Json) -> dict[str, bool]:
-    """List each gap once. The first one that applies is the reason of the last row."""
-    return {"baseline_missing": facts["position"] == "unknown",
-            "mechanism_missing": facts["position"] == "beyond" and facts["mechanism"] != "yes",
-            "evidence_incomplete": facts["evidence"] != "complete",
-            "critical_unknown": facts["critical"] == "unknown",
-            "broad_unknown": facts["broad"] == "unknown",
-            "competing_explanation": facts["uncertainty"] != "no",
-            "inside_noise": facts["position"] == "within_noise"}
-
-
-def _table_row(facts: Json, gaps: list[str]) -> tuple[str, int, str]:
-    """Return name, depth and reason of the first matching row. Their order is the rule."""
+def _table_row(facts: Json, gaps: list[str]) -> str:
+    """Return the first matching row. The order of these questions is the rule."""
     critical = facts["critical"] == "yes"
     if facts["closure"] != "verified":
-        return (("D1", 5, "critical_before_closure") if critical
-                else ("D2", 2, "provisional_signal"))
+        return "D1" if critical else "D2"
     if critical:
-        return "D3", 5, "critical_risk"
+        return "D3"
     if facts["broad"] == "yes":
-        return "D4", 4, "broad_claim"
+        return "D4"
     if facts["position"] == "beyond" and facts["mechanism"] == "yes":
-        return "D5", 3, "plausible_departure"
+        return "D5"
     # Without a higher row, the ordinary one is exactly the one without any gap.
-    return ("D7", 2, gaps[0]) if gaps else ("D6", 1, "ordinary_result")
+    return "D7" if gaps else "D6"
 
 
 def _trial(facts: Json, depth: int) -> str:
@@ -319,9 +330,10 @@ def decide(facts: Any) -> Json:
     contract._fields(facts, set(FACTS))
     for name, choices in FACTS.items():
         _choice(facts[name], choices)
-    gaps = [gap for gap, applies in _gap_checks(facts).items() if applies]
-    row, depth, reason = _table_row(facts, gaps)
-    return {"row": row, "depth": depth, "reason": reason, "action": ACTIONS[depth],
+    gaps = [gap for gap, applies in GAPS.items() if applies(facts)]
+    row = _table_row(facts, gaps)
+    depth, reason = ROWS[row]
+    return {"row": row, "depth": depth, "reason": reason or gaps[0], "action": ACTIONS[depth],
             "gaps": gaps, "trial": _trial(facts, depth)}
 
 
@@ -329,10 +341,9 @@ def decide(facts: Any) -> Json:
 
 def _evidence_state(record: Json) -> str:
     """Return the stated evidence, lowered by a mandatory safeguard that is not proven."""
-    unproven = any(
-        item["mandatory"] and (item["state"] == "unknown" or
-                               item["state"] != "lost" and item["evidence_digest"] is None)
-        for item in record["safeguards"])
+    unproven = any(item["mandatory"] and (item["state"] == "unknown"
+                                          or item["evidence_digest"] is None)
+                   for item in record["safeguards"])
     stated = record["evidence"]["state"]
     return "incomplete" if stated == "complete" and unproven else stated
 
@@ -348,15 +359,24 @@ def _observed_facts(item: Json, common: Json, cohort: Json | None, lost: set[str
 
 
 def _loss_facts(observed: list[Json], common: Json) -> Json:
-    """Describe a lost safeguard. It concerns the event, so it takes the weakest measurement."""
-    beyond = [facts for facts in observed if facts["position"] == "beyond"]
+    """Describe a lost safeguard. It concerns the event, so it takes the weakest measurement.
+
+    Nothing is known beyond the observations, so without one the answers stay unknown.
+    """
+    named = bool(observed) and all(facts["mechanism"] == "yes" for facts in observed)
     return {**common, "critical": "yes", "broad": "no",
             "position": max((facts["position"] for facts in observed), key=POSITIONS.index,
                             default="unknown"),
-            "mechanism": ("yes" if all(facts["mechanism"] == "yes" for facts in beyond)
-                          else "unknown"),
+            "mechanism": "yes" if named else "unknown",
+            "evidence": max((common["evidence"], *(facts["evidence"] for facts in observed)),
+                            key=EVIDENCE_STATES.index),
             "uncertainty": max((facts["uncertainty"] for facts in observed),
-                               key=("no", "unknown", "yes").index, default="no")}
+                               key=("no", "unknown", "yes").index, default="unknown")}
+
+
+def _unobserved_facts(common: Json) -> Json:
+    """Describe an event without any observation and without a loss."""
+    return {**dict.fromkeys(FACTS, "unknown"), **common}
 
 
 def _event_facts(record: Json, cohort: Json | None) -> dict[str, Json]:
@@ -368,7 +388,7 @@ def _event_facts(record: Json, cohort: Json | None) -> dict[str, Json]:
             for item in record["observations"]}
     loss = _loss_facts(list(rows.values()), common)
     rows |= {SAFEGUARD_PREFIX + name: loss for name in lost}
-    return rows or {EVENT_FINDING: {**dict.fromkeys(FACTS, "unknown"), **common}}
+    return rows or {EVENT_FINDING: _unobserved_facts(common)}
 
 
 # Result of one event
@@ -406,12 +426,11 @@ def _lead(findings: list[Json]) -> Json:
     first = findings[0]
     leading = [item for item in findings if item["depth"] == first["depth"]]
     found = {gap for item in findings for gap in item["gaps"]}
-    order = list(_gap_checks(first["facts"]))
     # Only the last row has several reasons, and these are gaps. Others are equal at one depth.
     reasons = {item["reason"] for item in leading}
     return {"status": "signal", "depth": first["depth"],
-            "reason": next((gap for gap in order if gap in reasons), first["reason"]),
-            "action": first["action"], "gaps": [gap for gap in order if gap in found],
+            "reason": next((gap for gap in GAPS if gap in reasons), first["reason"]),
+            "action": first["action"], "gaps": [gap for gap in GAPS if gap in found],
             "trial": min((item["trial"] for item in leading), key=TRIALS.index)}
 
 
@@ -430,46 +449,92 @@ def triage(record: Any, cohort: Any) -> Json:
     return _build_result(record, findings, len(rows) - len(findings))
 
 
+def _check_answers(item: Json) -> None:
+    """Check the type of every derived value, before any of them is compared."""
+    _refuse(type(item["depth"]) is not int, "invalid depth")
+    _choice(item["reason"], REASONS)
+    _choice(item["action"], ACTIONS.values())
+    _choice(item["trial"], TRIALS)
+    for gap in delivery._records(item["gaps"]):
+        _choice(gap, GAPS)
+    for name in _STANDING_FIELDS:
+        _flag(item[name])
+
+
 def _check_finding(item: Any, subject: Json) -> None:
     contract._fields(item, _FINDING_FIELDS)
     contract._identifier(item["finding_id"])
+    _choice(item["row"], ROWS)
+    _check_answers(item)
     facts = item["facts"]
     _refuse(decide(facts)["depth"] == 1, "an ordinary observation is no finding")
     _refuse(facts["closure"] != subject["closure"], "a finding has another closure")
-    _refuse(item["finding_id"].startswith(SAFEGUARD_PREFIX) and facts["critical"] != "yes",
-            "a lost safeguard is critical")
     _refuse(subject["task_id"] is None and facts["evidence"] == "complete",
             "an unnamed task has incomplete evidence")
 
 
-def _check_ordinary(result: Json) -> None:
+def _check_ordinary(result: Json, rows: dict[str, Json]) -> None:
     """An ordinary observation needs a verified closure and complete evidence."""
-    names = delivery._unique((item["finding_id"] for item in result["findings"]),
-                             "repeated finding")
-    count, subject = contract.validate_counter(result["ordinary"]), result["subject"]
-    _refuse(not names and not count, "a result needs an observation")
-    _refuse(EVENT_FINDING in names and len(names) + count > 1, "the event finding stands alone")
+    count, subject = result["ordinary"], result["subject"]
+    _refuse(not rows and not count, "a result needs an observation")
     _refuse(count > 0 and (subject["closure"] != "verified" or subject["task_id"] is None),
             "an ordinary observation is not possible here")
+    if EVENT_FINDING in rows:
+        _refuse(len(rows) + count > 1, "the event finding stands alone")
+        facts = rows[EVENT_FINDING]
+        common = {name: facts[name] for name in ("closure", "evidence")}
+        _refuse(facts != _unobserved_facts(common), "the event finding knows nothing else")
+
+
+def _ordinary_facts(mechanism: str) -> Json:
+    return {"closure": "verified", "critical": "no", "broad": "no", "position": "in_range",
+            "mechanism": mechanism, "evidence": "complete", "uncertainty": "no"}
+
+
+def _check_shared(rows: dict[str, Json], ordinary: int) -> None:
+    """Compare the evidence of all observations, and derive every loss from them again."""
+    losses = {name: facts for name, facts in rows.items() if name.startswith(SAFEGUARD_PREFIX)}
+    for name in losses:
+        contract._identifier(name.removeprefix(SAFEGUARD_PREFIX))
+    observed = [facts for name, facts in rows.items() if name not in losses]
+    # Unknown evidence belongs to the event, so no observation has another state beside it.
+    states = {facts["evidence"] for facts in observed} | ({"complete"} if ordinary else set())
+    _refuse("unknown" in states and len(states) > 1, "the evidence of the event differs")
+    # The mechanism of an ordinary observation is not recorded. Either answer is possible.
+    groups = ([[*observed, _ordinary_facts(answer)] for answer in ("yes", "unknown")]
+              if ordinary else [observed])
+    for facts in losses.values():
+        evidence = "complete" if groups[0] else facts["evidence"]
+        common = {"closure": facts["closure"], "evidence": evidence}
+        _refuse(all(facts != _loss_facts(group, common) for group in groups),
+                "a loss differs from its event")
+        _refuse(facts != next(iter(losses.values())), "two losses of one event differ")
 
 
 def validate_result(result: Any) -> None:
     """Derive a finished `review_triage` again from the facts of its findings.
 
-    Taken as stated: project, subject and revision, the facts themselves with the finding that
-    they belong to, and the number of ordinary observations. The input alone can prove them.
+    The facts must fit together: an ordinary observation has complete evidence, the event
+    finding knows only closure and evidence, and every loss follows from the observations.
+
+    Taken as stated, because the input alone can prove it: project, subject and revision, the
+    facts of each observation, which safeguards are lost, the number of ordinary observations
+    and whether one of them had no mechanism, and the evidence of a loss without observations.
     """
     _header(result, "review_triage", _RESULT_FIELDS)
     contract._identifier(result["project_id"])
     _check_subject(result["subject"])
     _positive(result["input_revision"])
+    _choice(result["status"], STATUSES)
+    _check_answers(result)
+    contract.validate_counter(result["ordinary"])
     for item in delivery._records(result["findings"]):
         _check_finding(item, result["subject"])
-    _check_ordinary(result)
+    delivery._unique((item["finding_id"] for item in result["findings"]), "repeated finding")
     rows = {item["finding_id"]: item["facts"] for item in result["findings"]}
-    derived = _build_result(result, rows, result["ordinary"])
-    _refuse(contract.canonical_bytes(derived) != contract.canonical_bytes(result),
-            "result_not_derived")
+    _check_ordinary(result, rows)
+    _check_shared(rows, result["ordinary"])
+    _refuse(_build_result(result, rows, result["ordinary"]) != result, "result_not_derived")
 
 
 # Notices
@@ -518,15 +583,26 @@ def _is_discretionary(notice: Json) -> bool:
 
 
 def _distinct(notices: list[Json]) -> list[Json]:
-    """Return every notice once by key and ID, however often it arrived."""
-    by_id: dict[str, Json] = {}
+    """Return every notice once by key and ID, however often it arrived.
+
+    An ID belongs to its project. The order of the references makes no other notice.
+    """
+    by_id: dict[Key, Json] = {}
     for notice in notices:
-        _refuse(by_id.setdefault(notice["notice_id"], notice) != notice, "notice_conflict")
+        notice = {**notice, "references": sorted(notice["references"])}
+        name = (notice["project_id"], notice["notice_id"])
+        _refuse(by_id.setdefault(name, notice) != notice, "notice_conflict")
     return sorted(by_id.values(), key=lambda item: (_order(_key(item)), item["notice_id"]))
 
 
 def _references(notices: list[Json]) -> list[str]:
     return sorted({name for notice in notices for name in notice["references"]})
+
+
+def _scoped_references(notices: list[Json]) -> list[Json]:
+    """List every reference with its project, because equal names can mean different records."""
+    found = {(notice["project_id"], name) for notice in notices for name in notice["references"]}
+    return [{"project_id": project, "reference": name} for project, name in sorted(found)]
 
 
 def _route(kind: str, notices: list[Json], duty: Json | None = None) -> Json:
@@ -545,36 +621,45 @@ def _duties(notices: list[Json]) -> list[Json]:
     return [_route("required_duty", [notice], notice["duty"]) for notice in required]
 
 
-def _conflict(reason: str, key: Key, digests: Iterable[str], names: Iterable[str]) -> Json:
-    return {"reason": reason, **dict(zip(_KEY, key)), "evidence_digests": sorted(digests),
-            "notice_ids": sorted(names)}
+def _conflict(reason: str, notices: list[Json], jobs: Iterable[Json] = ()) -> Json:
+    records = [*notices, *jobs]
+    return {"reason": reason, **{name: records[0][name] for name in _KEY},
+            "evidence_digests": sorted({item["evidence_digest"] for item in records}),
+            "notice_ids": sorted(notice["notice_id"] for notice in notices)}
 
 
-def _conflicts(notices: list[Json], jobs: list[Json]) -> list[Json]:
-    """List each key with different evidence, and each optional notice without a known root."""
-    rows = [_conflict("root_missing", _key(notice), [notice["evidence_digest"]],
-                      [notice["notice_id"]])
-            for notice in notices if notice["root_assignment"] is None
-            and _is_discretionary(notice)]
-    digests: defaultdict[Key, set[str]] = defaultdict(set)
-    names: defaultdict[Key, list[str]] = defaultdict(list)
-    for record in (*notices, *jobs):
+def _grouped(records: list[Json]) -> dict[Key, list[Json]]:
+    """Group the records with a known root by key."""
+    groups: defaultdict[Key, list[Json]] = defaultdict(list)
+    for record in records:
         if record["root_assignment"] is not None:
-            digests[_key(record)].add(record["evidence_digest"])
-    for notice in notices:
-        names[_key(notice)].append(notice["notice_id"])
-    rows += [_conflict("reconciliation_required", key, found, names[key])
-             for key, found in digests.items() if len(found) > 1]
-    return sorted(rows, key=lambda row: (_order(_key(row)), row["notice_ids"]))
+            groups[_key(record)].append(record)
+    return groups
+
+
+def _blocking(notices: list[Json], jobs: list[Json]) -> list[Json]:
+    """List each notice without a known root, and each key with different evidence."""
+    rows = [_conflict("root_missing", [notice]) for notice in notices
+            if notice["root_assignment"] is None]
+    named, existing = _grouped(notices), _grouped(jobs)
+    known = [_conflict("reconciliation_required", named.get(key, []), existing.get(key, []))
+             for key in named.keys() | existing.keys()]
+    return rows + [row for row in known if len(row["evidence_digests"]) > 1]
+
+
+def _undecided(notices: list[Json]) -> list[Json]:
+    """List what may still be critical. It blocks no job, but nobody may read it as harmless."""
+    unknown = [notice for notice in notices if notice["critical"] == "unknown"]
+    groups = [*_grouped(unknown).values(),
+              *([notice] for notice in unknown if notice["root_assignment"] is None)]
+    return [_conflict("critical_unknown", group) for group in groups]
 
 
 def _provisional_jobs(notices: list[Json], blocked: set[Key]) -> list[Json]:
     """Join equal optional work to one job for each key that is not blocked."""
-    groups: defaultdict[Key, list[Json]] = defaultdict(list)
-    for notice in notices:
-        if _is_discretionary(notice) and _key(notice) not in blocked:
-            groups[_key(notice)].append(notice)
-    return [_route("provisional_job", groups[key]) for key in sorted(groups, key=_order)]
+    groups = _grouped([notice for notice in notices if _is_discretionary(notice)])
+    return [_route("provisional_job", groups[key])
+            for key in sorted(groups.keys() - blocked, key=_order)]
 
 
 def _joined(work: list[Json], funded: set[Key]) -> list[Json]:
@@ -588,19 +673,21 @@ def route_notices(notices: Any, jobs: Any) -> Json:
 
     `jobs` lists the provisional jobs that exist already. Such a job is not funded again. A key
     with different evidence, or without a known root, gets no job until it is reconciled.
-    A notice whose critical answer is unknown is no escalation and stays optional work.
+    `conflicts` also lists notices whose critical answer is unknown. They stay optional work.
     """
     for notice in delivery._records(notices):
         validate_notice(notice)
     for job in delivery._records(jobs):
         _check_job(job)
     distinct = _distinct(notices)
-    conflicts = _conflicts(distinct, jobs)
+    blocking = _blocking(distinct, jobs)
+    conflicts = sorted([*blocking, *_undecided(distinct)],
+                       key=lambda row: (_order(_key(row)), row["reason"], row["notice_ids"]))
     funded = {_key(job) for job in jobs}
     # An exact repeat is one notice, but it still counts as a joined delivery.
-    work = _provisional_jobs(notices, {_key(row) for row in conflicts})
+    work = _provisional_jobs(notices, {_key(row) for row in blocking})
     escalations = [_route("escalation", [item]) for item in distinct if item["critical"] == "yes"]
     routes = [*escalations, *_duties(distinct),
               *(job for job in work if _key(job) not in funded)]
-    return copy.deepcopy({"routes": routes, "references": _references(distinct),
+    return copy.deepcopy({"routes": routes, "references": _scoped_references(distinct),
                           "coalesced": _joined(work, funded), "conflicts": conflicts})
