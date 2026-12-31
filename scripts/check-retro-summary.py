@@ -293,8 +293,8 @@ class ScopeStoryTest(Suite):
         saved = copy.deepcopy(first)
         scope = make_scope()
         # The proof of the defect is a new version of the same closure.
-        scope["closures"][1].update(version=2, evidence_digest=sha("closure 2 with defect"),
-                                    corrections=[make_correction("defect")])
+        scope["closures"].append(make_closure(2, version=2, corrections=[
+            make_correction("defect")], evidence_digest=sha("closure 2 with defect")))
         answer = summary.summarize(scope, make_decisions(), [], first)
         second = self.issue(scope, make_decisions(), previous=first)
 
@@ -443,7 +443,7 @@ class WithheldTest(Suite):
 
     def test_a_first_summary_needs_a_review_of_the_current_version(self) -> None:
         scope = make_scope()
-        scope["closures"][0].update(version=2, evidence_digest=sha("version 2"))
+        scope["closures"].append(make_closure(1, version=2, evidence_digest=sha("version 2")))
 
         self.assert_withheld([reason("review_missing", "task-1", "event-1")], scope,
                              make_decisions())
@@ -454,8 +454,7 @@ class WithheldTest(Suite):
     def test_a_managed_scope_needs_a_terminal_receipt_for_the_current_event(self) -> None:
         for name, receipt in {
                 "open": make_receipt(1, state="open"),
-                "unknown": make_receipt(1, state="unknown", evidence_digest=None),
-                "another event": make_receipt(1, event_id="event-0")}.items():
+                "unknown": make_receipt(1, state="unknown", evidence_digest=None)}.items():
             scope = make_scope(managed=True)
             scope["receipts"][0] = receipt
             with self.subTest(name=name):
@@ -657,11 +656,11 @@ class ReopeningTest(Suite):
 
         self.assertEqual((second["accepted"], second["reopened"]), (["task-2"], ["task-1"]))
         self.assertEqual(second["cause"], [cause("result_reopened", "task-1", "correction-1")])
-        # An unverified closure changes nothing.
+        # No older judgment stands in for a later closure that is not verified.
         started = make_closure(1, event_id="event-1b", generation=2, closure="unverified",
                                evidence_digest=None)
-        self.assertEqual(self.issue(self.reopened_scope(started), decisions, previous=second),
-                         second)
+        self.assert_withheld([reason("closure_unverified", "task-1", "event-1b")],
+                             self.reopened_scope(started), decisions, previous=second)
         # A verified closure needs its own review.
         closed = {**started, "closure": "verified", "evidence_digest": sha("closure 1b")}
         scope = self.reopened_scope(closed)
@@ -1366,8 +1365,6 @@ class RuleDetailTest(Suite):
         first = self.issue(make_scope(1, managed=True), make_decisions(1))
         scope = make_scope(1, managed=True)
         scope["closures"][0]["corrections"] = [make_correction("reopened")]
-        scope["closures"].append(make_closure(1, event_id="event-1b", generation=2,
-                                              closure="unverified", evidence_digest=None))
 
         self.assertEqual(self.issue(scope, make_decisions(1), previous=first)["reopened"],
                          ["task-1"])
@@ -1385,7 +1382,7 @@ class RuleDetailTest(Suite):
         self.assert_withheld([reason("conflict_open", "task-1", "event-1")], make_scope(1),
                              [wrong, later])
 
-    def test_a_judgment_of_an_earlier_closure_is_no_open_finding(self) -> None:
+    def test_a_finding_of_an_earlier_closure_is_open_until_it_is_repeated(self) -> None:
         scope = make_scope(1)
         scope["closures"].append(make_closure(1, event_id="event-1b", generation=2))
         current = make_decision(subject=make_subject(1, event_id="event-1b"))
@@ -1393,7 +1390,8 @@ class RuleDetailTest(Suite):
         late = make_decision(1, "finding-1", "local_problem")
         second = self.issue(scope, [make_decision(1), current, late], previous=first)
 
-        self.assertEqual((first["gaps"], second["gaps"]), ([], []))
+        self.assertEqual((first["gaps"], second["gaps"]),
+                         ([], [gap("finding_not_repeated", "task-1", "finding-1")]))
         self.assertEqual(second["cause"], [cause("review_changed", "task-1", "event-1b")])
 
     def test_a_known_correction_is_not_named_as_a_cause_again(self) -> None:
@@ -1438,6 +1436,275 @@ class RuleDetailTest(Suite):
             with self.subTest(status=status):
                 self.assert_refused(lambda: summary.validate_summary(changed),
                                     "positive_not_allowed")
+
+
+class KnownCopyTest(Suite):
+    """The previous summary is a known copy of everything that it states."""
+
+    CONFLICT = [reason("conflict_open", "task-1", "event-1")]
+
+    @staticmethod
+    def corrected(*corrections: Json, **changes: Any) -> Json:
+        scope = make_scope(1)
+        scope["closures"].append(make_closure(1, version=2, evidence_digest=sha("version 2"),
+                                              corrections=list(corrections), **changes))
+        return scope
+
+    def test_a_known_correction_with_other_content_is_a_conflict(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        for old, new in itertools.permutations((
+                make_correction("reopened"), make_correction("defect"),
+                {**make_correction("reopened"), "evidence_digest": sha("other")}), 2):
+            second = self.issue(self.corrected(old), make_decisions(1), previous=first)
+            with self.subTest(old=old, new=new):
+                self.assert_withheld(self.CONFLICT, self.corrected(new), make_decisions(1),
+                                     previous=second)
+                self.assert_withheld(self.CONFLICT, self.corrected(
+                    new, make_correction("defect", "correction-2")), make_decisions(1),
+                    previous=second)
+
+    def test_a_known_correction_that_moves_to_another_closure_is_a_conflict(self) -> None:
+        scope = make_scope(1)
+        scope["closures"][0]["corrections"] = [make_correction("defect")]
+        first = self.issue(scope, make_decisions(1))
+        moved = make_scope(1)
+        moved["closures"].append(make_closure(1, event_id="event-1b", generation=2,
+                                              corrections=[make_correction("defect")]))
+        review = make_decision(subject=make_subject(1, event_id="event-1b"))
+
+        self.assert_withheld(self.CONFLICT, moved, [make_decision(1), review], previous=first)
+
+    def test_one_correction_with_two_contents_is_a_conflict_across_closures(self) -> None:
+        scope = make_scope(2)
+        for row, decision in zip(scope["closures"], ("defect", "reopened")):
+            row["corrections"] = [make_correction(decision)]
+        self.assert_withheld([reason("conflict_open", f"task-{number}", f"event-{number}")
+                              for number in (1, 2)], scope, make_decisions(2))
+
+    def test_a_known_closure_version_with_other_content_is_a_conflict(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        second = self.issue(self.corrected(), make_decisions(1), previous=first)
+        for name, changes in {"evidence": {"evidence_digest": sha("other")},
+                              "generation": {"generation": 2}}.items():
+            scope = make_scope(1)
+            scope["closures"].append({**self.corrected()["closures"][1], **changes})
+            with self.subTest(name=name):
+                self.assert_withheld(self.CONFLICT, scope, make_decisions(1), previous=second)
+        # A new version beside the changed one hides nothing.
+        scope = make_scope(1)
+        scope["closures"] += [make_closure(1, version=2, evidence_digest=sha("other")),
+                              make_closure(1, version=3, evidence_digest=sha("version 3"))]
+        self.assert_withheld(self.CONFLICT, scope, make_decisions(1), previous=second)
+
+    def test_a_known_closure_version_cannot_disappear(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        second = self.issue(self.corrected(), make_decisions(1), previous=first)
+        later = make_scope(1)
+        later["closures"].append(make_closure(1, version=3, evidence_digest=sha("version 3")))
+
+        for scope in (make_scope(1), later):
+            self.assert_withheld(self.CONFLICT, scope, make_decisions(1), previous=second)
+
+    def test_a_known_closure_that_is_no_longer_verified_is_named(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        second = self.issue(self.corrected(), make_decisions(1), previous=first)
+        expected = [reason("closure_unverified", "task-1", "event-1")]
+        scope = self.corrected(closure="unknown")
+        scope["closures"][1]["evidence_digest"] = None
+        self.assert_withheld(expected, scope, make_decisions(1), previous=second)
+        scope["closures"].append(make_closure(1, version=3, evidence_digest=sha("version 3")))
+        self.assert_withheld(expected, scope, make_decisions(1), previous=second)
+        scope["closures"][1]["evidence_digest"] = sha("other")
+        self.assert_withheld([*expected, *self.CONFLICT], scope, make_decisions(1),
+                             previous=second)
+
+    def test_a_really_new_version_is_a_changed_closure(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        second = self.issue(self.corrected(), make_decisions(1), previous=first)
+
+        self.assertEqual(second["cause"], [cause("closure_changed", "task-1", "event-1")])
+
+    def test_an_expense_without_an_amount_cannot_disappear(self) -> None:
+        unpriced = {"expense_id": "expense-9", "costs": [], "source_digest": sha("source")}
+        unknown = make_expense("expense-9", make_cost(None))
+        for name, lost in (("unpriced", unpriced), ("unknown", unknown)):
+            for others in ([], [make_expense()]):
+                first = self.issue(make_scope(1), make_decisions(1), [lost, *others])
+                with self.subTest(name=name, others=len(others)):
+                    self.assert_withheld([reason("conflict_open", None, "expense-9")],
+                                         make_scope(1), make_decisions(1), others, first)
+
+    def test_a_known_closure_that_moves_to_another_generation_is_a_conflict(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        scope = make_scope(1, closures=[make_closure(1, generation=2)])
+
+        self.assert_withheld(self.CONFLICT, scope, make_decisions(1), previous=first)
+
+    def test_an_expense_that_is_still_without_an_amount_changes_nothing(self) -> None:
+        unpriced = {"expense_id": "expense-9", "costs": [], "source_digest": sha("source")}
+        first = self.issue(make_scope(1), make_decisions(1), [unpriced])
+
+        self.assertEqual(self.issue(make_scope(1), make_decisions(1), [unpriced], first), first)
+
+    def test_an_unpriced_expense_that_a_judgment_names_is_still_there(self) -> None:
+        decisions = [make_decision(1, expense_ids=["expense-9"])]
+        first = self.issue(make_scope(1), decisions, [make_expense()])
+
+        self.assertEqual(self.issue(make_scope(1), decisions, [make_expense()], first), first)
+
+
+class JudgedClosureTest(Suite):
+    """Every judgment is compared with the closure of its own event and version."""
+
+    def two_versions(self, **first: Any) -> Json:
+        scope = make_scope(1)
+        scope["closures"][0].update(first)
+        scope["closures"].append(make_closure(1, version=2, evidence_digest=sha("version 2")))
+        return scope
+
+    def judged(self, **subject: Any) -> list[Json]:
+        """Return a judgment of the first version and its successor for the second one."""
+        first = make_decision(subject=make_subject(1, **subject))
+        second = make_decision(subject=make_subject(1, version=2,
+                                                    evidence_digest=sha("version 2")),
+                               input_revision=2, predecessor=digest(first))
+        return [first, second]
+
+    def test_other_evidence_for_an_earlier_version_is_a_conflict(self) -> None:
+        self.issue(self.two_versions(), self.judged())
+        expected = [reason("conflict_open", "task-1", "event-1")]
+        foreign = self.judged(evidence_digest=sha("foreign"))
+        self.assert_withheld(expected, self.two_versions(), foreign)
+
+        first = self.issue(make_scope(1), make_decisions(1))
+        later = make_revision(make_decision(1),
+                              subject=make_subject(1, evidence_digest=sha("foreign")))
+        self.assert_withheld(expected, self.two_versions(), [make_decision(1), later],
+                             previous=first)
+        unproven = self.judged(closure="unknown", delivery="unknown",
+                               evidence_digest=sha("foreign"))
+        self.assert_withheld(expected, self.two_versions(), unproven)
+
+    def test_a_judgment_of_an_unverified_version_never_counts(self) -> None:
+        expected = [reason("closure_unverified", "task-1", "event-1")]
+        for state, evidence in (("unverified", sha("closure 1")), ("unknown", None)):
+            scope = self.two_versions(closure=state, evidence_digest=evidence)
+            with self.subTest(state=state):
+                self.assert_withheld(expected, scope, self.judged())
+                self.assert_withheld(expected, scope, self.judged(
+                    closure="unverified", delivery="unknown", evidence_digest=None))
+                # The version itself does no harm when nobody judged it.
+                self.issue(scope, [make_decision(subject=make_subject(
+                    1, version=2, evidence_digest=sha("version 2")))])
+
+    def test_a_judgment_is_compared_although_the_latest_closure_is_unverified(self) -> None:
+        scope = self.two_versions()
+        scope["closures"][1].update(closure="unknown", evidence_digest=None)
+        foreign = make_decision(subject=make_subject(1, evidence_digest=sha("foreign")))
+
+        self.assert_withheld([reason("closure_unverified", "task-1", "event-1"),
+                              reason("conflict_open", "task-1", "event-1")], scope, [foreign])
+
+    def test_a_judgment_of_a_version_that_is_not_listed_is_a_conflict(self) -> None:
+        scope = make_scope(1)
+        scope["closures"] = self.two_versions()["closures"][1:]
+
+        self.assert_withheld([reason("conflict_open", "task-1", "event-1")], scope, self.judged())
+
+    def test_the_judgments_of_an_earlier_event_are_compared_as_well(self) -> None:
+        current = make_decision(subject=make_subject(1, event_id="event-1b"))
+        for changes, code in (({"evidence_digest": sha("other")}, "conflict_open"),
+                              ({"closure": "unknown", "evidence_digest": None},
+                               "closure_unverified"), ({"version": 2}, "conflict_open")):
+            scope = make_scope(1, closures=[
+                make_closure(1, **changes), make_closure(1, event_id="event-1b", generation=2)])
+            with self.subTest(changes=changes):
+                self.assert_withheld([reason(code, "task-1", "event-1")], scope,
+                                     [make_decision(1), current])
+
+
+class RepairedRuleTest(Suite):
+    def test_a_finding_that_a_later_signal_does_not_repeat_stays_visible(self) -> None:
+        old = make_signal(1)
+        new = {**old, "input_revision": 2, "finding_id": "finding-2"}
+        # The same name under the closure does not stand in for the signal.
+        for decisions in ([make_decision(1)], [make_decision(1, "finding-1", "refuted")]):
+            result = self.issue(make_scope(1), [*decisions, old, new])
+            self.assertEqual(result["gaps"],
+                             [gap("finding_not_repeated", "task-1", "finding-1")])
+
+    def closed_again(self) -> tuple[Json, list[Json], Json]:
+        """Return scope, decisions and summary of a task that was reopened and closed again."""
+        decisions = make_decisions(1)
+        first = self.issue(make_scope(1), decisions)
+        scope = make_scope(1)
+        scope["closures"][0]["corrections"] = [make_correction("reopened")]
+        second = self.issue(scope, decisions, previous=first)
+        scope["closures"].append(make_closure(1, event_id="event-1b", generation=2))
+        decisions.append(make_decision(1, "finding-9", "local_problem",
+                                       make_subject(1, event_id="event-1b")))
+        return scope, decisions, self.issue(scope, decisions, previous=second)
+
+    def test_a_new_closure_that_turns_unverified_brings_no_older_judgment_back(self) -> None:
+        scope, decisions, third = self.closed_again()
+        expected = [reason("closure_unverified", "task-1", "event-1b")]
+        later = make_closure(1, event_id="event-1b", generation=2, version=2,
+                             closure="unverified", evidence_digest=None)
+        defect = {**later, "corrections": [make_correction("defect", "correction-2")]}
+        itself = {**scope["closures"][1], "closure": "unverified", "evidence_digest": None}
+        for name, closures in {"later version": [*scope["closures"], later],
+                               "with a defect": [*scope["closures"], defect],
+                               "itself": [scope["closures"][0], itself]}.items():
+            with self.subTest(name=name):
+                self.assert_withheld(expected, {**scope, "closures": closures}, decisions,
+                                     previous=third)
+        # The rules apply as before as soon as the closure is verified.
+        verified = {**later, "closure": "verified", "evidence_digest": sha("version 2")}
+        fourth = self.issue({**scope, "closures": [*scope["closures"], verified]}, decisions,
+                            previous=third)
+        self.assertEqual(fourth["cause"], [cause("closure_changed", "task-1", "event-1b")])
+        self.assertEqual(self.issue(scope, decisions, previous=third), third)
+
+    def test_a_receipt_for_an_event_that_is_not_listed_is_named(self) -> None:
+        for state in ("terminal", "open"):
+            scope = make_scope(2, managed=True)
+            scope["receipts"].append(make_receipt(1, event_id="event-0", state=state))
+            with self.subTest(state=state):
+                self.assert_withheld([reason("closure_unverified", "task-1", "event-0")], scope,
+                                     make_decisions(2))
+
+    def test_a_receipt_for_the_event_of_another_task_is_a_conflict_for_both(self) -> None:
+        scope = make_scope(2, managed=True)
+        scope["receipts"].append(make_receipt(1, event_id="event-2"))
+
+        self.assert_withheld([reason("conflict_open", f"task-{number}", "event-2")
+                              for number in (1, 2)], scope, make_decisions(2))
+
+    def test_one_terminal_receipt_is_enough_while_the_copies_name_several_events(self) -> None:
+        scope = make_scope(1, managed=True)
+        scope["closures"].append(make_closure(1, event_id="event-1b"))
+        conflict = reason("conflict_open", "task-1", "event-1", "event-1b")
+        for number in (0, 1):
+            scope["receipts"] = [make_receipt(1, event_id=("event-1", "event-1b")[number])]
+            self.assert_withheld([conflict], scope, make_decisions(1))
+        scope["receipts"] = []
+        self.assert_withheld([conflict, reason("receipt_missing", "task-1", "event-1",
+                                               "event-1b")], scope, make_decisions(1))
+
+    def test_the_highest_revision_has_no_successor(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        second = self.issue(make_scope(1), make_decisions(1), [make_expense()], first)
+        last = {**second, "revision": 9007199254740991}
+        summary.validate_summary(last)
+
+        self.assertEqual(self.issue(make_scope(1), make_decisions(1), [make_expense()], last),
+                         last)
+        self.assert_refused(lambda: summary.summarize(
+            make_scope(1), make_decisions(1), [make_expense(), make_expense("expense-2")], last),
+            "revision_exhausted")
+        before = {**last, "revision": last["revision"] - 1}
+        self.assertEqual(self.issue(make_scope(1), make_decisions(1), [
+            make_expense(), make_expense("expense-2")], before)["revision"], last["revision"])
 
 
 if __name__ == "__main__":
