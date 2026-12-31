@@ -260,13 +260,13 @@ def settled_gaps(call: Call, trial_id: str, reading: Reading, row: Json) -> list
 
 
 def undecided_results(call: Call) -> list[Json]:
-    """List and warn about every result that no decision of its finding names yet."""
+    """List every trial that opens its finding again, and warn about every loss it states."""
     rows = []
-    for reserved in call.records.undecided_trials():
+    for reserved, gap in call.records.undecided_trials():
         item, body = _tried(call, reserved), reserved.body
         warn_losses(call, reserved.key, item.reading.losses, reserved)
         rows.append({"event_id": body["event_id"], "finding_id": body["finding_id"],
-                     "trial_id": reserved.key, "gap": "result_not_decided",
+                     "trial_id": reserved.key, "gap": gap,
                      "losses": item.reading.losses, "gaps": item.gaps})
     return rows
 

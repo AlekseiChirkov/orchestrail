@@ -25,7 +25,11 @@ cohort, nature, metric and inputs of its reservation, and only one original coun
 trials of the finding are named in `other_trials` beside the decision.
 
 A stated loss of the candidate is warned at its settlement, at each conclusion and, until a
-decision names the result, by `status`, `scan` and `summarize` in `undecided_results`.
+decision names the result, by `status`, `scan` and `summarize` in `undecided_results`. They also
+list a trial there whose conflict is open although the last decision has seen it, and a result
+that a reconciliation has replaced since. Both open the finding again and hold back a summary
+with its success. If the reconciliation confirms the row that the decision has seen, the decision
+holds again. Any other row needs a new decision.
 
 Limits, because the records cannot show it:
 
@@ -37,6 +41,7 @@ Limits, because the records cannot show it:
 - An experiment is saved as a whole, so one that exceeds the size of a record is refused.
 - The task inputs and the expenses of a trial are not compared with those of its economic request.
 - Without a readable and enabled policy nothing is read, so then no loss is warned either.
+- `route` and `import_trials` do not check the expected head if they have nothing new to save.
 """
 from __future__ import annotations
 
@@ -767,7 +772,10 @@ def _scope_closures(call: Call, inventory: list[str]) -> list[Json]:
 
 
 def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> list[Json]:
-    """Name every event with an open conflict, and every success with a later stated loss."""
+    """Name every event with an open conflict, and every success that does not hold for now.
+
+    That is one with a later stated loss, or one whose trial is in conflict or was replaced.
+    """
     last = call.records.last_decisions()
     tasks = {**{key[0]: row.body["decision"]["subject"]["task_id"] for key, row in last.items()},
              **{row["event_id"]: row["task_id"] for row in scope["closures"]}}
@@ -775,9 +783,12 @@ def _disputed(call: Call, scope: Json, events: set[str], late: list[Json]) -> li
     inputs = {row.key: row.body for row in call.records.of("review_input")}
     found = {("key_conflicted", event) for event in events if not closed.isdisjoint(
         call.records.scopes(inputs[event]) if event in inputs else (event,))}
-    found |= {(results.LOSS_STATED, row["event_id"]) for row in late if row["losses"]
-              and (decision := last.get((row["event_id"], row["finding_id"])))
-              and results.is_positive(decision.body["decision"])}
+    for row in late:
+        decision = last.get((row["event_id"], row["finding_id"]))
+        is_late = row["gap"] == records.RESULT_NOT_DECIDED
+        if decision and results.is_positive(decision.body["decision"]) and (
+                row["losses"] or not is_late):
+            found.add((results.LOSS_STATED if is_late else row["gap"], row["event_id"]))
     return [{"reason": reason, "task_id": tasks[event], "references": [event]}
             for reason, event in sorted(found)]
 
@@ -789,8 +800,9 @@ def _summarize(call: Call, scope_id: Any, inventory: Any, acceptance: Any, manag
 
     `unassigned` are decided events without a known task. `undecided` are the open findings of
     the scope, also of a finding whose earlier decision a new hypothesis revision has reopened.
-    `undecided_results` are the ended trials of the scope that no decision names yet. A loss in
-    one of them holds back a summary that would count its finding as a success.
+    `undecided_results` are the trials of the scope that no decision settles, each with its gap.
+    A loss in one of them, an open conflict and a replaced result each hold back a summary that
+    would count their finding as a success.
     """
     contract._identifier(scope_id)
     triage._identifiers(inventory)

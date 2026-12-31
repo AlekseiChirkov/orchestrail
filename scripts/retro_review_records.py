@@ -49,10 +49,13 @@ INPUT_MISSING = "input_missing"
 MODULE_UNAVAILABLE = "module_unavailable"
 POLICY_CHANGED = "policy_changed"
 REGISTRY_UNAVAILABLE = "registry_unavailable"
+RESULT_NOT_DECIDED = "result_not_decided"
+RESULT_REPLACED = "result_replaced"
 SEAL_MISSING = "seal_missing"
 STALE_HEAD = "stale_head"
 STALE_REVISION = "stale_revision"
 SUBJECT_UNKNOWN = "subject_unknown"
+TRIAL_CONFLICTED = "trial_conflicted"
 
 _POLICY_FIELDS = ("policy_id", "revision", "enabled", "project_id", "journal", "registry", "roles",
                   "trial_budget", "escalation", "retention", "follow_up_days")
@@ -507,22 +510,41 @@ class Records:
         """Return the last decision of every finding, whatever its input or hypothesis."""
         return {decided_key(row)[::2]: row for row in self.decisions()}
 
-    def undecided_trials(self) -> list[Saved]:
-        """Return the reservations of all settled trials whose result no last decision names."""
+    def _row_before(self, trial_id: str, number: int) -> Json | None:
+        """Return the row of a trial as a record with this number has seen it."""
+        return next((row for saved in reversed(self.rows) if saved.number < number
+                     for row in saved.body.get("rows", ()) if row["trial_id"] == trial_id), None)
+
+    def _trial_gap(self, name: str, decision: Saved | None) -> str | None:
+        """Name why the last decision of a finding does not settle one of its trials."""
+        row = self.register[name]
+        seen = decision and self._row_before(name, decision.number)
+        is_conflicted = row["state"] == "conflicted"
+        was_settled = seen is not None and seen["state"] == "settled"
+        if seen and is_conflicted:
+            return TRIAL_CONFLICTED
+        if was_settled and trials.row_digest(row) != trials.row_digest(seen):
+            return RESULT_REPLACED
+        copies = [item["row"] for item in self.copies if item["trial_id"] == name]
+        rows = copies if is_conflicted else [row]
+        has_result = any(item["state"] == "settled" for item in rows)
+        settled = self.last("trial_settlement", name)
+        is_late = settled is not None and (decision is None or settled.number > decision.number)
+        return RESULT_NOT_DECIDED if is_late or has_result and not was_settled else None
+
+    def undecided_trials(self) -> list[tuple[Saved, str]]:
+        """Return the reservations of all trials that open their finding again, and why.
+
+        These are a result that no last decision has seen, a trial in conflict that the last
+        decision has seen, and a result that a reconciliation has replaced since. A confirmed
+        own row equals the one that the decision has seen, so the decision holds again.
+        """
         last = self.last_decisions()
         found = {row.key: row for row in self.of("trial_reservation")}
-
-        def is_named(reserved: Saved) -> bool:
-            decision = last.get((reserved.body["event_id"], reserved.body["finding_id"]))
-            settled = self.last("trial_settlement", reserved.key)
-            if decision is None or settled is not None and settled.number > decision.number:
-                return False
-            names = {*decision.body["decision"]["outcome_digests"],
-                     *(row["outcome_digest"] for row in decision.body["other_trials"])}
-            return self.register[reserved.key]["outcome_digest"] in names
-
-        return [found[name] for name in sorted(found)
-                if self.register[name]["state"] == "settled" and not is_named(found[name])]
+        gaps = {name: self._trial_gap(name, last.get((
+            found[name].body["event_id"], found[name].body["finding_id"])))
+            for name in sorted(found)}
+        return [(found[name], gap) for name, gap in gaps.items() if gap]
 
     def provisional(self) -> dict[str, list[str]]:
         """Return the findings of every latest input whose last decision is provisional."""
@@ -538,13 +560,13 @@ class Records:
         """Return the findings of every latest input that have no decision yet.
 
         A new hypothesis revision opens its finding again, so an earlier decision never stands
-        alone while a later trial of the same finding waits for its own. A trial that ends after
-        the last decision does the same, also for a finding that the latest input does not have.
+        alone while a later trial of the same finding waits for its own. Each of the
+        `undecided_trials` does the same, also for a finding that the latest input does not have.
         """
         decided = {decided_key(row) for row in self.decisions()}
         events = {row.key: row.body for row in self.of("review_input")}
         found = {event: self._undecided(event, body, decided) for event, body in events.items()}
-        for reserved in self.undecided_trials():
+        for reserved, _ in self.undecided_trials():
             names, name = found[reserved.body["event_id"]], reserved.body["finding_id"]
             if name not in names:
                 names.append(name)
