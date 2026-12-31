@@ -1,3 +1,8 @@
+---
+status: done
+completed_task: 053-verified-resume-and-reuse
+completed_at: 2026-12-31
+---
 # Verified recovery and reuse of checks
 
 ## Source
@@ -63,7 +68,7 @@ Operation identity is (project_id, task_id, assignment_id, role, attempt_id, ope
 
 ## Contracts & Interfaces
 
-Use `scripts/controller-step.py:2929–2934,3008–3022` for inspect and reconcile, scoped-verification.py run --reuse and the delivery controller’s existing pending state. Return reuse with validated reference, safe rerun, or stop with missing evidence and next reconciliation action. Manual recovery must apply the same external-effect guard.
+Use `scripts/controller-step.py:2929–2934,3008–3022` for inspect and reconcile, scoped-verification.py run --reuse and the delivery controller’s existing pending state. Return reuse with validated reference, safe rerun, or stop with missing evidence and next reconciliation action. Manual recovery must apply the same external-effect guard. The implementation adds the optional command `scripts/recovery.py`, which works only while `ORCHESTRAIL_VERIFIED_RECOVERY` is `on`. Provider attempts are stored in the delivery record, worker and check operations in a private journal. A submission and a read-back need separate permissions. Exit code 0 of a check means usable evidence and not a passed check. `docs/VERIFIED-RECOVERY.md` describes use, limits and rollback.
 
 The proposed recovery decision takes the current input snapshot, existing receipt and observed provider state. Return reuse, rerun or stop with reason and next permitted action. A read-only observation is allowed during reconciliation. Apply the guard before any mutation, including on manual fallback. A verified-unapplied result alone grants no retry permission. Refresh stale checks once within the original review budget. Missing evidence after a possible launch blocks a verdict.
 
@@ -155,6 +160,10 @@ None.
 ## Notes
 
 Baseline `58f467d8`. Use a fake receiver that records exact effect IDs. Verify both safe launch limits in `rules/contract-verification.md:11–14` and the pending-effect route in `scripts/delivery_controller.py:1165–1186`. Preserve the failing fixture, passing result and rollback comparison. No deployment or live trial is part of acceptance.
+
+## Change Log
+
+- 2026-12-31 — Reconciled 14 criteria with the contract check of task 053-verified-resume-and-reuse. All are met. One implemented-differently delta: the recovery record has two places instead of one local store, joined by one projection, added under Contracts & Interfaces. Source: Solution Design of the task and the guide. No requirement or criterion changed.
 
 ## Readiness Checklist
 

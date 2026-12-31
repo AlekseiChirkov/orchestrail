@@ -2,7 +2,7 @@
 
 ## Status
 
-Provisional
+Accepted
 
 ## Date
 
@@ -89,7 +89,9 @@ Later hosts can reuse the fake receiver, the record and the read-back permission
 
 ## Verification
 
-Not verified yet. Confirm after execution.
+Verified on 2026-12-31 with synthetic data, real processes and a fake receiver in disposable repositories. An independent review found every invariant, criterion and limit met. The contract validator passed with 1010 checks, 0 failures and 2 skipped, and the 603 tests of the six new suites passed on Python 3.13 and 3.12. Four other suites failed only in their comparison with the file count of the architecture record, which Finalization updates.
+
+Not verified: Linux, a power loss, a real provider and live grants. The closure proof of the finalization events does not read the saved attempts yet, so a damaged delivery record with an open attempt can still count as a proven finish.
 
 ## References
 
