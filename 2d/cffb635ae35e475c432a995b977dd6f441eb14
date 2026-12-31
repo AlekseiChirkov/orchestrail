@@ -1,0 +1,31 @@
+.ai/tasks/todo/058-workflow-economics-pilot/T-08-fix-soft-harm/description.md
+  s_63be9490b4856b::t_28af37b3f8d27a 1-39
+.ai/tasks/todo/058-workflow-economics-pilot/T-09-fix-late-plan/description.md
+  s_63be9490b4856b::t_46c03fa241ce48 1-38
+.ai/tasks/todo/058-workflow-economics-pilot/T-10-fix-delivery-gaps/description.md
+  s_63be9490b4856b::t_bcb2f6e911df77 1-39
+.ai/tasks/todo/058-workflow-economics-pilot/T-11-fix-replicated-comparison/description.md
+  s_63be9490b4856b::t_7559ef98260a11 1-38
+.ai/tasks/todo/058-workflow-economics-pilot/knowledge-deltas.json
+  s_63be9490b4856b::t_10b0855fc95e1a 97
+.ai/tasks/todo/058-workflow-economics-pilot/plan.md
+  s_63be9490b4856b::t_5249d5f8e0927b 11-15
+.ai/tasks/todo/058-workflow-economics-pilot/state.md
+  s_63be9490b4856b::t_bd7eea4802edca 561-563,801-803,805-826,830,845-1018,1087-1097,1099,1112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2dcffb635ae35e475c432a995b977dd6f441eb14",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
