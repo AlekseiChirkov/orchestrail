@@ -1341,5 +1341,104 @@ class SummaryCheckTest(Suite):
                                                       changed))
 
 
+class RuleDetailTest(Suite):
+    """Cases in which only one part of a rule decides."""
+
+    def test_the_highest_version_of_a_closure_counts(self) -> None:
+        scope = make_scope(1)
+        later = make_closure(1, version=2, evidence_digest=sha("version 2"))
+        scope["closures"].append(later)
+        review = make_decision(subject=make_subject(1, version=2,
+                                                    evidence_digest=sha("version 2")))
+        result = self.issue(scope, [review])
+
+        self.assertEqual((result["tasks"][0]["version"], result["tasks"][0]["evidence_digest"]),
+                         (2, sha("version 2")))
+
+    def test_two_versions_of_one_closure_with_different_events_are_a_conflict(self) -> None:
+        scope = make_scope(1)
+        scope["closures"].append(make_closure(1, event_id="event-1b", version=2))
+
+        self.assert_withheld([reason("conflict_open", "task-1", "event-1", "event-1b")], scope,
+                             make_decisions(1))
+
+    def test_a_reopened_result_keeps_its_own_receipt(self) -> None:
+        first = self.issue(make_scope(1, managed=True), make_decisions(1))
+        scope = make_scope(1, managed=True)
+        scope["closures"][0]["corrections"] = [make_correction("reopened")]
+        scope["closures"].append(make_closure(1, event_id="event-1b", generation=2,
+                                              closure="unverified", evidence_digest=None))
+
+        self.assertEqual(self.issue(scope, make_decisions(1), previous=first)["reopened"],
+                         ["task-1"])
+
+    def test_a_missing_task_is_named_once_although_it_has_a_review(self) -> None:
+        scope = make_scope(2)
+        scope["closures"].pop()
+
+        self.assert_withheld([reason("task_missing", "task-2")], scope, make_decisions(2))
+
+    def test_an_earlier_review_with_other_evidence_is_a_conflict_too(self) -> None:
+        wrong = make_decision(subject=make_subject(1, evidence_digest=sha("other")))
+        later = make_revision(wrong, subject=make_subject(1))
+
+        self.assert_withheld([reason("conflict_open", "task-1", "event-1")], make_scope(1),
+                             [wrong, later])
+
+    def test_a_judgment_of_an_earlier_closure_is_no_open_finding(self) -> None:
+        scope = make_scope(1)
+        scope["closures"].append(make_closure(1, event_id="event-1b", generation=2))
+        current = make_decision(subject=make_subject(1, event_id="event-1b"))
+        first = self.issue(scope, [make_decision(1), current])
+        late = make_decision(1, "finding-1", "local_problem")
+        second = self.issue(scope, [make_decision(1), current, late], previous=first)
+
+        self.assertEqual((first["gaps"], second["gaps"]), ([], []))
+        self.assertEqual(second["cause"], [cause("review_changed", "task-1", "event-1b")])
+
+    def test_a_known_correction_is_not_named_as_a_cause_again(self) -> None:
+        scope = make_scope(1)
+        scope["closures"][0]["corrections"] = [make_correction("defect")]
+        first = self.issue(scope, make_decisions(1))
+        second = self.issue(scope, make_decisions(1), [make_expense()], first)
+
+        self.assertEqual(second["cause"], [cause("expenses_changed")])
+
+    def test_an_expense_without_an_amount_is_a_cause_without_any_total(self) -> None:
+        first = self.issue(make_scope(1), make_decisions(1))
+        unpriced = {"expense_id": "expense-9", "costs": [], "source_digest": sha("source")}
+        second = self.issue(make_scope(1), make_decisions(1), [unpriced], first)
+
+        self.assertEqual((second["totals"], second["cause"]), ([], [cause("expenses_changed")]))
+
+    def test_further_rows_that_exclude_each_other_are_refused(self) -> None:
+        result = self.issue(make_scope(2), [*make_decisions(2), make_signal(1)])
+        first, second, signal = result["observations"]
+        tasks = result["tasks"]
+        for name, changes in {
+                "one event of two tasks without a signal": {
+                    "tasks": [tasks[0], {**tasks[1], "event_id": "event-1"}],
+                    "observations": [{**first, "task_id": "task-2"}],
+                    "conclusions": counts(no_signal=1)},
+                "signal of another task": {
+                    "observations": [first, second, {**signal, "task_id": "task-9"}]},
+                "total without an expense": {
+                    "totals": [{"basis": "list-price", "unit": "usd", "value": "0",
+                                "reason": None, "expenses": []}]}}.items():
+            with self.subTest(name=name):
+                self.assert_refused(lambda: summary.validate_summary({**result, **changes}))
+
+    def test_a_provisional_review_of_a_summary_has_no_positive_conclusion(self) -> None:
+        subject = make_subject(1, parent="open")
+        result = self.issue(make_scope(1), [make_decision(1, "finding-1", "missing_data",
+                                                          subject)])
+        for status in POSITIVE:
+            changed = {**result, "conclusions": counts(**{status: 1}),
+                       "observations": [{**result["observations"][0], "status": status}]}
+            with self.subTest(status=status):
+                self.assert_refused(lambda: summary.validate_summary(changed),
+                                    "positive_not_allowed")
+
+
 if __name__ == "__main__":
     unittest.main()
