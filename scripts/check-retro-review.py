@@ -3,7 +3,8 @@
 
 One synthetic project has a private event registry and a private journal. The economic
 requests, delivery reports and coverage records come from the fixtures of their own suites.
-Nothing waits, no trial, model or command runs, and every time is given by the test.
+No trial, model or command runs, and every time is given by the test. Only one test starts
+a second process, which saves a record between two steps of the first one.
 """
 from __future__ import annotations
 
@@ -18,8 +19,10 @@ import itertools
 import json
 import os
 from pathlib import Path
+import pickle
 import shutil
 import socket
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -45,6 +48,7 @@ def load_module(name: str) -> Any:
 
 sys.path.insert(0, str(SCRIPTS))
 import economics_protocol  # noqa: E402
+import golden_report  # noqa: E402
 import retro_assessment as assessment  # noqa: E402
 import retro_audit as audit  # noqa: E402
 import retro_events  # noqa: E402
@@ -380,16 +384,45 @@ def parse_once(parse: Callable[[bytes], Json]) -> Callable[[bytes], Json]:
     return parsed
 
 
+def view_once(view: Callable[..., Json]) -> Callable[..., Json]:
+    """Build the economic report of a request only once for equal answers of the verifier."""
+    built: dict[str, tuple[list[tuple[Json, Any]], bytes]] = {}
+
+    def viewed(request: Json, verify: Callable[[Json], Any]) -> Json:
+        try:
+            text = repr(request)  # Unlike JSON it keeps every type apart.
+        except RecursionError:
+            return view(request, verify)
+        asked, report = built.get(text, ([], b""))
+        if report and all(verify(copy.deepcopy(record)) is answer for record, answer in asked):
+            return pickle.loads(report)
+        answers = []
+
+        def ask(record: Json) -> Any:
+            answers.append((copy.deepcopy(record), verify(record)))
+            return answers[-1][1]
+
+        found = view(request, ask)
+        built[text] = answers, pickle.dumps(found)
+        return found
+
+    return viewed
+
+
 _parsing = mock.patch.object(retro_journal, "_parsed", parse_once(retro_journal._parsed))
+_viewing = mock.patch.object(golden_report, "absolute_savings_view",
+                             view_once(golden_report.absolute_savings_view))
 
 
 def setUpModule() -> None:
     global _folder
     _folder = TemporaryDirectory()
     _parsing.start()
+    _viewing.start()
 
 
 def tearDownModule() -> None:
+    _viewing.stop()
     _parsing.stop()
     _folder.cleanup()
     _stages.clear()
@@ -3072,6 +3105,517 @@ class DisputeTests(LossTests):
                 self.dispute(**changes)
                 found = self.done("summarize", **self.scope(scope_id="scope-2"))
                 self.assertEqual([row["gap"] for row in found["undecided_results"]], gaps)
+
+
+_RIVAL = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import retro_review
+call = json.load(sys.stdin)
+answer = getattr(retro_review.Review(lambda: call["policy"]), call["operation"])(
+    now=call["now"], **call["parts"])
+print(answer["status"])
+"""
+
+
+class RivalTests(ReviewCase):
+    """Whoever saves a record between two steps of a call, its guards have read every one."""
+
+    def meanwhile(self, operation: str, parts: Json, *others: tuple[str, Json],
+                  is_repeated: bool = False, is_process: bool = False) -> Json:
+        """Run other calls after this one has read the journal and before its first record.
+
+        With `is_repeated` a rival also saves the first record of this call after them.
+        """
+        def rival(name: str, given: Json) -> str:
+            if not is_process:
+                return getattr(review.Review(lambda: self.policy), name)(
+                    now=later(300), **given)["status"]
+            return subprocess.run(
+                [sys.executable, "-I", "-B", "-c", _RIVAL, str(SCRIPTS)], check=True, text=True,
+                timeout=60, stdout=subprocess.PIPE, input=json.dumps({
+                    "policy": self.policy, "operation": name, "now": later(300),
+                    "parts": given})).stdout.strip()
+
+        real, begun = retro_journal.Journal.append, []
+
+        def slow(journal: Any, kind: str, key: str, revision: int, body: Json, now: str,
+                 head: str | None) -> Json:
+            if not begun:
+                begun.append(True)
+                with mock.patch.object(retro_journal.Journal, "append", real):
+                    for name, given in others:
+                        self.assertIn(rival(name, given), ("done", "conflict"))
+                    if is_repeated:
+                        real(journal, kind, key, revision, body, later(300), self.head())
+            return real(journal, kind, key, revision, body, now, head)
+
+        with mock.patch.object(retro_journal.Journal, "append", slow):
+            return self.do(operation, now=later(400), **parts)
+
+    def refuses(self, answer: Json, *reasons: str) -> None:
+        self.assertEqual((answer["status"], answer["reasons"]), ("refused", sorted(reasons)))
+
+    def another(self) -> Json:
+        return self.trial_parts(task="another task", role="replication")
+
+    def release(self) -> tuple[str, Json]:
+        return "release_trial", {"trial_id": trial_name(self.kept["trial"]["plan"]),
+                                 "proof_digest": sha("proof"), "reason": "It never started."}
+
+    def closing(self) -> tuple[str, Json]:
+        return "seal", {**self.key(), "seal": {**self.kept["seal"], "objection": "None."}}
+
+    def test_two_reservations_never_exceed_the_budget(self) -> None:
+        self.at_stage("proposed")
+        self.policy["trial_budget"] = make_budget(5)
+        self.refuses(self.meanwhile("reserve_trial", self.another(),
+                                    ("reserve_trial", self.trial_parts())), "budget_exhausted")
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_two_reservations_never_give_two_originals(self) -> None:
+        self.at_stage("proposed")
+        self.refuses(self.meanwhile("reserve_trial", self.trial_parts(task="another task"),
+                                    ("reserve_trial", self.trial_parts())), "original_exists")
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_nothing_starts_after_its_release_or_in_a_closed_event(self) -> None:
+        """The equal record of the rival comes before, after or between its other records."""
+        self.at_stage("reserved")
+        reservation = ("reserve_trial", self.another())
+        for name, others, is_repeated, reason in (
+                ("released after", [reservation, self.release()], False, "trial_closed"),
+                ("released before", [self.release(), reservation], False, "trial_closed"),
+                ("released, equal one last", [self.release()], True, "trial_closed"),
+                ("closed after", [reservation, self.closing()], False, "key_conflicted"),
+                ("closed, equal one last", [self.closing()], True, "key_conflicted")):
+            with self.subTest(name):
+                self.at_stage("reserved")
+                self.policy = make_policy(self.base, trial_budget=make_budget(50, revision=2))
+                self.refuses(self.meanwhile("start_trial", self.start_parts(self.kept["trial"]),
+                                            *others, is_repeated=is_repeated), reason)
+                self.assertEqual(self.records("trial_start"), [])
+
+    def test_conclusion_reads_what_a_rival_has_saved(self) -> None:
+        self.at_stage("settled")
+        self.refuses(self.meanwhile("conclude", self.key("finding-1"), self.closing(),
+                                    is_repeated=True), "key_conflicted")
+        self.assertEqual(self.records("review_decision"), [])
+
+    def test_equal_rival_with_the_same_expected_head_is_a_repeat(self) -> None:
+        for others, status, reasons in (((), "unchanged", []),
+                                        ((("route", {"notices": [make_notice()]}),),
+                                         "refused", ["stale_head"])):
+            with self.subTest(status):
+                self.at_stage("proposed")
+                trial = self.trial_parts()
+                answer = self.meanwhile("reserve_trial", {**trial, "expected_head": self.head()},
+                                        ("reserve_trial", trial), *others)
+                self.assertEqual((answer["status"], answer["reasons"]), (status, reasons))
+                self.assertEqual(len(self.records("trial_reservation")), 1)
+
+    def test_another_process_never_makes_a_call_exceed_the_budget(self) -> None:
+        self.at_stage("proposed")
+        self.policy["trial_budget"] = make_budget(5)
+        self.refuses(self.meanwhile("reserve_trial", self.another(),
+                                    ("reserve_trial", self.trial_parts()), is_process=True),
+                     "budget_exhausted")
+        self.assertEqual(len(self.records("trial_reservation")), 1)
+
+
+class ReopenedTests(DisputeTests):
+    """A decision holds while its trials are unchanged, and every open finding can be decided."""
+
+    # The tests of the base class run once.
+    locals().update({name: None for name in dir(DisputeTests) if name.startswith("test_")})
+
+    def vanish(self, **changes: Any) -> None:
+        """Take a later input with an ordinary value, which does not name the finding."""
+        self.next_input(observation(value="10"), **changes)
+        self.conclude("event", input_revision=2)
+
+    def counted(self) -> tuple[list[str], list[tuple[str, str]]]:
+        """Return the counted findings of a summary and the findings that it only names."""
+        found = self.done("summarize", **self.scope(scope_id="scope-2"))["summary"]
+        return [row["finding_id"] for row in found["observations"]], [
+            (row["gap"], row["reference"]) for row in found["gaps"]
+            if row["gap"] == "finding_not_repeated"]
+
+    def test_vanished_finding_is_decided_with_its_last_input(self) -> None:
+        self.at_stage("started")
+        self.vanish()
+        self.refused("conclude", "stale_revision", **self.key("finding-1"))
+        self.settle()
+        self.assertEqual(self.gaps(), ["result_not_decided"])
+        self.refused("conclude", "finding_unknown", **self.key("finding-1", revision=2))
+        head, answer = self.head(), self.do("conclude", **self.key("finding-1"))
+        self.assertEqual((answer["result"]["decision"]["status"], self.warnings(answer)),
+                         ("refuted", self.LOSS))
+        self.assertEqual(self.gaps(), [])
+        self.unchanged("conclude", expected_head=head, **self.key("finding-1"))
+        self.assertEqual(self.counted(), (["event"], [("finding_not_repeated", "finding-1")]))
+
+    def test_decided_finding_that_vanished_takes_its_last_hypothesis_again(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        self.vanish()
+        self.policy["trial_budget"] = make_budget(3, revision=2)
+        again = {**self.kept["hypothesis"], "revision": 2}
+        self.refused("propose", "stale_revision", **self.key("finding-1"), hypothesis=again)
+        _, other = self.dispute()
+        self.rule(other)
+        self.withheld("result_replaced")
+        self.refused("reserve_trial", "signal_vanished", **self.trial_parts(task="another task"))
+        self.done("propose", **self.key("finding-1"), hypothesis=again)
+        self.unchanged("propose", **self.key("finding-1"), hypothesis=again)
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+        self.unchanged("propose", **self.key("finding-1"), hypothesis=again)
+        self.unchanged("conclude", **self.key("finding-1"))
+        self.refused("propose", "stale_revision", **self.key("finding-1"),
+                     hypothesis={**again, "revision": 3})
+        self.assertEqual(self.gaps(), [])
+        self.assertEqual(self.counted(), (["event"], [("finding_not_repeated", "finding-1")]))
+
+    def test_named_finding_is_decided_with_the_latest_input_only(self) -> None:
+        self.at_stage("started")
+        self.conclude()
+        self.next_input()
+        self.silent("conclude", "inconclusive", "inputs_changed", **self.key("finding-1"))
+        self.at_stage("started")
+        self.next_input()
+        self.conclude(input_revision=2)
+        self.settle()
+        self.assertEqual(self.gaps(), ["result_not_decided"])
+        self.refused("conclude", "stale_revision", **self.key("finding-1"))
+        self.refused("propose", "stale_revision", **self.key("finding-1"),
+                     hypothesis={**self.kept["hypothesis"], "revision": 2})
+
+    def test_only_a_vanished_finding_gets_a_hypothesis_without_a_budget(self) -> None:
+        self.at_stage("started")
+        self.conclude()
+        self.settle()
+        self.policy["trial_budget"] = make_budget(3, revision=2)
+        self.refused("propose", "no_distinguishing_test", **self.key("finding-1"),
+                     hypothesis={**self.kept["hypothesis"], "revision": 2})
+
+    def test_only_the_reopened_finding_of_an_event_is_followed(self) -> None:
+        self.at_stage("cohort")
+        two = [observation("finding-0"), observation()]
+        self.kept["intake"] = self.intake_parts(*two)
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+        for stage in ("sealed", "disclosed", "proposed", "reserved"):
+            getattr(self, f"reach_{stage}")()
+        self.done("propose", **self.key("finding-0"), hypothesis=self.kept["hypothesis"])
+        other = self.intake_parts(task="task-2")
+        self.done("intake", **other)
+        self.done("intake", **{**other, "input_revision": 2,
+                               "observations": [observation(value="10")]})
+        self.conclude("finding-0")
+        self.reach_started()
+        self.vanish()
+        self.settle()
+        again = {"hypothesis": self.kept["hypothesis"]}
+        self.refused("propose", "stale_revision", **self.key("finding-0"), **again)
+        self.unchanged("propose", **self.key("finding-1"), **again)
+        self.refused("conclude", "stale_revision", without_critic=True,
+                     **self.key("finding-1", task="task-2"))
+        self.assertEqual(self.do("seal", **self.key(), seal={
+            **self.kept["seal"], "objection": "None."})["status"], "conflict")
+        self.refused("propose", "key_conflicted", **self.key("finding-1"),
+                     hypothesis={**self.kept["hypothesis"], "revision": 2})
+        [conflict] = self.done("status")["conflicts"]
+        self.done("reconcile", **conflict, evidence_digest=sha("ruling"),
+                  reconciled_by="owner-1")
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+
+    def test_confirmed_decision_of_a_vanished_finding_needs_no_other_one(self) -> None:
+        self.at_stage("started")
+        self.vanish()
+        self.settle()
+        self.conclude()
+        mine, _ = self.dispute()
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.rule(mine)
+        self.assertEqual(self.gaps(), [])
+        self.refused("conclude", "stale_revision", **self.key("finding-1"))
+
+    def test_settled_copy_that_was_refused_opens_nothing(self) -> None:
+        self.at_stage("started")
+        mine, _ = self.dispute(state="settled", held=money(0), outcome_digest=sha("outcome"))
+        self.rule(mine)
+        self.assertEqual(self.done("status")["undecided_results"], [])
+
+    def test_only_the_last_input_that_names_a_vanished_finding_is_taken(self) -> None:
+        self.at_stage("started")
+        self.next_input()
+        self.conclude(input_revision=2)
+        self.done("intake", **{**self.kept["intake"], "input_revision": 3,
+                               "observations": [observation(value="10")]})
+        self.settle()
+        self.refused("conclude", "stale_revision", **self.key("finding-1"))
+        key = self.key("finding-1", revision=2)
+        seal = self.records("critic_seal")[-1]["body"]["seal"]
+        self.done("propose", **key, hypothesis=make_hypothesis(seal))
+        self.assertEqual(self.conclude(input_revision=2)["decision"]["status"], "refuted")
+
+    def test_vanished_finding_without_a_critic_can_still_get_one(self) -> None:
+        self.at_stage("started")
+        found = self.done("intake", **{**self.kept["intake"], "input_revision": 2})
+        self.conclude(input_revision=2, without_critic=True)
+        self.done("intake", **{**self.kept["intake"], "input_revision": 3,
+                               "observations": [observation(value="10")]})
+        seal, key = make_seal(found["packet_digest"], critic=worker("critic-2")), self.key(
+            revision=2)
+        self.refused("seal", "stale_revision", **key, seal=seal)
+        self.settle()
+        self.done("seal", **key, seal=seal)
+        self.done("disclose", **key, draft=DRAFT)
+        self.done("propose", **key, finding_id="finding-1", hypothesis=make_hypothesis(seal))
+        self.assertEqual(self.conclude(input_revision=2)["decision"]["status"], "refuted")
+
+    def test_vanished_safeguard_finding_can_be_decided(self) -> None:
+        name = "safeguard:tester:tests:write-tests"
+        self.at_stage("cohort")
+        self.kept["intake"] = self.intake_parts(sources=make_sources(coverage=unproven()))
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+        self.reach_sealed()
+        self.reach_disclosed()
+        problem = make_hypothesis(self.kept["seal"], **PROBLEM)
+        self.done("propose", **self.key(name), hypothesis=problem)
+        trial = {**self.trial_parts(hypothesis=problem), "finding_id": name}
+        trial["grant"] = make_grant(trial["plan"], safe_case=sha("safe case"))
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        self.vanish(sources=make_sources())
+        self.done("settle_trial", **self.settlement_parts(trial, request=self.harmed()))
+        self.assertIn(name, self.done("status")["undecided"][0]["finding_ids"])
+        self.assertEqual(self.conclude(name, cause="reproduced")["decision"]["status"],
+                         "refuted")
+        self.assertEqual(self.done("status")["undecided"], [])
+        self.assertIn(("finding_not_repeated", name), self.counted()[1])
+
+    def test_decision_about_an_older_closure_hides_no_review_of_the_newer_one(self) -> None:
+        self.at_stage("started")
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.vanish()
+        listed = [row["task_id"] for row in self.done("scan")["closures"]]
+        self.assertNotIn("task-1", listed)
+        self.settle()
+        self.conclude()
+        self.assertEqual([row["task_id"] for row in self.done("scan")["closures"]], listed)
+
+    def test_vanished_finding_waits_for_a_current_input(self) -> None:
+        self.at_stage("started")
+        self.vanish()
+        self.settle()
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.silent("conclude", "inconclusive", "inputs_changed", **self.key("finding-1"))
+
+    def test_every_change_of_a_seen_trial_opens_the_finding_again(self) -> None:
+        def mark() -> None:
+            self.done("settle_trial", trial_id=self.kept_name(), outcome="unresolved",
+                      reason="lost")
+
+        def reopen() -> None:
+            started = self.rows()[self.kept_name()]
+            self.done("reconcile_trial", trial_id=self.kept_name(), evidence_digest=sha("ruling"),
+                      row_digest=trials.row_digest({
+                          **started, "state": "started", "outcome_digest": None}))
+
+        def copy_started() -> None:
+            _, other = self.dispute(state="started", plan_digest=sha("another plan"))
+            self.rule(other)
+
+        cases = {
+            "released": ("reserved", lambda: None, self.release, "missing_data"),
+            "unresolved": ("started", lambda: None, mark, "unresolved_investigation"),
+            "never started": ("reserved", lambda: None, mark, "unresolved_investigation"),
+            "other plan": ("reserved", lambda: None, copy_started, "unresolved_investigation"),
+            "ruled": ("started", lambda: self.dispute(
+                state="unresolved", outcome_digest=sha("unknown")), reopen,
+                "unresolved_investigation")}
+        for name, (stage, before, change, status) in cases.items():
+            with self.subTest(name):
+                self.at_stage(stage)
+                before()
+                self.conclude()
+                change()
+                self.assertEqual(self.gaps(), ["trial_changed"])
+                self.done("summarize", **self.scope(scope_id="scope-2"))
+                self.assertEqual(self.decide(2), status)
+                self.assertEqual(self.gaps(), [])
+
+    def kept_name(self) -> str:
+        return trial_name(self.kept["trial"]["plan"])
+
+    def release(self) -> None:
+        self.done("release_trial", trial_id=self.kept_name(), proof_digest=sha("proof"),
+                  reason="It never started.")
+
+    def test_start_of_a_seen_reservation_opens_nothing(self) -> None:
+        self.at_stage("reserved")
+        self.conclude()
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        self.done("start_trial", **self.start_parts(self.kept["trial"]))
+        self.assertEqual(self.done("status")["undecided_results"], [])
+        self.conclude()
+        self.assertEqual(self.gaps(), [])
+
+    def test_later_trial_without_a_result_opens_nothing(self) -> None:
+        self.at_stage("proposed")
+        self.conclude()
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.kept["trial"] = self.trial_parts(hypothesis=self.changed())
+        self.done("reserve_trial", **self.kept["trial"])
+        for change in (lambda: self.done("start_trial", **self.start_parts(self.kept["trial"])),
+                       lambda: self.done("settle_trial", trial_id=self.kept_name(),
+                                         outcome="unresolved", reason="lost")):
+            change()
+            self.assertEqual(self.done("status")["undecided_results"], [])
+
+    def test_equal_row_of_another_origin_changes_nothing(self) -> None:
+        self.at_stage("started")
+        parts = self.settlement_parts(self.kept["trial"], amount=0)
+        started = self.rows()[self.kept_name()]
+        settled = trials.settle_trial([started], reason=None, **{
+            name: value for name, value in parts.items() if name != "outcome"})["row"]
+        self.do("import_trials", rows=[settled], origin="register-b")
+        self.rule(started)
+        self.done("settle_trial", **parts)
+        self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+        before = self.rows()[self.kept_name()]
+        self.dispute()
+        self.rule(settled)
+        self.assertNotEqual(self.rows()[self.kept_name()]["origin"], before["origin"])
+        self.assertEqual(self.gaps(), [])
+
+    def test_unread_losses_of_a_settled_copy_are_a_gap_at_once(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        for amount, name in ((3, "another outcome"), (4, "a dearer outcome")):
+            self.dispute(spent=money(amount), outcome_digest=sha(name))
+            [row] = self.done("status")["undecided_results"]
+            self.assertEqual((row["gap"], row["gaps"], row["state"]),
+                             ("trial_conflicted", ["losses_unread"], "conflicted"))
+
+    def test_loss_of_an_earlier_settlement_stays_beside_a_later_one(self) -> None:
+        self.at_stage("started")
+        started = self.rows()[self.kept_name()]
+        parts = self.settlement_parts(self.kept["trial"])
+        good = trials.settle_trial([started], reason=None, **{
+            name: value for name, value in parts.items() if name != "outcome"})["row"]
+        self.settle()
+        self.do("import_trials", rows=[good], origin="register-b")
+        self.rule(good)
+        self.done("settle_trial", **parts)
+        self.assertEqual(len(self.records("trial_settlement")), 2)
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual((answer["result"]["decision"]["status"], self.warnings(answer)),
+                         ("missing_data", self.LOSS))
+
+    def test_replaced_hypothesis_starts_no_trial_after_the_next_was_decided(self) -> None:
+        self.at_stage("reserved")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.conclude()
+        self.refused("start_trial", "decision_exists", **self.start_parts(self.kept["trial"]))
+        self.release()
+
+    def test_unknown_holdout_of_any_other_trial_blocks_a_wider_claim(self) -> None:
+        def run(name: str, task: str, hypothesis: Json, role: str, **changes: Any) -> None:
+            trial = self.trial_parts(name, hypothesis, task, role=role,
+                                     authorization_digest=AUTHORITY)
+            self.run_trial(trial, self.settlement_parts(
+                trial, task.replace(" ", "-"), request=make_request(name), **changes))
+
+        self.at_stage("started")
+        self.assertNotIn("holdout_unknown", self.conclude()["decision"]["gaps"])
+        for name, stage, status in (
+                ("none", "proposed", "replicated_practice"),
+                ("released", "reserved", "replicated_practice"),
+                ("settled", "started", "replicated_practice"),
+                ("disputed", "started", "conditional_success"),
+                ("lost", "started", "conditional_success"),
+                ("open", "started", "conditional_success"),
+                ("released replication", "proposed", "replicated_practice"),
+                ("lost replication", "proposed", "conditional_success")):
+            with self.subTest(name):
+                self.at_stage(stage)
+                if name == "released":
+                    self.release()
+                if name in ("settled", "disputed"):
+                    self.settle(make_request("3"))
+                if name == "lost":
+                    self.done("settle_trial", **{
+                        **self.settlement_parts(self.kept["trial"]),
+                        "experiment": unknown("result_lost"), "reason": "result_lost"})
+                self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+                run("1", "second task", self.changed(), "original")
+                run("own", "third task", self.changed(), "replication")
+                if name == "disputed":
+                    self.dispute(spent=money(1), outcome_digest=sha("another outcome"))
+                trial = self.trial_parts("own", self.changed(), "fourth task",
+                                         role="replication", authorization_digest=AUTHORITY)
+                if name == "lost replication":
+                    self.run_trial(trial, {
+                        **self.settlement_parts(trial, "lost"),
+                        "experiment": unknown("result_lost"), "reason": "result_lost"})
+                if name == "released replication":
+                    self.done("reserve_trial", **trial)
+                    self.kept["trial"] = trial
+                    self.release()
+                decision = self.conclude()["decision"]
+                self.assertEqual(decision["status"], status, decision["gaps"])
+                self.assertEqual("holdout_unknown" in decision["gaps"],
+                                 status == "conditional_success")
+
+    def test_released_original_leaves_no_trace_beside_the_next_one(self) -> None:
+        self.at_stage("reserved")
+        self.release()
+        trial = self.trial_parts(task="second task")
+        self.run_trial(trial, self.settlement_parts(trial))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "conditional_success", decision["gaps"])
+        self.assertNotIn("original_repeated", decision["gaps"])
+
+    def test_holdout_of_the_own_history_of_the_evidence_is_used(self) -> None:
+        self.at_stage("proposed")
+        first, second = self.trial_parts(authorization_digest=AUTHORITY), self.trial_parts(
+            "own", task="fresh task", role="replication", authorization_digest=AUTHORITY)
+        request = make_request()
+        request["history"] = [series.earlier_trial(holdout_family="family-own")]
+        self.run_trial(first, self.settlement_parts(first, request=request))
+        self.run_trial(second, self.settlement_parts(second, "own"))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "conditional_success", decision["gaps"])
+        self.assertIn("holdout_used", decision["gaps"])
+
+    def test_wrong_authorization_of_a_foreign_result_is_none(self) -> None:
+        for request in (make_request("2"), series.with_harm(
+                make_request("2"), {"arm-c": (1, 2)}, "safeguard-1")):
+            self.at_stage("proposed")
+            trial = self.trial_parts("2", project_id="project-2",
+                                     authorization_digest=sha("any authority"))
+            self.run_trial(trial, self.settlement_parts(trial, "2", request=request))
+            answer = self.do("conclude", **self.key("finding-1"))
+            self.assertEqual(answer["result"]["decision"]["status"], "missing_data")
+            self.assertIn("authorization_differs", answer["result"]["decision"]["gaps"])
+            self.assertEqual(bool(self.warnings(answer)), request != make_request("2"))
+
+    def test_ruling_ends_only_the_conflict_of_its_own_key(self) -> None:
+        self.at_stage("taken")
+        packet = self.done("intake", **self.intake_parts(task="task-2"))["packet_digest"]
+        self.done("seal", **self.key(), seal=make_seal(self.kept["packet_digest"]))
+        self.done("seal", **self.key(task="task-2"), seal=make_seal(packet))
+        offer = make_seal(packet, objection="Another one.")
+        for task in ("task-1", "task-2"):
+            self.assertEqual(self.do("seal", **self.key(task=task), seal=offer)["status"],
+                             "conflict")
+        first, second = self.done("status")["conflicts"]
+        self.assertEqual(first["offered_digest"], second["offered_digest"])
+        self.done("reconcile", **second, evidence_digest=sha("ruling"), reconciled_by="owner-1")
+        self.assertEqual(self.done("status")["conflicts"], [first])
 
 
 class ClosedKeyTests(ReviewCase):
