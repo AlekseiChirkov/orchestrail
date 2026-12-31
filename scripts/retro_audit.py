@@ -7,8 +7,18 @@ a replay gives the same cases. A malformed input raises `ValueError`.
 
 A case counts only with a known depth, a confirmation, an independent reviewer and the
 digest of exactly the packet of this case. Every other case is unresolved, and one
-unresolved case withholds the miss rate. An answer of the critical depth is returned for
-escalation in any state of the audit, because an escalation is only a warning.
+unresolved case withholds the miss rate. A case also stays unresolved while any answer for
+it is deeper than the confirmed depth, whether or not that answer counts. Only the
+withdrawal or the confirmation of the deeper answer settles it. An answer of the critical
+depth is returned for escalation in any state of the audit, because an escalation is only a
+warning.
+
+A malformed expense raises `ValueError` like any other malformed input, also beside a
+critical answer. The caller then calls `audit_report` again with an empty list of expenses
+to get the escalations.
+
+Only the latest input revision of an event inside the interval counts. An event that was
+ordinary at first and became a finding later is therefore one judgment and not two.
 
 Limits, because the records cannot show it:
 
@@ -16,6 +26,14 @@ Limits, because the records cannot show it:
   behind it or asks a verifier.
 - `facts_digest` is taken as stated. The caller ensures that the facts behind it do not
   reveal the earlier judgment.
+- A withdrawn answer leaves no trace here. The caller keeps the record of it.
+- An auditor who later judges the same finding is no longer independent. Their earlier answer
+  stops counting as soon as that judgment is passed, and the case is open again.
+- All judgments of one call belong to one project. The records do not name it, so a mixture
+  of projects is not discovered. Equal event IDs of two projects would be taken as one event.
+- The remainder of a 64-bit number is not exactly uniform. With n judgments the chance of an
+  index deviates by less than n / 2**64 of its size. For a million judgments that is below
+  one part in ten million million, far less than the error of any sample.
 - An expense with an unknown amount leaves the budget check a lower bound: the known amounts
   alone decide. The missing part stays visible as a null cost with its reason. If copies of
   one expense differ, the largest known amount counts against the budget.
@@ -106,6 +124,11 @@ def _check_depth(value: Any) -> None:
     _refuse(value > CRITICAL_DEPTH, "invalid depth")
 
 
+def _amount(value: Any) -> Fraction:
+    """Read a canonical decimal of at most 512 characters, the limit of the shared helper."""
+    return outcomes._comparison_amount(contract.validate_decimal(value))
+
+
 def _check_header(value: Any, kind: str, fields: set[str]) -> None:
     contract._fields(value, {"schema_version", "kind", *fields})
     contract._version(value["schema_version"])
@@ -137,7 +160,7 @@ def validate_plan(plan: Any) -> Json:
     _count(plan["sample_size"], 1)
     budget = plan["budget"]
     contract._fields(budget, {"amount", "basis", "unit"})
-    contract.validate_decimal(budget["amount"])
+    _amount(budget["amount"])
     contract._identifier(budget["basis"])
     contract._identifier(budget["unit"])
     return plan
@@ -175,6 +198,9 @@ def _check_expense(expense: Any, cases: Cases) -> None:
     contract._identifier(expense["expense_id"])
     _check_case(expense["case"], cases)
     delivery._validate_costs(expense["costs"])
+    for cost in expense["costs"]:
+        if cost["value"] is not None:
+            _amount(cost["value"])
     contract._hash(expense["source_digest"])
 
 
@@ -206,14 +232,19 @@ def _revisions(judgments: Any) -> list[list[Json]]:
 def _population(plan: Json, judgments: Any) -> dict[str, _Case]:
     """Return the eligible findings by the ID of their latest judgment in the interval."""
     start, end = contract._instant(plan["start"]), contract._instant(plan["end"])
-    population = {}
+    latest: list[tuple[Json, list[Json]]] = []
+    revisions: dict[str, int] = {}
     for rows in _revisions(judgments):
         inside = [row for row in rows if start <= contract._instant(row["recorded_at"]) < end]
-        if inside and inside[-1]["depth"] in DEPTHS:
-            latest = inside[-1]
-            identifier = judgment_id(latest["event_id"], latest["input_revision"],
-                                     latest["finding_id"])
-            population[identifier] = _Case(identifier, latest, [row["reviewer"] for row in rows])
+        if inside:
+            event, revision = inside[-1]["event_id"], inside[-1]["input_revision"]
+            revisions[event] = max(revision, revisions.get(event, revision))
+            latest.append((inside[-1], [row["reviewer"] for row in rows]))
+    population = {}
+    for row, reviewers in latest:
+        if row["depth"] in DEPTHS and row["input_revision"] == revisions[row["event_id"]]:
+            identifier = judgment_id(row["event_id"], row["input_revision"], row["finding_id"])
+            population[identifier] = _Case(identifier, row, reviewers)
     return population
 
 
@@ -315,25 +346,32 @@ def _counts_as_answer(plan: Json, answer: Json, case: _Case) -> bool:
 
 
 def _settled_depths(plan: Json, answers: list[Json], cases: Cases) -> dict[int, int]:
-    """Return the new depth of each case whose counting answers agree."""
-    depths: dict[int, set[int]] = {}
+    """Return the new depth of each case whose counting answers agree and are the deepest."""
+    counting: dict[int, set[int]] = {}
+    deepest: dict[int, int] = {}
     for answer in answers:
-        if _counts_as_answer(plan, answer, cases[answer["case"]]):
-            depths.setdefault(answer["case"], set()).add(answer["depth"]["value"])
-    return {case: min(found) for case, found in depths.items() if len(found) == 1}
+        case, depth = answer["case"], answer["depth"]["value"]
+        if depth is not None:
+            deepest[case] = max(depth, deepest.get(case, depth))
+        if _counts_as_answer(plan, answer, cases[case]):
+            counting.setdefault(case, set()).add(depth)
+    return {case: deepest[case] for case, found in counting.items() if found == {deepest[case]}}
 
 
 def _escalations(answers: list[Json], settled: Mapping[int, int], cases: Cases) -> list[Json]:
-    """Return each case with a critical answer, whether or not that answer counts."""
+    """Return each case with a critical answer, whether or not that answer counts.
+
+    No answer is deeper than a critical one, so such a case is settled only at this depth.
+    """
     critical = {answer["case"] for answer in answers
                 if answer["depth"]["value"] == CRITICAL_DEPTH}
     return [{"case": case, "judgment_id": cases[case].judgment_id,
-             "confirmed": settled.get(case) == CRITICAL_DEPTH} for case in sorted(critical)]
+             "confirmed": case in settled} for case in sorted(critical)]
 
 
 def _budget_amount(expense: Json, budget: Json) -> list[Fraction]:
     """Return the amount in the basis and unit of the budget, or nothing if it is unknown."""
-    return [delivery._amount(cost["value"]) for cost in expense["costs"]
+    return [_amount(cost["value"]) for cost in expense["costs"]
             if (cost["basis"], cost["unit"]) == (budget["basis"], budget["unit"])
             and cost["value"] is not None]
 
@@ -373,7 +411,7 @@ def _depth_cost(depth: int, budget: Json, cases: Cases, expenses: Iterable[_Expe
 def _is_exhausted(budget: Json, expenses: Iterable[_Expense], has_open_cases: bool) -> bool:
     """Compare the known amounts with the limit, which is a lower bound of the real cost."""
     spent = sum((max(expense.amounts, default=Fraction(0)) for expense in expenses), Fraction(0))
-    limit = delivery._amount(budget["amount"])
+    limit = _amount(budget["amount"])
     return spent > limit or (has_open_cases and spent == limit)
 
 
@@ -442,7 +480,7 @@ def _check_rate(report: Json) -> None:
     possible = {PLAN_TOO_LATE: not has_draw,
                 AUDIT_MISSING: not has_draw or (has_cases and report["audited"] == 0),
                 NO_ELIGIBLE: has_draw and not has_cases,
-                BUDGET_EXHAUSTED: has_cases,
+                BUDGET_EXHAUSTED: report["unresolved"] > 0 or bool(report["expense_ids"]),
                 AUDIT_INCOMPLETE: report["unresolved"] > 0}
     _refuse(not possible.get(rate["reason"], False), "the reason contradicts the counts")
 
@@ -471,18 +509,20 @@ def _check_costs(report: Json) -> None:
     for depth, row in zip(DEPTHS, rows, strict=True):
         _check_cost(row, depth, bool(identifiers))
     _refuse(len({(row["basis"], row["unit"]) for row in rows}) != 1, "the bases differ")
-    has_cases = report["audited"] + report["unresolved"] > 0
-    _refuse(has_cases == all(row["reason"] == NO_CASES for row in rows),
+    drawn = report["audited"] + report["unresolved"]
+    used_depths = sum(row["reason"] != NO_CASES for row in rows)
+    _refuse(used_depths > drawn or (drawn > 0 and not used_depths),
             "the costs contradict the cases")
-    _refuse(bool(identifiers) and not has_cases, "an expense has no case")
+    _refuse(bool(identifiers) and not drawn, "an expense has no case")
 
 
 def validate_report(report: Any) -> Json:
     """Return a report unchanged if its rate, reason and counts follow from its own parts.
 
     The report shows no single case and no budget. So these are taken as stated: the digests,
-    the count of eligible and settled cases and of misses, the amounts and their reasons, an
-    exhausted budget, a late plan, and whether a missing audit had no answer at all.
+    the count of eligible and settled cases and of misses, the amounts and their reasons, a
+    late plan, and whether a missing audit had no answer at all. An exhausted budget is taken
+    as stated as well, but it needs an open case or an expense.
     """
     _check_header(report, "audit_report", _REPORT_FIELDS)
     _check_audit_id(report["audit_id"])
