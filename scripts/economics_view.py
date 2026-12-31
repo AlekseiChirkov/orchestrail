@@ -22,7 +22,13 @@ How records count:
   stay in the block of the original assignments.
 - A missing or unknown count of harm is neither harm nor its absence. The flag `harm_unknown`
   withholds support, and `diagnostics.unknown_harm` names each safeguard and arm. A confirmed
-  harm still is a failure.
+  harm still counts.
+- Under every safeguard the share of harmed blocks of the candidate is compared with that of
+  the control, for absolute and comparative claims alike. A larger share is `safeguard_worse`,
+  which withholds support also when each limit is within its margin. An unknown count is read
+  in favor of the candidate here, because `harm_unknown` already withholds support. Harm of
+  the shadow is shown and decides nothing here. Only a hard safeguard makes harm a failure,
+  and then for every arm. `safeguards.harm` shows the harmed and the open blocks of each arm.
 - `_work_records` collects what all records say about the work of an assignment. `_WORK_SIGNS`
   holds every kind of record that can show work, `_NO_WORK` every other kind that names an
   assignment, with the reason.
@@ -74,7 +80,9 @@ Limits:
   - rates of a cell except the acceptance, and between its cells a rate per seeded defect or
     per start
   - gaps and conflicts of the ledger, a one-time expense that two arms share, critical events,
-    missing assignments, joint keys of the cells, and an arm with unknown harm that no limit uses
+    missing assignments and joint keys of the cells
+  - harmed blocks of an arm that no limit uses, an unknown count for such an arm in a block
+    with confirmed harm, and whether a safeguard is hard
   - reasons of an unknown amount, an exclusion, a comparison or a control, and the number of
     repeats, safeguards, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
@@ -304,6 +312,45 @@ def _has_unknown_outcome(arms: list[Json], compared: Iterable[str]) -> bool:
     measured = (*decision._COMPARED, decision._DELAY)
     return any(arm["rates"][name]["reason"] == "measure_unknown" for arm in arms
                if arm["arm_id"] not in set(compared) for name in measured)
+
+
+def _least_harm(arm: Json) -> Fraction:
+    """Return the share of blocks with confirmed harm."""
+    return Fraction(arm["harmed"], arm["blocks"])
+
+
+def _most_harm(arm: Json) -> Fraction:
+    """Return the share of harmed blocks when every unknown count hides a harm."""
+    return Fraction(arm["harmed"] + arm["unknown"], arm["blocks"])
+
+
+def _permitted_harm(claim: str, control: Json) -> Fraction:
+    """Return the share of harmed blocks that a hard safeguard permits an arm."""
+    return _most_harm(control) if claim == planning._COMPARATIVE else Fraction(0)
+
+
+def _harm_state(control: Json, candidate: Json) -> str:
+    """Compare two arms. Only a difference that no unknown count can change is a state."""
+    if _least_harm(candidate) > _most_harm(control):
+        return decision._WORSE
+    is_kept = _most_harm(candidate) <= _least_harm(control)
+    return decision._KEPT if is_kept else decision._UNKNOWN
+
+
+def _compare_harm(rows: list[Json], control: str, candidate: str) -> Json:
+    """Judge the harm of the candidate against that of the control under every safeguard."""
+    judged = []
+    for row in rows:
+        arms = {arm["arm_id"]: arm for arm in row["arms"]}
+        judged.append({"safeguard_id": row["safeguard_id"], "arms": row["arms"],
+                       "state": _harm_state(arms[control], arms[candidate])})
+    is_worse = any(row["state"] == decision._WORSE for row in judged)
+    return {"gate": _gate([decision._WORSE_SAFEGUARD] if is_worse else []), "safeguards": judged}
+
+
+def _safeguards_gate(comparison: Json, harm: Json) -> Json:
+    """Join the rates of the outcomes and the harm to the one gate of the verdict."""
+    return _gate([*comparison["gate"]["reasons"], *harm["gate"]["reasons"]])
 
 
 def _losing_cells(sensitivity: Json, comparison: Json) -> list[str]:
@@ -717,6 +764,7 @@ class _Evidence:
         self.delivered = {name: row["delivered_revision"]["value"]
                           for name, row in self._join(given["deliveries"]).items()}
         self.events = self._events(given["events"])
+        self.harm = self._harm()
         self.failures = self._failures(given["critical_failures"])
         self.records = {name: row["record"]
                         for name, row in self._join(request["coverage"]["records"]).items()}
@@ -886,14 +934,21 @@ class _Evidence:
                  if row["events"]["value"] is None}
         return [{"safeguard_id": safeguard, "arm_id": arm} for safeguard, arm in sorted(found)]
 
-    def _harmed(self, safeguard: str, arm: str, *, unknown: bool) -> Fraction:
-        """Return the share of harmed blocks. `unknown` says how an unknown count is read."""
-        blocks: dict[str, bool] = defaultdict(bool)
+    def _harm(self) -> list[Json]:
+        """Count for every safeguard and arm the blocks with confirmed and with open harm."""
+        counts: dict[tuple[str, str], dict[str, list[int | None]]] = defaultdict(
+            lambda: defaultdict(list))
         for row in self.events:
-            if (row["safeguard_id"], row["arm_id"]) == (safeguard, arm):
-                count = row["events"]["value"]
-                blocks[row["block_id"]] |= unknown if count is None else count > 0
-        return Fraction(sum(blocks.values()), len(blocks))
+            counts[row["safeguard_id"], row["arm_id"]][row["block_id"]].append(
+                row["events"]["value"])
+
+        def shown(safeguard: str, arm: str) -> Json:
+            blocks = counts[safeguard, arm].values()
+            return {"arm_id": arm, "blocks": len(blocks), "harmed": sum(map(any, blocks)),
+                    "unknown": sum(None in block and not any(block) for block in blocks)}
+
+        return [{"safeguard_id": name, "arms": [shown(name, arm) for arm in self.trial.roles]}
+                for name in sorted({name for name, _ in counts})]
 
     def hard_losses(self) -> list[Json]:
         """Name every arm with a confirmed loss under a hard safeguard.
@@ -902,13 +957,15 @@ class _Evidence:
         control may have at most, so it can never blame the control. An unknown count is no
         loss here, but `unknown_harm` names it and it withholds support.
         """
+        claims = {item["safeguard_id"]: item["claim"] for item in self.trial.plan["safeguards"]
+                  if item["hard"]}
         losses = []
-        for item in self.trial.plan["safeguards"]:
-            name, is_compared = item["safeguard_id"], item["claim"] == "comparative"
-            limit = (self._harmed(name, self.trial.control, unknown=True) if is_compared
-                     else Fraction(0))
-            losses += [{**arm, "safeguard_id": name} for arm in self.trial.role_rows()
-                       if item["hard"] and self._harmed(name, arm["arm_id"], unknown=False) > limit]
+        for row in self.harm:
+            name, arms = row["safeguard_id"], {arm["arm_id"]: arm for arm in row["arms"]}
+            if name in claims:
+                permitted = _permitted_harm(claims[name], arms[self.trial.control])
+                losses += [{**role, "safeguard_id": name} for role in self.trial.role_rows()
+                           if _least_harm(arms[role["arm_id"]]) > permitted]
         return sorted(losses, key=canonical_json)
 
 
@@ -1150,6 +1207,7 @@ def _judgements(trial: _Trial, evidence: _Evidence, results: _Results, request: 
         "exposure": protocol.classify_exposure(plan, evidence.exposure, trial.repeats),
         "admitted": protocol.admit_contrast(plan, request["history"], verify),
         "safeguards": comparison, "outcomes": measured,
+        "harm": _compare_harm(evidence.harm, **trial.compared),
         "flags": sorted([*evidence.flags(comparison["follow_up_end"]),
                          *(["outcome_unknown"] if is_unknown else []),
                          *([] if trial.is_authorized else ["authority_unverified"]),
@@ -1163,9 +1221,10 @@ def _judgements(trial: _Trial, evidence: _Evidence, results: _Results, request: 
 
 def _gates(evidence: _Evidence, results: _Results, judged: Json) -> Json:
     """Return all gates of the verdict. Every stage has all of them."""
-    names = ("controls", "order", "reading_modes", "exposure", "safeguards", "recomputation")
+    names = ("controls", "order", "reading_modes", "exposure", "recomputation")
     return {**{name: judged[name]["gate"] for name in names}, **judged["admitted"],
             **{name: results.planning[name]["gate"] for name in _PLANNING_GATES},
+            "safeguards": _safeguards_gate(judged["safeguards"], judged["harm"]),
             "interval": _interval_gate(results.estimate),
             "cost_basis": _cost_gate(evidence.ledger),
             "obligations": _pairs_gate(evidence.pairs)}
@@ -1222,7 +1281,8 @@ def build_report(request: Any, verify: Any) -> Json:
         "ledger": evidence.ledger, "estimate": results.estimate, "planning": results.planning,
         "safeguards": {
             "outcomes": judged["outcomes"],
-            "comparison": judged["safeguards"], "obligations": obligations},
+            "comparison": judged["safeguards"], "harm": judged["harm"],
+            "obligations": obligations},
         "diagnostics": _diagnostics(evidence, judged),
         "feedback": decision.feedback_value(request["audit"]),
         "realized": _realized(request["realized"], trial, is_verified),
@@ -1410,6 +1470,7 @@ def _safeguards_shape() -> Schema:
     arm: dict[str, Schema] = {"assigned": _COUNT,
                               "rates": dict.fromkeys(decision._RATES, _OBSERVED)}
     side = _Nullable(_choice(*coverage.ARMS), False)
+    state = _choice(decision._KEPT, decision._WORSE, decision._UNKNOWN)
     return {
         "outcomes": {"follow_up_end": _maybe(_TIME), "arms": _Array(
             {"arm_id": _ID, **arm, "cells": _Array({"cell_id": _ID, **arm})})},
@@ -1417,7 +1478,10 @@ def _safeguards_shape() -> Schema:
             "gate": _GATE, "max_mean_delay_ms": _COUNTED, "follow_up_end": _maybe(_TIME),
             "losing_cells": _IDS, "comparisons": _Array({
                 "measure": _choice(*decision._COMPARED, decision._DELAY), "control": _OBSERVED,
-                "candidate": _OBSERVED, "state": _choice("kept", "worse", "unknown")})},
+                "candidate": _OBSERVED, "state": state})},
+        "harm": {"gate": _GATE, "safeguards": _Array({
+            "safeguard_id": _ID, "state": state, "arms": _Array({
+                "arm_id": _ID, "blocks": _POSITIVE, "harmed": _COUNT, "unknown": _COUNT})})},
         "obligations": {"gate": _GATE, "pairs": _Array({
             "control_id": _ID, "candidate_id": _ID,
             "state": _choice("equal", "denied", "unknown", "missing", "not_compared"),
@@ -1589,9 +1653,29 @@ def _check_evidence(shown: _Shown) -> None:
                            for name in ("assignment_id", "repeat_of")}, "an unknown repeat")
 
 
+def _check_harm_blocks(shown: _Shown) -> None:
+    """Judge the harmed blocks again after a check of their safeguards, arms and numbers."""
+    harm = shown.report["safeguards"]["harm"]
+    limits = shown.report["planning"]["precision"]["safeguards"]
+    _require([row["safeguard_id"] for row in harm["safeguards"]]
+             == [row["safeguard_id"] for row in limits], "the harm has other safeguards")
+    blocks = Counter(arm for block in shown.blocks
+                     for arm in {row["arm_id"] for row in block["rows"]})
+    for row in harm["safeguards"]:
+        _require([arm["arm_id"] for arm in row["arms"]] == shown.arms, "the harm has other arms")
+        _require(all(arm["blocks"] == blocks[arm["arm_id"]]
+                     and arm["harmed"] + arm["unknown"] <= arm["blocks"] for arm in row["arms"]),
+                 "the harm has other blocks")
+    _same(harm, _compare_harm(harm["safeguards"], **shown.compared),
+          "a harm contradicts its state")
+
+
 def _check_harm(shown: _Shown) -> None:
     """Require the same unknown and confirmed harm in the flags, the losses and the limits."""
+    _check_harm_blocks(shown)
     report = shown.report
+    harm = {row["safeguard_id"]: {arm["arm_id"]: arm for arm in row["arms"]}
+            for row in report["safeguards"]["harm"]["safeguards"]}
     safeguards = {row["safeguard_id"]: row
                   for row in report["planning"]["precision"]["safeguards"]}
     unknown = [(row["safeguard_id"], row["arm_id"])
@@ -1599,15 +1683,19 @@ def _check_harm(shown: _Shown) -> None:
     _require(unknown == sorted(set(unknown)) and all(
         name in safeguards and arm in shown.arms for name, arm in unknown), "an unknown safeguard")
     _require(all((count["value"] is None) is ((name, arm) in unknown)
-                 for name, row in safeguards.items() for arm, count in row["events"].items()),
+                 for name, row in safeguards.items() for arm, count in row["events"].items())
+             and all(not row["unknown"] or (name, arm) in unknown
+                     for name, arms in harm.items() for arm, row in arms.items()),
              "a harm count contradicts its flag")
+    _require(all(count["value"] in (None, harm[name][arm]["harmed"])
+                 for name, row in safeguards.items() for arm, count in row["events"].items()),
+             "a harm count contradicts its limit")
     for loss in report["facts"]["hard_losses"]:
-        _require(loss["safeguard_id"] in safeguards, "a loss of an unknown safeguard")
-        events = {arm: count["value"]
-                  for arm, count in safeguards[loss["safeguard_id"]]["events"].items()}
-        own = events.get(loss["arm_id"])
-        permitted = events.get(shown.compared["control"]) or 0
-        _require(own is None or own > permitted, "a loss without its harm")
+        name = loss["safeguard_id"]
+        _require(name in safeguards, "a loss of an unknown safeguard")
+        permitted = _permitted_harm(safeguards[name]["claim"],
+                                    harm[name][shown.compared["control"]])
+        _require(_least_harm(harm[name][loss["arm_id"]]) > permitted, "a loss without its harm")
 
 
 # Relations of the ledger
@@ -2206,7 +2294,8 @@ def _check_gates(shown: _Shown) -> None:
         **{name: report["planning"][name]["gate"] for name in _PLANNING_GATES},
         "exposure": _gate(reason for row in diagnostics["exposure"] for reason in row["reasons"]),
         "interval": _interval_gate(report["estimate"]), "cost_basis": _cost_gate(report["ledger"]),
-        "safeguards": safeguards["comparison"]["gate"], "obligations": pairs}
+        "safeguards": _safeguards_gate(safeguards["comparison"], safeguards["harm"]),
+        "obligations": pairs}
     _require(gates.keys() == set(decision.GATES), "a gate is missing")
     _require(all(gates[name]["passed"] is gate["passed"]
                  and set(gates[name]["reasons"]) == set(gate["reasons"])

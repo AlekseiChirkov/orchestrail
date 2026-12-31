@@ -443,6 +443,12 @@ traceback can show paths of the installation.
 - Sample size: the smallest affordable size whose simulated power reaches the target, with the
   planned investment in H. Without one the series is exploratory.
 - Harm: exact binomial limits for independent blocks. Zero events are no proof of safety.
+- More harm: under every safeguard, absolute or comparative, the share of harmed blocks of the
+  candidate must not be above that of ordinary work. A larger share gives the reason
+  `safeguard_worse` and the outcome `inconclusive`, also when the limit is within the margin.
+  Under a safeguard with `hard` true, harm of any arm that the claim does not permit is a
+  `failure`. Harm of the shadow under a soft safeguard is shown and does not decide.
+  `safeguards.harm` of the report shows the harmed and the unknown blocks of every arm.
 
 All amounts are exact. Nothing is rounded before a comparison.
 

@@ -54,13 +54,13 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `check-retro-sweep.py` | Standalone offline suite for the assignment sweep in `delivery_closure.py`. |
 | `check-retro-observer.py` | Standalone offline suite for the observer pass, the hints, the optional workflow steps and the guide. Run it with `python3 -I scripts/check-retro-observer.py`. |
 | `workflow-economics.py` | Optional private command for one frozen economic plan. `plan` prints its register, `size` finds the sample size, and `evaluate` prints the savings report and saves linked revisions with `--reports`. It confirms only the authority of the plan and can never confirm a saving. Exit codes: 0 finished record, 2 refused input, 3 unknown effect. See [Workflow economics](../docs/WORKFLOW-ECONOMICS.md). |
-| `economics_protocol.py` | Pure validation of the frozen plan, its register, its digest and later amendments. No command line of its own. |
+| `economics_protocol.py` | Pure validation of the frozen plan, its register, its digest and the single repeat of a block. No command line of its own. |
 | `economics_ledger.py` | Pure expense ledger of a series, with cost states, nonstarts and late charges. No command line of its own. |
 | `economics_statistics.py` | Pure exact estimates of prices and savings, with intervals from draws of whole blocks. No command line of its own. |
 | `economics_planning.py` | Pure calibration, sample size, threshold, safeguard limits and break-even of a series. No command line of its own. |
 | `economics_decision.py` | Pure verdict about a series, its replications and the reasons against further work. No command line of its own. |
 | `economics_view.py` | Pure join of a plan and all its records to one savings report, with a consistency check of finished reports. Loaded by `golden_report.py` only on demand. |
-| `check-economics-protocol.py` | Standalone offline suite for the plan, the register and amendments. |
+| `check-economics-protocol.py` | Standalone offline suite for the plan, the register and the single repeat of a block. |
 | `check-economics-ledger.py` | Standalone offline suite for the expense ledger. |
 | `check-economics-statistics.py` | Standalone offline suite for the estimates and intervals. |
 | `check-economics-planning.py` | Standalone offline suite for calibration, sample size and safeguard limits. |
