@@ -695,7 +695,12 @@ class ReportTests(AuditCase):
         withdrawn = [row for row in example.reassessments if row is not doubt]
         example.reassessments = withdrawn
         self.assertEqual(example.report()["miss_rate"], known("0/1"))
-        example.reassessments = [doubt, {**doubt, "confirmation_digest": digest("confirmed")}]
+        confirmed = {**doubt, "confirmation_digest": digest("confirmed")}
+        example.reassessments = [*withdrawn, doubt, confirmed]
+        result = example.result()
+        self.assertEqual(result["report"]["miss_rate"], unknown("audit_incomplete"))
+        self.assertEqual([row["confirmed"] for row in result["escalations"]], [False])
+        example.reassessments = [doubt, confirmed]
         result = example.result()
         self.assertEqual(result["report"]["miss_rate"], known("1/1"))
         self.assertEqual([row["confirmed"] for row in result["escalations"]], [True])
