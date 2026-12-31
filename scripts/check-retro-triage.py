@@ -458,6 +458,15 @@ class InputTest(Suite):
                 record = make_input(make_observation(name))
                 self.assert_refused(lambda: self.check(record), "reserved_finding_id")
 
+    def test_a_safeguard_name_too_long_for_its_finding_is_refused(self) -> None:
+        limit = 256 - len("safeguard:")
+        self.check(make_input(safeguards=[make_safeguard(safeguard_id="s" * limit)]))
+
+        for length in (limit + 1, 256):
+            with self.subTest(length=length):
+                record = make_input(safeguards=[make_safeguard(safeguard_id="s" * length)])
+                self.assert_refused(lambda: self.check(record))
+
     def test_parts_that_contradict_each_other_are_refused(self) -> None:
         for name, record in (
                 ("complete with a gap", make_input(evidence={"state": "complete", "gaps": ["g"]})),
@@ -749,6 +758,13 @@ class EventTest(Suite):
         self.assertEqual(len(result["findings"]), 5)
         self.assertEqual(triage.triage(turned, cohort), result)
 
+    def test_findings_of_equal_depth_are_sorted_by_name(self) -> None:
+        for names in ("abc", "cba", "bca"):
+            with self.subTest(names):
+                result = judge(*(make_observation(name, value="13") for name in names))
+                self.assertEqual([item["finding_id"] for item in result["findings"]],
+                                 ["a", "b", "c"])
+
     def test_a_result_shares_no_part_with_its_input(self) -> None:
         cohort = make_cohort()
         record = make_input(make_observation(value="12"), cohort=cohort)
@@ -786,6 +802,17 @@ class ResultCheckTest(Suite):
         for path, value in changes:
             with self.subTest(path=path, value=str(value)[:40]):
                 self.assertNotEqual(at(result, path), value)
+                changed = replaced(result, path, value)
+                self.assert_refused(lambda: triage.validate_result(changed))
+
+    def test_facts_that_the_subject_excludes_are_refused(self) -> None:
+        signal = judge(make_observation(), subject=make_signal())
+        ordinary = judge(make_observation(value="12"))
+        for name, result, path, value in (
+                ("other closure", signal, ("findings", 0, "facts", "closure"), "unknown"),
+                ("harmless loss", ordinary, ("findings", 0, "finding_id"), "safeguard:review"),
+                ("unnamed task", ordinary, ("subject", "task_id"), None)):
+            with self.subTest(name):
                 changed = replaced(result, path, value)
                 self.assert_refused(lambda: triage.validate_result(changed))
 
