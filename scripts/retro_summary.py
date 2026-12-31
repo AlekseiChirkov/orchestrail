@@ -10,9 +10,12 @@ say that their conclusions are positive, and a known defect alone removes no tas
 
 Rules that keep a summary from saying more than its records:
 
-- Copies with different content under one key are a conflict, whatever their order. The amount
-  that the previous summary counted is such a copy as well. A difference ends only when every
-  copy of a later call has the counted amount again.
+- Copies with different content under one key are a conflict, whatever their order. The previous
+  summary is a known copy of everything that it states: closure versions, corrections, judgments
+  and expenses. Each of them has to be there again with equal content. Another amount withholds
+  only its total, until every copy of a later call has the counted amount again.
+- Only the latest closure of a task counts. No older one stands in while it is not verified.
+- Every judgment and receipt is compared with the closure that it names.
 - The latest input revision of an event replaces its whole earlier assessment. A finding that
   it does not repeat stays listed with the gap `finding_not_repeated`. The gap cannot tell a
   finding that has vanished from one whose new assessment is still under way.
@@ -21,7 +24,10 @@ Rules that keep a summary from saying more than its records:
 Limits, because the records cannot show it, and duties of the caller:
 
 - All records belong to one project. They name none, so a mixture cannot be recognized here.
-- All known copies are passed. A copy that never arrives cannot be compared.
+- All known copies are passed, with every closure version that a judgment names. A copy that
+  never arrives cannot be compared.
+- A summary does not state acceptance, receipts or whether the scope is managed. Each call takes
+  them as they are given.
 - A second conclusion needs a new input or hypothesis revision. The same key is a conflict.
 - A conflict that existed before any amount was counted has no end here.
 - A correction ID is an identifier of the shared contract. Other texts have to be mapped.
@@ -68,6 +74,7 @@ EXPENSES_CHANGED = "expenses_changed"
 CAUSES = (*CORRECTIONS.values(), CLOSURE_CHANGED, REVIEW_CHANGED, EXPENSES_CHANGED)
 EXPENSE_CONFLICT, EXPENSE_UNKNOWN = "expense_conflict", "expense_unknown"
 EXPENSE_UNPRICED = "expense_unpriced"
+MAX_REVISION = contract.MAX_COUNTER
 # The first one that applies is the reason of a withheld total.
 TOTAL_REASONS = (EXPENSE_CONFLICT, EXPENSE_UNKNOWN, EXPENSE_UNPRICED)
 
@@ -96,7 +103,6 @@ class Standing(NamedTuple):
 
     row: Json
     corrections: list[Json]
-    is_reopened: bool
 
 
 class Copies(NamedTuple):
@@ -238,101 +244,109 @@ def _check_expense(row: Any) -> None:
 
 # Closures and receipts
 
-def _joined_corrections(rows: list[Json]) -> list[Json] | None:
-    """Join the corrections of all versions, or return None when one ID has two contents."""
-    known: dict[str, Json] = {}
-    for item in (item for row in rows for item in row["corrections"]):
-        if known.setdefault(item["correction_id"], item) != item:
-            return None
+def _joined_corrections(rows: Iterable[Json]) -> list[Json]:
+    known = {item["correction_id"]: item for row in rows for item in row["corrections"]}
     return [known[name] for name in sorted(known)]
 
 
-def _generation(rows: list[Json]) -> Standing | None:
-    """Return the highest version of one generation, or None when its copies disagree."""
-    corrections = _joined_corrections(rows)
-    versions = {row["version"] for row in rows}
-    if (corrections is None or len(versions) < len(rows)
-            or len({row["event_id"] for row in rows}) > 1):
-        return None
-    return Standing(max(rows, key=lambda row: row["version"]), corrections,
-                    any(item["decision"] == "reopened" for item in corrections))
+def _disputed_corrections(rows: Iterable[Json]) -> set[str]:
+    """Return the IDs of corrections that have more than one content."""
+    contents: defaultdict[str, set[str]] = defaultdict(set)
+    for item in (item for row in rows for item in row["corrections"]):
+        contents[item["correction_id"]].add(_digest(item))
+    return {name for name, found in contents.items() if len(found) > 1}
 
 
-def _generations(rows: list[Json]) -> list[Standing] | None:
-    """Return all generations of a task from the latest to the first one."""
-    groups: defaultdict[int, list[Json]] = defaultdict(list)
-    for row in rows:
-        groups[row["generation"]].append(row)
-    found = [_generation(groups[number]) for number in sorted(groups, reverse=True)]
-    known = [item for item in found if item is not None]
-    return known if len(known) == len(found) else None
+class _Closures:
+    """All different closure rows of a scope, and the tasks whose rows disagree."""
+
+    def __init__(self, scope: Json) -> None:
+        rows: dict[str, Json] = {}
+        for row in scope["closures"]:
+            plain = {**row, "corrections": _joined_corrections([row])}
+            rows[_digest(plain)] = plain
+        self.by_task: defaultdict[str, list[Json]] = defaultdict(list)
+        self._owners: defaultdict[str, set[tuple[str, int]]] = defaultdict(set)
+        for row in rows.values():
+            self.by_task[row["task_id"]].append(row)
+            self._owners[row["event_id"]].add((row["task_id"], row["generation"]))
+        corrections = _disputed_corrections(rows.values())
+        self.disputed = {task for task, found in self.by_task.items()
+                         if self._disagree(found, corrections)}
+        self._versions = {(row["event_id"], row["version"]): row for row in rows.values()
+                          if row["task_id"] not in self.disputed}
+
+    def _disagree(self, rows: list[Json], corrections: set[str]) -> bool:
+        """Tell whether one event, version, generation or correction has two contents."""
+        versions = {(row["generation"], row["version"]) for row in rows}
+        events = {(row["generation"], row["event_id"]) for row in rows}
+        return (len(versions) < len(rows)
+                or len(events) > len({row["generation"] for row in rows})
+                or any(len(self._owners[event]) > 1 for _, event in events)
+                or any(item["correction_id"] in corrections
+                       for row in rows for item in row["corrections"]))
+
+    def owners(self, event: str) -> set[str]:
+        """Return the tasks that claim an event, without adding an unknown one."""
+        return {task for task, _ in self._owners.get(event, ())}
+
+    def version(self, event: str, number: int) -> Json | None:
+        """Return the row of one version. Tasks whose rows disagree have none."""
+        return self._versions.get((event, number))
+
+    def latest(self, task: str) -> list[Json]:
+        """Return the row of the last version. Rows that disagree can be several ones."""
+        rows = self.by_task.get(task, [])
+        last = max(((row["generation"], row["version"]) for row in rows), default=None)
+        return [row for row in rows if (row["generation"], row["version"]) == last]
+
+    def standing(self, task: str, has_previous: bool) -> Standing | None:
+        """Return the closure that counts, or None while the latest one is not verified.
+
+        A reopened result can only correct a summary that was complete before.
+        """
+        row = self.latest(task)[0]
+        corrections = _joined_corrections(item for item in self.by_task[task]
+                                          if item["event_id"] == row["event_id"])
+        is_reopened = any(item["decision"] == "reopened" for item in corrections)
+        if row["closure"] != "verified" or is_reopened and not has_previous:
+            return None
+        return Standing(row, corrections)
 
 
-def _standing(generations: list[Standing], has_previous: bool) -> Standing | None:
-    """Return the closure that counts, or None without a verified one.
-
-    A later generation that is not verified leaves a reopened one in place. A reopened result
-    can only correct a summary that was complete before.
-    """
-    latest = generations[0]
-    found = next((item for item in generations if item.row["closure"] == "verified"), None)
-    if found is None or found is not latest and not found.is_reopened:
-        return None
-    return None if found.is_reopened and not has_previous else found
-
-
-def _distinct_closures(scope: Json) -> dict[str, list[Json]]:
-    """Return every different closure once by its task."""
-    rows: dict[str, Json] = {}
-    for row in scope["closures"]:
-        ordered = sorted(row["corrections"], key=lambda item: item["correction_id"])
-        plain = {**row, "corrections": ordered}
-        rows[_digest(plain)] = plain
-    groups: defaultdict[str, list[Json]] = defaultdict(list)
-    for row in rows.values():
-        groups[row["task_id"]].append(row)
-    return groups
-
-
-def _shared_events(closures: dict[str, list[Json]]) -> set[str]:
-    """Return the events that more than one task or generation claims."""
-    owners: defaultdict[str, set[tuple[str, int]]] = defaultdict(set)
-    for row in (row for rows in closures.values() for row in rows):
-        owners[row["event_id"]].add((row["task_id"], row["generation"]))
-    return {event for event, found in owners.items() if len(found) > 1}
-
-
-def _standings(scope: Json, closures: dict[str, list[Json]], has_previous: bool,
+def _standings(inventory: list[str], closures: _Closures, has_previous: bool,
                reasons: _Reasons) -> dict[str, Standing]:
     """Return the closure that counts for each task, and name every task without one."""
-    shared, found = _shared_events(closures), {}
-    for task in {*scope["inventory"], *closures}:
-        rows = closures.get(task, [])
-        events = {row["event_id"] for row in rows}
-        generations = None if events & shared else _generations(rows)
-        if task not in scope["inventory"]:
+    found: dict[str, Standing] = {}
+    for task in {*inventory, *closures.by_task}:
+        events = {row["event_id"] for row in closures.by_task.get(task, [])}
+        if task not in inventory:
             reasons.add(TASK_UNLISTED, task, *events)
-        elif not rows:
+        elif not events:
             reasons.add(TASK_MISSING, task)
-        elif generations is None:
+        elif task in closures.disputed:
             reasons.add(CONFLICT_OPEN, task, *events)
-        elif (standing := _standing(generations, has_previous)) is None:
-            reasons.add(CLOSURE_UNVERIFIED, task, generations[0].row["event_id"])
+        elif (standing := closures.standing(task, has_previous)) is None:
+            reasons.add(CLOSURE_UNVERIFIED, task, closures.latest(task)[0]["event_id"])
         else:
             found[task] = standing
     return found
 
 
-def _current_events(task: str, rows: list[Json], standings: dict[str, Standing]) -> set[str]:
-    """Return the event that needs a receipt. Copies that disagree can name several ones."""
-    if task in standings:
-        return {standings[task].row["event_id"]}
-    last = max(((row["generation"], row["version"]) for row in rows), default=None)
-    return {row["event_id"] for row in rows if (row["generation"], row["version"]) == last}
+def _is_owner(event: str, task: str, closures: _Closures, reasons: _Reasons) -> bool:
+    """Tell whether an event is a closure of its task, or name why it is none."""
+    owners = closures.owners(event)
+    if task in owners:
+        return True
+    if owners:
+        for name in {task, *owners}:
+            reasons.add(CONFLICT_OPEN, name, event)
+    elif task in closures.by_task:  # Without any closure, the task is missing anyway.
+        reasons.add(CLOSURE_UNVERIFIED, task, event)
+    return False
 
 
-def _check_receipts(scope: Json, closures: dict[str, list[Json]],
-                    standings: dict[str, Standing], reasons: _Reasons) -> None:
+def _check_receipts(scope: Json, closures: _Closures, reasons: _Reasons) -> None:
     """Require one terminal receipt for each closure. A missing task has no event for one."""
     copies: defaultdict[tuple[str, str], dict[str, Json]] = defaultdict(dict)
     for row in scope["receipts"]:
@@ -340,12 +354,12 @@ def _check_receipts(scope: Json, closures: dict[str, list[Json]],
     for (task, event), rows in copies.items():
         if task not in scope["inventory"]:
             reasons.add(TASK_UNLISTED, task, event)
-        elif len(rows) > 1:
+        elif _is_owner(event, task, closures, reasons) and len(rows) > 1:
             reasons.add(CONFLICT_OPEN, task, event)
     terminal = {key for key, rows in copies.items()
                 if any(row["state"] == "terminal" for row in rows.values())}
     for task in scope["inventory"] if scope["managed"] else ():
-        events = _current_events(task, closures.get(task, []), standings)
+        events = {row["event_id"] for row in closures.latest(task)}
         if events and not any((task, event) in terminal for event in events):
             reasons.add(RECEIPT_MISSING, task, *events)
 
@@ -388,11 +402,10 @@ def _observation(task: str, chain: list[Named]) -> Json:
 class _Review:
     """Sort the decisions of a scope into counted and replaced ones."""
 
-    def __init__(self, scope: Json, closures: dict[str, list[Json]],
-                 standings: dict[str, Standing], reviewed: set[str], reasons: _Reasons) -> None:
-        self.inventory, self.closures = set(scope["inventory"]), closures
+    def __init__(self, inventory: list[str], closures: _Closures, standings: dict[str, Standing],
+                 reviewed: set[str], reasons: _Reasons) -> None:
+        self.inventory, self.closures = set(inventory), closures
         self.standings, self.reviewed, self.reasons = standings, reviewed, reasons
-        self.owners = {row["event_id"]: task for task, rows in closures.items() for row in rows}
         self.observations: list[Json] = []
         self.replaced: defaultdict[str, list[Json]] = defaultdict(list)
 
@@ -415,7 +428,7 @@ class _Review:
             self.reasons.add(TASK_UNLISTED, name, event)
         if names - self.inventory:
             return None
-        names.add(self.owners.get(event, next(iter(names))))
+        names |= self.closures.owners(event)
         if len(names) == 1 and _chains(rows) is not None:
             return next(iter(names))
         for name in names:
@@ -423,17 +436,31 @@ class _Review:
         return None
 
     def _add(self, event: str, task: str, rows: dict[str, Json]) -> None:
+        """Count or replace the judgments of one event after their comparison."""
+        is_listed = bool(self.closures.owners(event))
+        if not is_listed and any(row["subject"]["kind"] == "closure" for row in rows.values()):
+            _is_owner(event, task, self.closures, self.reasons)
+            return
+        if is_listed:
+            for row in rows.values():
+                self._compare(row["subject"], task)
         standing = self.standings.get(task)
-        is_closure = any(row["subject"]["kind"] == "closure" for row in rows.values())
-        if event not in self.owners and is_closure:
-            if task in self.closures:  # Without any closure, the task is missing anyway.
-                self.reasons.add(CLOSURE_UNVERIFIED, task, event)
-        elif standing is not None and event in self.owners and event != standing.row["event_id"]:
+        if standing is None:
+            return
+        if is_listed and event != standing.row["event_id"]:
             self.replaced[task] += map(_replaced, rows.items())
-        elif standing is not None:
-            self._count(task, rows)
-            if event in self.owners:
-                self._check_current(standing.row, task, list(rows.values()))
+            return
+        self._count(task, rows)
+        if is_listed:
+            self._check_current(standing.row, task, rows)
+
+    def _compare(self, subject: Json, task: str) -> None:
+        """Compare a judgment with the closure of its own version."""
+        closure = self.closures.version(subject["event_id"], subject["version"])
+        if closure is None or _has_other_evidence(subject, closure):
+            self.reasons.add(CONFLICT_OPEN, task, subject["event_id"])
+        if closure is not None and closure["closure"] != "verified":
+            self.reasons.add(CLOSURE_UNVERIFIED, task, subject["event_id"])
 
     def _count(self, task: str, rows: dict[str, Json]) -> None:
         """Count the findings of the latest input revision only."""
@@ -444,26 +471,23 @@ class _Review:
             else:
                 self.replaced[task] += map(_replaced, chain)
 
-    def _check_current(self, closure: Json, task: str, rows: list[Json]) -> None:
+    def _check_current(self, closure: Json, task: str, rows: dict[str, Json]) -> None:
         """Require a verified review of the verified closure in the latest input revision.
 
         A later version needs no new review when an earlier summary counted the same event.
         """
-        last = max(row["input_revision"] for row in rows)
-        latest = [row for row in rows if row["input_revision"] == last]
+        last = max(row["input_revision"] for row in rows.values())
+        latest = [row for row in rows.values() if row["input_revision"] == last]
         lowest = 1 if closure["event_id"] in self.reviewed else closure["version"]
-        if any(_contradicts(row["subject"], closure) for row in rows):
-            self.reasons.add(CONFLICT_OPEN, task, closure["event_id"])
-        elif not all(row["verification"] == "verified" and row["subject"]["closure"] == "verified"
-                     and row["subject"]["version"] >= lowest for row in latest):
+        if not all(row["verification"] == "verified" and row["subject"]["closure"] == "verified"
+                   and row["subject"]["version"] >= lowest for row in latest):
             self.reasons.add(REVIEW_MISSING, task, closure["event_id"])
 
 
-def _contradicts(subject: Json, closure: Json) -> bool:
-    if subject["closure"] != "verified":
-        return False
-    return (subject["version"] > closure["version"] or subject["version"] == closure["version"]
-            and subject["evidence_digest"] != closure["evidence_digest"])
+def _has_other_evidence(record: Json, closure: Json) -> bool:
+    """Compare two digests. A record without one says nothing about the evidence."""
+    return (None not in (record["evidence_digest"], closure["evidence_digest"])
+            and record["evidence_digest"] != closure["evidence_digest"])
 
 
 # Expenses
@@ -565,11 +589,24 @@ def _expense_gaps(totals: list[Json], unpriced: set[str]) -> set[Row]:
         ("basis_not_stated", None, name) for found in named for name in every - set(found)}
 
 
+def _not_repeated(task: Json, observations: list[Json]) -> list[Json]:
+    """Return the replaced judgments whose finding is not counted any more.
+
+    An event with counted findings has replaced the others by its own later revision. An event
+    without any is an earlier closure, and the current one can repeat its findings.
+    """
+    counted: defaultdict[str, set[str]] = defaultdict(set)
+    for row in observations:
+        counted[row["event_id"]].add(row["finding_id"])
+    current = counted.get(task["event_id"], set())
+    return [old for old in task["replaced"]
+            if old["event_id"] in counted or old["finding_id"] not in current]
+
+
 def _review_gaps(tasks: list[Json], observations: list[Json]) -> set[Row]:
     versions = {task["event_id"]: task["version"] for task in tasks}
     gaps: set[Row] = {("finding_not_repeated", task["task_id"], old["finding_id"])
-                      for task in tasks for old in task["replaced"]
-                      if old["event_id"] == task["event_id"]}
+                      for task in tasks for old in _not_repeated(task, observations)}
     for row in observations:
         applies = {"review_provisional": row["kind"] == "closure" and row["provisional"],
                    "assessment_unverified": row["verification"] != "verified",
@@ -612,23 +649,37 @@ def _check_previous(previous: Any, scope: Json) -> None:
                    "predecessor_mismatch")
 
 
-def _check_kept(previous: Json, scope: Json, decisions: dict[str, Json], expenses: list[Json],
-                reasons: _Reasons) -> None:
-    """Every record of the saved summary has to be there again."""
-    for row in previous["observations"]:
-        if not decisions.keys() >= {row["decision_digest"], *row["history"]}:
-            reasons.add(REVIEW_MISSING, row["task_id"], row["event_id"])
-    corrections = {(row["task_id"], item["correction_id"]) for row in scope["closures"]
-                   for item in row["corrections"]}
+def _check_kept_reviews(previous: Json, decisions: dict[str, Json], reasons: _Reasons) -> None:
+    stated = [(row["task_id"], row["event_id"], {row["decision_digest"], *row["history"]})
+              for row in previous["observations"]]
+    stated += [(task["task_id"], old["event_id"], {old["decision_digest"]})
+               for task in previous["tasks"] for old in task["replaced"]]
+    for task, event, digests in stated:
+        if not digests <= decisions.keys():
+            reasons.add(REVIEW_MISSING, task, event)
+
+
+def _check_kept_closures(previous: Json, closures: _Closures, reasons: _Reasons) -> None:
+    """Find each stated closure version again with equal content."""
     for task in previous["tasks"]:
-        for old in task["replaced"]:
-            if old["decision_digest"] not in decisions:
-                reasons.add(REVIEW_MISSING, task["task_id"], old["event_id"])
-        if not corrections >= {(task["task_id"], item["correction_id"])
-                               for item in task["corrections"]}:
+        row = closures.version(task["event_id"], task["version"])
+        listed = [item for found in closures.by_task[task["task_id"]]
+                  if found["event_id"] == task["event_id"] for item in found["corrections"]]
+        if (row is None or row["generation"] != task["generation"]
+                or _has_other_evidence(task, row)
+                or any(item not in listed for item in task["corrections"])):
             reasons.add(CONFLICT_OPEN, task["task_id"], task["event_id"])
-    lost = {item["expense_id"] for total in previous["totals"]
-            for item in total["expenses"]} - {row["expense_id"] for row in expenses}
+        if row is not None and row["closure"] != "verified":
+            reasons.add(CLOSURE_UNVERIFIED, task["task_id"], task["event_id"])
+
+
+def _check_kept_expenses(previous: Json, decisions: dict[str, Json], expenses: list[Json],
+                         reasons: _Reasons) -> None:
+    """Find each stated expense again. One without an amount can also be named by a judgment."""
+    given = {row["expense_id"] for row in expenses}
+    named = {name for row in decisions.values() for name in row["expense_ids"]}
+    lost = ({item["expense_id"] for total in previous["totals"] for item in total["expenses"]}
+            - given) | (_stated_unpriced(previous) - given - named)
     if lost:
         reasons.add(CONFLICT_OPEN, None, *lost)
 
@@ -664,6 +715,7 @@ def _revision(scope_id: str, content: Json, previous: Json | None) -> Json:
         return {**head, "revision": 1, "predecessor": None, **content, "cause": None}
     if all(previous[name] == value for name, value in content.items()):
         return previous
+    triage._refuse(previous["revision"] >= MAX_REVISION, "revision_exhausted")
     return {**head, "revision": previous["revision"] + 1, "predecessor": _digest(previous),
             **content, "cause": _causes(previous, content)}
 
@@ -687,16 +739,18 @@ def summarize(scope: Any, decisions: Any, expenses: Any, previous: Any) -> Json:
     """
     _check_inputs(scope, decisions, expenses, previous)
     named, reasons = {_digest(row): row for row in decisions}, _Reasons()
-    closures = _distinct_closures(scope)
-    standings = _standings(scope, closures, previous is not None, reasons)
-    _check_receipts(scope, closures, standings, reasons)
+    closures = _Closures(scope)
+    standings = _standings(scope["inventory"], closures, previous is not None, reasons)
+    _check_receipts(scope, closures, reasons)
     if scope["acceptance"]["state"] != "accepted":
         reasons.add(ACCEPTANCE_MISSING, None)
     reviewed = {task["event_id"] for task in previous["tasks"]} if previous is not None else set()
-    review = _Review(scope, closures, standings, reviewed, reasons)
+    review = _Review(scope["inventory"], closures, standings, reviewed, reasons)
     review.read(named)
     if previous is not None:
-        _check_kept(previous, scope, named, expenses, reasons)
+        _check_kept_reviews(previous, named, reasons)
+        _check_kept_closures(previous, closures, reasons)
+        _check_kept_expenses(previous, named, expenses, reasons)
     if found := reasons.listed():
         return {"status": "withheld", "reasons": found, "summary": None}
     content = _content(standings, review, expenses, previous)
