@@ -237,6 +237,11 @@ class TrialCase(unittest.TestCase):
               origin: str = "register-b") -> Json:
         return trials.import_rows(rows, list(foreign), copies=copies or [], origin=origin)
 
+    def check(self, plan: Json, result: Json, recompute: Callable[[Json], Any],
+              **changes: Any) -> Json:
+        return trials.check_result(plan, result, recompute, **{
+            "grant": make_grant(plan), "roles": make_roles(), **changes})
+
     def assert_done(self, answer: Json, state: str, held: Any, spent: Any,
                     debt: Any = None) -> Json:
         self.assertEqual((answer["status"], answer["reasons"]), ("done", []))
@@ -1103,7 +1108,7 @@ class ResultTests(TrialCase):
             self.assertIsNotNone(answer, "the recomputation must not run")
             self.assertEqual(request, result["request"])
             return answer
-        return trials.check_result(plan or make_plan(), result, recompute)
+        return self.check(plan or make_plan(), result, recompute)
 
     def test_complete_result_gets_the_recomputed_verdict(self) -> None:
         result = make_result(make_plan(), [expense("e1", 2)])
@@ -1187,11 +1192,11 @@ class ResultTests(TrialCase):
                 raise error
             return recompute
 
-        judged = trials.check_result(make_plan(), result, failing(ValueError("no verifier")))
+        judged = self.check(make_plan(), result, failing(ValueError("no verifier")))
         self.assertEqual((judged["reasons"], judged["verdict"], judged["recomputation_digest"]),
                          (["recomputation_missing"], "undecided", None))
         with self.assertRaises(OSError):
-            trials.check_result(make_plan(), result, failing(OSError("unavailable")))
+            self.check(make_plan(), result, failing(OSError("unavailable")))
 
     def test_malformed_recomputation_is_never_a_verdict(self) -> None:
         result = make_result(make_plan(), [expense("e1", 2)])
@@ -1212,7 +1217,7 @@ class ResultTests(TrialCase):
             request["parts"].append("changed")
             return answer
 
-        judged = trials.check_result(make_plan(), result, recompute)
+        judged = self.check(make_plan(), result, recompute)
         self.assertEqual(result, before)
         answer["subject"]["candidate"] = "changed"
         answer["stated_losses"][0]["role"] = "changed"
@@ -1255,7 +1260,8 @@ class InputTests(TrialCase):
                 "evidence_digest": sha("ruling")}),
             "export": (trials.export_rows, {"rows": [payer, reserved]}),
             "check": (trials.check_result, {"plan": plan, "result": result,
-                                            "recompute": lambda request: make_answer()})}
+                                            "recompute": lambda request: make_answer(),
+                                            "grant": make_grant(plan), "roles": make_roles()})}
 
     def test_valid_arguments_pass_and_results_share_no_part_with_them(self) -> None:
         for name in self.calls():
@@ -1331,9 +1337,119 @@ class InputTests(TrialCase):
             deep = {"next": deep}
         result = make_result(make_plan(), [expense("e1", 2)], request=deep)
         with self.assertRaises(ValueError):
-            trials.check_result(make_plan(), result, lambda request: make_answer())
+            self.check(make_plan(), result, lambda request: make_answer())
         while deep:  # Take it apart, so that its removal needs no deep recursion.
             deep = deep.pop("next")
+
+
+class ResultAuthorityTests(TrialCase):
+    def judged(self, result: Json | None = None, **changes: Any) -> Json:
+        def recompute(request: Json) -> Json:
+            self.fail("the recomputation must not run")
+        plan = make_plan()
+        return self.check(plan, result or make_result(plan, [expense("e1", 2)]), recompute,
+                          **changes)
+
+    def assert_refused(self, judged: Json, *reasons: str) -> None:
+        self.assertEqual((judged["complete"], judged["reasons"], judged["verdict"],
+                          judged["recomputation_digest"]),
+                         (False, sorted(reasons), "undecided", None))
+
+    def test_result_of_another_operator_than_the_granted_one_is_never_complete(self) -> None:
+        plan, costs = make_plan(), [expense("e1", 2)]
+        self.assert_refused(self.judged(make_result(plan, costs, operator="operator-2")),
+                            "grant_mismatch")
+        for name in make_roles().values():
+            result = make_result(plan, costs, operator=name)
+            with self.subTest(name):
+                self.assert_refused(self.judged(result), "grant_mismatch",
+                                    "operator_not_separate")
+                self.assert_refused(self.judged(result, grant=make_grant(plan, operator=name)),
+                                    "operator_not_separate")
+
+    def test_result_needs_a_grant_of_its_plan_and_known_roles(self) -> None:
+        self.assert_refused(self.judged(grant=None), "grant_missing")
+        for role in make_roles():
+            self.assert_refused(self.judged(roles=make_roles(**{role: None})),
+                                "operator_not_separate")
+        for name in ("trial_id", "plan_digest"):
+            grant = make_grant(make_plan(), **{name: sha("other")})
+            self.assert_refused(self.judged(grant=grant), "grant_mismatch")
+        self.assert_refused(self.judged(grant=make_grant(make_plan(), cap=money(6))),
+                            "grant_mismatch")
+
+    def test_result_is_judged_after_the_grant_has_expired(self) -> None:
+        plan = make_plan()
+        judged = self.check(plan, make_result(plan, [expense("e1", 2)]),
+                            lambda request: make_answer(),
+                            grant=make_grant(plan, expires_at="2020-01-01T00:00:00Z"))
+        self.assertEqual((judged["complete"], judged["verdict"]), (True, "confirmed"))
+
+    def test_shortened_task_list_does_not_hide_a_missing_outcome(self) -> None:
+        plan, short = make_plan(), make_plan(tasks=["task-1"])
+        self.assertEqual(plan_id(plan), plan_id(short))
+        result = make_result(short, [expense("e1", 2)])
+        judged = self.check(short, result, lambda request: make_answer(),
+                            grant=make_grant(plan))
+        self.assert_refused(judged, "grant_mismatch")
+
+    def test_missing_parts_and_authority_are_reported_together(self) -> None:
+        result = make_result(make_plan(), [expense("e1", 2)], commands=[], operator="critic-1")
+        self.assert_refused(self.judged(result), "commands_missing", "grant_mismatch",
+                            "operator_not_separate")
+
+    def test_recomputation_that_edits_its_surroundings_cannot_change_the_comparison(self) -> None:
+        answer = make_answer(report_digest=sha("mine"), frozen_digest=sha("later plan"))
+        plan = make_plan()
+        result, grant = make_result(plan, [expense("e1", 2)]), make_grant(plan)
+
+        def recompute(request: Json) -> Json:
+            result["reported_digest"] = answer["report_digest"]
+            plan["criterion"]["frozen_digest"] = answer["frozen_digest"]
+            for part in (request, grant, result["request"]):
+                part.clear()
+            return answer
+
+        judged = self.check(plan, result, recompute, grant=grant)
+        self.assertEqual((judged["reasons"], judged["verdict"]),
+                         (["plan_mismatch", "recomputation_conflict"], "undecided"))
+
+
+class RemainingRuleTests(TrialCase):
+    def test_reserved_copy_cannot_replace_one_that_is_in_conflict(self) -> None:
+        for idle in ("reserved", "released"):
+            free, suspended = make_row("x", idle), make_row("x", "conflicted")
+            opened = self.bring([suspended], free)
+            with self.subTest(idle):
+                self.assert_withheld(self.reconcile(opened["rows"], opened["copies"], free),
+                                     opened["rows"][0], "trial_started")
+
+    def test_every_expense_needs_the_basis_of_the_trial(self) -> None:
+        plan = make_plan()
+        row = self.started(plan)
+        good, wrong = expense("e1", 1), expense("e2", 9, "estimate")
+        for expenses in ((good, wrong), (wrong, good)):
+            self.assert_withheld(self.settle([row], plan_id(plan), *expenses), row,
+                                 "basis_mismatch")
+
+    def test_copies_with_equal_amounts_give_one_register_in_any_order(self) -> None:
+        versions = [make_row("x", spent=2, paid=(f"e{number}",), plan_digest=sha(f"p{number}"),
+                             outcome_digest=sha(f"o{number}")) for number in range(3)]
+        together, one_by_one = [], []
+        for order in itertools.permutations(versions):
+            together.append(self.bring([], *order))
+            taken: Json = {"rows": [], "copies": []}
+            for row in order:
+                taken = self.bring(taken["rows"], row, copies=taken["copies"])
+            one_by_one.append(taken)
+        for taken in (*together, *one_by_one):
+            self.assertEqual(taken, together[0])
+
+    def test_reference_in_a_row_that_is_not_settled_is_malformed(self) -> None:
+        reference = shared("e1", sha("payer"))
+        for state in ("reserved", "started", "unresolved", "released"):
+            with self.subTest(state), self.assertRaises(ValueError):
+                trials.export_rows([make_row("x", state, references=(reference,))])
 
 
 class NestedInputTests(TrialCase):
@@ -1350,7 +1466,7 @@ class NestedInputTests(TrialCase):
                 for given, answer in answers:
                     with self.subTest(depth):
                         try:
-                            judged = trials.check_result(plan, given, lambda request: answer)
+                            judged = self.check(plan, given, lambda request: answer)
                         except ValueError:
                             self.assertGreater(depth, 90)
                         else:
@@ -1360,17 +1476,17 @@ class NestedInputTests(TrialCase):
 # Every strange value that a place takes, with the answer of the function. Nothing else fits.
 # A null or empty part of a result is missing and not malformed. It never gives a verdict.
 FITTING: dict[str, set[str]] = {
-    "accepted_debts": {"[] done"}, "author": {"None withheld"},
+    "accepted_debts": {"[] done"}, "author": {"None judged", "None withheld"},
     "candidate": {"{} done", "{} judged"}, "control": {"{} done", "{} judged"},
     "commands": {"None done", "None judged", "[] done", "[] judged"},
-    "coordinator": {"None withheld"}, "copies": {"[] withheld"},
-    "costs": {"[] judged", "[] withheld"}, "critic": {"None withheld"},
+    "coordinator": {"None judged", "None withheld"}, "copies": {"[] withheld"},
+    "costs": {"[] judged", "[] withheld"}, "critic": {"None judged", "None withheld"},
     "current": {"None withheld", "False withheld"},
     "evidence_digest": {"None done", "None withheld"}, "expense_ids": {"[] done"},
     "expenses": {"('strange-value',) withheld", "[['strange-value']] withheld",
                  "[None] withheld", "None judged", "None withheld", "[] judged",
                  "[] withheld"},
-    "foreign": {"[] unchanged"}, "grant": {"None withheld"},
+    "foreign": {"[] unchanged"}, "grant": {"None judged", "None withheld"},
     "isolation_digest": {"None judged", "None withheld"},
     "max_trials": {"0 withheld", "7 done"}, "outcome_digest": {"None done"},
     "outcomes": {"None done", "None judged", "[] done", "[] judged"},
