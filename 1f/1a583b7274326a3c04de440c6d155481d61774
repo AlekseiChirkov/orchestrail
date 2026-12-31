@@ -1,0 +1,141 @@
+.ai/adr/0074-task-054-recoverable-finalization-events.md
+  s_63be9490b4856b::t_4b628cb233f9f7 15
+.ai/adr/0076-task-053-verified-recovery-records.md
+  s_63be9490b4856b::t_1de2817472e278 1-102
+.ai/adr/index.md
+  s_63be9490b4856b::t_7ccfcfaf5a1621 86-87
+.ai/finalization-records/053-verified-resume-and-reuse.json
+  s_63be9490b4856b::t_2f4f5a806310ee 1-9
+.ai/finalization-records/054-finalization-event-recovery.json
+  s_63be9490b4856b::t_276fa6c0cf5cbc 1-9
+.ai/memory/architecture.md
+  s_63be9490b4856b::t_db924f158d5327 24,160-170,765-769
+.ai/memory/progress.md
+  s_63be9490b4856b::t_a20464c8bdca76 775-784
+.ai/memory/state.md
+  s_63be9490b4856b::t_7e5310f4c7278f 5,17,19,125-128
+.ai/roadmap.md
+  s_63be9490b4856b::t_eb7c4b6173312b 12,17,23-24
+.ai/specs/055-independent-retrospective-review.md
+  s_63be9490b4856b::t_b9f8268fcc612c 19
+.ai/specs/056-role-cost-evaluation.md
+  s_63be9490b4856b::t_109ed65ed1f180 19
+.ai/specs/057-improvement-decision-registry.md
+  s_63be9490b4856b::t_e0a34efe6b6192 19
+.ai/specs/README.md
+  s_63be9490b4856b::t_100a4cb434647e 15,27,29,46,48,61
+.ai/specs/completed/050-delivery-cost-report.md
+  s_63be9490b4856b::t_798a3b29bf2e1e 24
+.ai/specs/completed/051-role-obligation-coverage.md
+  s_63be9490b4856b::t_b94ff2d637cf38 24
+.ai/specs/completed/053-verified-resume-and-reuse.md
+  s_63be9490b4856b::t_235da2433a27ba 1-5,24,71,79,154,164-167
+.ai/specs/completed/054-finalization-event-recovery.md
+  s_63be9490b4856b::t_7e433500017ab8 24,80,156
+.ai/tasks/completed/053-verified-resume-and-reuse/T-01-recovery-decision/description.md
+  s_63be9490b4856b::t_a07efaa82333fd 1-55
+.ai/tasks/completed/053-verified-resume-and-reuse/T-02-runtime-pin/description.md
+  s_63be9490b4856b::t_d21ec4aa5a1354 1-39
+.ai/tasks/completed/053-verified-resume-and-reuse/T-03-guarded-checks/description.md
+  s_63be9490b4856b::t_4f057d2149f336 1-56
+.ai/tasks/completed/053-verified-resume-and-reuse/T-04-guarded-provider-operations/description.md
+  s_63be9490b4856b::t_9d73cb337dfe10 1-64
+.ai/tasks/completed/053-verified-resume-and-reuse/T-05-resume-projection/description.md
+  s_63be9490b4856b::t_25ab7870394ffe 1-48
+.ai/tasks/completed/053-verified-resume-and-reuse/T-06-opt-in-route/description.md
+  s_63be9490b4856b::t_5ae26511d5df4e 1-60
+.ai/tasks/completed/053-verified-resume-and-reuse/knowledge-deltas.json
+  s_63be9490b4856b::t_8de8b596e510cf 1-125
+.ai/tasks/completed/053-verified-resume-and-reuse/parallel-plan.json
+  s_63be9490b4856b::t_c297c18b0d0d8c 1-383
+.ai/tasks/completed/053-verified-resume-and-reuse/plan.md
+  s_63be9490b4856b::t_5e1e7db4701c89 1-68
+.ai/tasks/completed/053-verified-resume-and-reuse/state-archive.md
+  s_63be9490b4856b::t_e1f3775c58572c 1-62
+.ai/tasks/completed/053-verified-resume-and-reuse/state.md
+  s_63be9490b4856b::t_1e1f1ec1305640 1-893
+.ai/tasks/completed/054-finalization-event-recovery/state.md
+  s_63be9490b4856b::t_d994f13f655f91 1,11,839
+docs/README.md
+  s_63be9490b4856b::t_5b74b37aeee40e 27
+docs/USAGE.md
+  s_63be9490b4856b::t_5c1875799ac1cb 930
+docs/VERIFIED-RECOVERY.md
+  s_63be9490b4856b::t_2816523eaace39 1-377
+rules/contract-checkpoint-manual.md
+  s_63be9490b4856b::t_db9caa33503a64 42-72
+scripts/README.md
+  s_63be9490b4856b::t_445ccbd04cfe00 77-80
+scripts/check-context-pack.py
+  s_63be9490b4856b::t_d34b18efe69cdf 2378-2382
+scripts/check-controller-step.py
+  s_63be9490b4856b::t_db8b05e6ec28fb 3177-3181,3282,3286
+scripts/check-lint-instructions.py
+  s_63be9490b4856b::t_d102bf9bb56638 2165-2167
+scripts/check-recovery-decision.py
+  s_63be9490b4856b::t_b1ffdd9530641f 1-1281
+scripts/check-recovery-provider.py
+  s_63be9490b4856b::t_09616cca84ba36 1-2234
+scripts/check-recovery-records.py
+  s_63be9490b4856b::t_62c71e8fcdd41b 1-1887
+scripts/check-recovery-resume.py
+  s_63be9490b4856b::t_c7677157dab576 1-2485
+scripts/check-recovery-runtime.py
+  s_63be9490b4856b::t_e1403acbd6b2d7 1-1608
+scripts/check-recovery.py
+  s_63be9490b4856b::t_629abaaa8e338b 1-1889
+scripts/check-retro-closure.py
+  s_63be9490b4856b::t_e40cf22c494f36 10,16,43-44,997,2653-2672,2723-2727,2926-2968,2972-2974,2978-2979,3008-3021,3187-3190,3254-3255,3273,3285-3287,3291-3293,3298-3300,3431-3439,3451-3519
+scripts/check-retro-observer.py
+  s_63be9490b4856b::t_627d407167949d 39-40,432-495
+scripts/check-run-tests.py
+  s_63be9490b4856b::t_19181fea17c939 228-233,897-899
+scripts/delivery-session.py
+  s_63be9490b4856b::t_05ae42772943a7 17,45-47,125-126,132-133,137-138,172-174
+scripts/delivery_controller.py
+  s_63be9490b4856b::t_4276b55bfcef8c 1-10,17,40,56-115,504-505,524,564-565,585,1122-1355,1392-1394,1443-1444,1446-1448,1450-1451,1480-1482,1485-1499,1503,1506-1507,1516,1520-1521,1524-1525,1527-1529,1533-1534,1551,1554,1562-1563,1566,1576-1577,1586-1587,1656,1659-1660,1678,1680-1682,1699,1706-1707,1752-1754,1770,1837,1843-1844,1851
+scripts/delivery_state.py
+  s_63be9490b4856b::t_17fd98a3e52814 24,432-450,1033-1034,1040-1042,1071,1082-1112,1115,1124,1126-1127,1131,1133,1143,1148,1151
+scripts/recovery.py
+  s_63be9490b4856b::t_40e31845aaa582 1-611
+scripts/recovery_decision.py
+  s_63be9490b4856b::t_6ad05d85e48d08 1-603
+scripts/recovery_provider_fixture.py
+  s_63be9490b4856b::t_dfeff95e630155 1-96
+scripts/recovery_records.py
+  s_63be9490b4856b::t_6e1516bc818f19 1-1196
+scripts/recovery_resume.py
+  s_63be9490b4856b::t_02df5483fa3c2e 1-1051
+scripts/recovery_runtime.py
+  s_63be9490b4856b::t_0e392aecbe578a 1-502
+scripts/retro_closure.py
+  s_63be9490b4856b::t_376d9018b4abf0 42-45,1038-1048,1058-1061
+scripts/test-set.json
+  s_63be9490b4856b::t_0fc780d0baa5ac 1799-1948
+tests/fixtures/validator-runtime/inventory-amendment.json
+  s_63be9490b4856b::t_2e1ab10672afa9 1788,2277,2674,2679,2684,2689,2851,3438,3443
+tests/fixtures/validator-runtime/source_guard.py
+  s_63be9490b4856b::t_db3433e8575cc9 969
+tests/fixtures/validator-runtime/source_guard_exceptions.json
+  s_63be9490b4856b::t_ff1c73518df3da 1987,2025,2063,2101,2139,2177,2215,2253,2291,2329,2367,2405,2443,2481,2519,2534,2549,2564,2579,2617,2655,2693,2731,2769,2807,2845,2855,2865,2875,2885,2895,2905,2915,2925,2935,2945,2983,3021,3059,3074,3089,3128,3167,3206,3245,3284,3323,3362,3401,3440,3479,3489,3499,3509,3519,3529,3539,3549,3559,3569,3579,3589,3602,3613,3624,3635,3646,3684,3722,3760,3798,3836,3874,3912,3950,3988,4026,4036,4046,4056,4066,4076,4086,4096,4106,4116,4126,4136,4146,4156,4166,4176,4186,4201,4211,4221,4231,4241,4251,4261,4271,4281,4291,4301,4311,4321,4331,4341,4351,4361,4371,4381,4391,4401,4411,4421,4431,4441,4451,4461,4471,4481,4491,4501,4511,4521,4531,4541,4551,4561,4571,4581,4594,4607,4621,4638,4675,4691,4707,4720,4733,4746,4761,4781,4801,4821,4841,4861,4874,4897,4911,4913,4935,4957,4979,4992,5009,5027,5053,5076,5099,5122,5145,5168,5191,5214,5237,5259,5282,5305,5323,5333,5352,5410,5441,5463,5473,5483,5493,5503,5513,5523,5533,5543,5553,5563,5573,5583,5607,5624,5641,5651,5654,5656,5660,5687,5690,5692,5696,5723,5726,5728,5732,5759,5769,5772,5774,5778,5805,5808,5810,5814,5841,5844,5846,5850,5877,5892,5902,5917,5920,5922,5926,5953,5963,5973,5988,5998,6013,6028,6043,6058,6073,6086,6096,6106,6116
+tests/validator-runtime-oracle.py
+  s_63be9490b4856b::t_09399c1fe347ba 27
+workflows/spec-run.md
+  s_63be9490b4856b::t_5c4db9401c9980 406-419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f1a583b7274326a3c04de440c6d155481d61774",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
