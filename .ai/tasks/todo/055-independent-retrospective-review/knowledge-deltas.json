@@ -82,7 +82,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_journal.py` | (planned) Private chain of immutable records. Each names the digest of its predecessor, and installation without replacement decides between writers. |",
+      "after": "| `scripts/retro_journal.py` | Private ordered journal of immutable review records. `Journal(directory)` offers `records`, `head` and `append`. Each numbered file names the digest of the file before it and is installed without replacement, so two writers need no lock. A chain that does not hold refuses every write. A changed or removed last record is visible only through an earlier head. `scripts/check-retro-journal.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_journal.py`",
         "section": "### Layer 5 — scripts"
