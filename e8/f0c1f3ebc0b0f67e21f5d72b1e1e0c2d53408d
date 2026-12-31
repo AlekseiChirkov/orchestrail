@@ -1,0 +1,19 @@
+scripts/check-retro-summary.py
+  s_63be9490b4856b::t_d47ce2f797678e 296-297,446,457,659,662-663,1385,1393-1394,1441-1709
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8f0c1f3ebc0b0f67e21f5d72b1e1e0c2d53408d",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
