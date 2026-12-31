@@ -1988,7 +1988,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 4,
+      "expected_seconds": 6,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -2063,7 +2063,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 11,
+      "expected_seconds": 21,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
@@ -2088,7 +2088,7 @@
       "exclusive": false,
       "resources": [],
       "memory_mib": 96,
-      "expected_seconds": 60,
+      "expected_seconds": 127,
       "timeout_seconds": 600,
       "shards": 1,
       "isolation": {
