@@ -57,9 +57,10 @@ def load_module(name: str) -> ModuleType:
 
 
 sys.path.insert(0, str(SCRIPTS))
-# These suites own the fixtures of a plan, of a coverage record and of malformed values.
+# These suites own the fixtures of a plan, of a record, of a delivery and of malformed values.
 plans: Any = load_module("check-economics-protocol")
 covers: Any = load_module("check-obligation-coverage")
+books: Any = load_module("check-economics-ledger")
 shapes: Any = load_module("check-economics-planning")
 golden: Any = importlib.import_module("golden_report")
 protocol: Any = importlib.import_module("economics_protocol")
@@ -81,8 +82,8 @@ PART_NAMES = ("economics_view", "economics_protocol", "economics_ledger", "econo
 REPORT_FIELDS = (
     "schema_version", "kind", "series_id", "project_id", "revision", "stage", "plan_digest",
     "frozen_at", "frozen_digest", "register_digest", "input_digest", "cutoff", "basis", "unit",
-    "comparison", "comparison_digest", "populations", "exposure_groups", "ledger", "estimate",
-    "planning", "safeguards", "diagnostics", "feedback", "realized", "channel", "facts",
+    "comparison", "comparison_digest", "populations", "exposure_groups", "ledger", "deliveries",
+    "estimate", "planning", "safeguards", "diagnostics", "feedback", "realized", "channel", "facts",
     "outcome", "reasons", "failed_arms", "adoption_scope", "component", "portability",
     "export_allowed", "export_blockers", "broad_claim", "denominators", "exclusions")
 VERDICT_FIELDS = REPORT_FIELDS[REPORT_FIELDS.index("outcome"):REPORT_FIELDS.index("denominators")]
@@ -351,7 +352,7 @@ def make_request(plan: Json | None = None, costs: Costs | None = None, *,
         "history": [earlier_trial()] if plan["stage"] in ("confirmatory", "replication") else [],
         "replications": [], "channel": known(statement()), "audit": make_audit(),
         "realized": recorded_entries(), "recomputation": unknown("not_supplied"),
-        "repeats": repeats}
+        "repeats": repeats, "delivery_sets": []}
 
 
 def accept(record: Json) -> bool:
@@ -489,6 +490,78 @@ def winning(stage: str = "confirmatory") -> tuple[Json, Json]:
 def changed(record: Json, *path: Any, value: Any) -> Json:
     """Return a copy of a record with one other value."""
     return plans.replaced(record, path, value)
+
+
+# Deliveries
+
+Edit = Callable[[Json], Any]
+
+
+def without_follow_up(envelope: Json) -> None:
+    envelope["coverage_evidence"] = [item for item in envelope["coverage_evidence"]
+                                     if item["subject"] != "follow_up"]
+
+
+def without_lint(envelope: Json) -> None:
+    del envelope["lint_snapshot"]
+
+
+def with_disputed_response(envelope: Json) -> None:
+    first = {**envelope["responses"][0], "response_id": "resp-disputed"}
+    cost = {**first["costs"][0], "value": "1"}
+    envelope["responses"] += [first, {**first, "costs": [cost]}]
+
+
+def with_unpriced_attempt(envelope: Json) -> None:
+    for name in ("expected_attempts", "observed_attempts"):
+        envelope[name].append({**envelope[name][0], "attempt_id": "attempt-2"})
+
+
+def delivery_set(row: Json, amount: str, edit: Edit = lambda envelope: None) -> Json:
+    """Return the expenses of the delivery of one result as the ledger part reports them."""
+    envelope = books.complete_envelope()
+    envelope.update(project_id=row["project_id"], task_id=row["task_id"])
+    envelope["responses"][0].update(response_id=f"resp-{row['assignment_id']}", costs=[
+        {"basis": "basis-1", "unit": "unit-1", "value": amount, "reason": None}])
+    edit(envelope)
+    return cast(Json, ledger.delivery_expenses(envelope, books.report_of(envelope)))
+
+
+def set_row(found: Json, names: list[str], **changes: Any) -> Json:
+    """Book every expense of a set with equal shares for some assignments."""
+    share = "1" if len(names) == 1 else f"1/{len(names)}"
+    return {"assignment_ids": names, "set": found, "expenses": [
+        {"expense_id": item["expense_id"], "purpose": "recurring", "category": "execution",
+         "allocations": known([{"assignment_id": name, "share": share} for name in names]),
+         "observed_at": EARLY, **changes} for item in found["expenses"]]}
+
+
+def delivered(request: Json, edits: Mapping[str, Edit] | None = None,
+              only: Iterable[str] | None = None) -> Json:
+    """Give the cost of every assignment through its delivery, with a fitting recomputation."""
+    rows = {row["assignment_id"]: row for row in planned_rows(request)}
+    chosen = rows.keys() if only is None else set(only)
+    result, edits = copy.deepcopy(request), edits or {}
+    kept = []
+    for item in result["ledger_input"]["expenses"]:
+        name = item["expense_id"].removeprefix("x-")
+        if name in chosen:
+            found = delivery_set(rows[name], item["costs"][0]["value"],
+                                 edits.get(name, lambda envelope: None))
+            result["delivery_sets"].append(set_row(found, [name]))
+        else:
+            kept.append(item)
+    result["ledger_input"]["expenses"] = kept
+    record = recomputed(request, input_digest(result))
+    return {**result, "recomputation": known(record)}
+
+
+def set_of(request: Json, name: str) -> Json:
+    return next(row for row in request["delivery_sets"] if name in row["assignment_ids"])
+
+
+def no_missing() -> Json:
+    return {"expense_ids": [], "assignment_ids": []}
 
 
 # Replications
@@ -977,11 +1050,12 @@ class RequestTest(ViewCase):
                 self.assertRefused(changed(request, *path, value=value))
 
     def test_repeated_row_of_every_list_is_refused(self) -> None:
-        request = make_request()
+        request = delivered(make_request())
         request["replications"] = [replication()]
         for path in (("exposure",), ("history",), ("replications",), ("outcomes", "rows"),
                      ("outcomes", "deliveries"), ("outcomes", "events"), ("coverage", "records"),
-                     ("coverage", "comparisons"), ("ledger_input", "assignments")):
+                     ("coverage", "comparisons"), ("ledger_input", "assignments"),
+                     ("delivery_sets",)):
             with self.subTest(path):
                 rows = functools.reduce(lambda value, name: value[name], path, request)
                 self.assertRefused(changed(request, *path, value=[*rows, rows[0]]))
@@ -1028,7 +1102,7 @@ class RequestTest(ViewCase):
             ("repeats", 0, "cause"): "weather", ("history", 0, "stage"): "unknown",
             ("replications", 0, "project_id"): "project-9", ("channel", "reason"): "failed",
             ("audit", "missed"): known(-1), ("realized", 0, "kind"): "gift",
-            ("recomputation",): known({})}
+            ("recomputation",): known({}), ("delivery_sets",): [{}]}
         asked: list[Json] = []
 
         for path, value in refused.items():
@@ -2058,7 +2132,8 @@ OBSERVED_TIMES = {
     "outcomes.rows.*.follow_up_end.value", "coverage.records.*.record.cutoff",
     "coverage.comparisons.*.comparison.arms.candidate.cutoff",
     "coverage.comparisons.*.comparison.arms.control.cutoff",
-    "coverage.comparisons.*.comparison.baseline.work_started_at", "repeats.*.requested_at"}
+    "coverage.comparisons.*.comparison.baseline.work_started_at", "repeats.*.requested_at",
+    "delivery_sets.*.expenses.*.observed_at"}
 # Every other time, which says nothing about the work of an assignment
 OTHER_TIMES = {
     "plan.frozen_at", "plan.authority.expires_at", "ledger_input.cutoff",
@@ -2108,6 +2183,10 @@ class LatePlanTest(ViewCase):
         if name == "cost":
             next(item for item in value["expenses"]
                  if item["expense_id"] == f"x-{assignment}")["observed_at"] = observed
+        elif name == "cost of a delivery":
+            request = delivered(request)
+            set_of(request, assignment)["expenses"][0]["observed_at"] = observed
+            return confirmed_events(request)
         elif name == "cost of zero":
             value["expenses"].append(expense("x-zero", "0", assignment, observed_at=observed))
         elif name == "cost of two assignments":
@@ -2151,8 +2230,9 @@ class LatePlanTest(ViewCase):
         return confirmed(request)
 
     def test_record_of_every_kind_before_the_plan_withholds_support(self) -> None:
-        for name in ("cost", "cost of zero", "cost of two assignments", "measure", "technical",
-                     "procedural", "replaced rejection", "coverage record", "start of the work",
+        for name in ("cost", "cost of a delivery", "cost of zero", "cost of two assignments",
+                     "measure", "technical", "procedural", "replaced rejection", "coverage record",
+                     "start of the work",
                      "repeat"):
             for observed in (FROZEN, "2030-01-01T00:00:00.000Z"):
                 with self.subTest(name, observed=observed):
@@ -2190,6 +2270,7 @@ class LatePlanTest(ViewCase):
         # A new time fails here until somebody decides whether it shows an observation.
         plan = make_plan()
         request = self.moved("measure", EARLY)
+        request = delivered(request, only=[row_of(request, SHADOW)["assignment_id"]])
         request["repeats"] = [repeat_request(plan)]
         request["replications"] = [replication()]
         request["ledger_input"]["nonstarts"] = [{
@@ -2221,6 +2302,16 @@ class LatePlanTest(ViewCase):
                  for row in rows[1:]]
         whole["allocations"] = known(fewer)
         self.assertWithheld(view(confirmed(request)), "evidence_incomplete")
+
+    def test_old_expense_with_an_open_purpose_is_no_cost_of_the_whole_trial(self) -> None:
+        request = make_request()
+        opened = expense("x-open", "0", row_of(request, SHADOW)["assignment_id"],
+                         purpose="unresolved")
+        request["ledger_input"]["expenses"].append(opened)
+        for observed, flags in ((FROZEN, []), (BEFORE, [self.FLAG])):
+            with self.subTest(observed):
+                opened["observed_at"] = observed
+                self.assertEqual(self.flags(request), ["ledger_incomplete", *flags])
 
     def test_whole_trial_needs_no_share_of_a_later_repeat(self) -> None:
         plan = make_plan()
@@ -2407,7 +2498,7 @@ NAMING_KINDS = {
     "ledger_input.assignments", "ledger_input.expenses", "ledger_input.measures",
     "ledger_input.decisions", "ledger_input.nonstarts", "outcomes.rows", "outcomes.deliveries",
     "outcomes.events", "outcomes.critical_failures", "exposure", "coverage.records",
-    "coverage.comparisons"}
+    "coverage.comparisons", "delivery_sets"}
 OTHER_KINDS = {
     "schema_version", "kind", "plan", "register_digest", "calibration", "history", "replications",
     "channel", "audit", "realized", "recomputation", "repeats",
@@ -2508,7 +2599,7 @@ class NonstartTest(ViewCase):
         request["ledger_input"]["measures"] = [self.measure(name, known("5"))]
         request["outcomes"]["critical_failures"] = [{"event_id": "event-1", "assignment_id": name}]
         request["replications"] = [replication()]
-        request = confirmed(request)
+        request = delivered(request, only=[name])
         view(request)
         rows = planned_rows(request)
         used = {row[field] for row in rows for field in ("assignment_id", "result_id")}
@@ -2636,7 +2727,11 @@ class StatementTest(ViewCase):
         rows = {"outcomes": outcomes["rows"], "deliveries": outcomes["deliveries"],
                 "events": outcomes["events"], "critical_failures": outcomes["critical_failures"],
                 "exposure": request["exposure"], "controls": request["plan"]["controls"],
-                "comparisons": request["coverage"]["comparisons"]}
+                "comparisons": request["coverage"]["comparisons"],
+                "delivery_sets": [
+                    {"assignment_ids": sorted(row["assignment_ids"]), "set": row["set"],
+                     "expenses": sorted_rows(row["expenses"])}
+                    for row in request["delivery_sets"]]}
         return {**{group: sorted_rows(items) for group, items in rows.items()},
                 "audit": {**audit, "levels": sorted_rows(audit["levels"])}}
 
@@ -2656,7 +2751,7 @@ class StatementTest(ViewCase):
             with self.subTest(group):
                 self.assertEqual(asked.count(self.statement(request, group)), 1)
         self.assertEqual(len([item for item in asked
-                              if item.get("kind") == "economics_statement"]), 8)
+                              if item.get("kind") == "economics_statement"]), 9)
         self.assertEqual(asked.count(request["plan"]["authority"]), 1)
 
     def test_authority_is_asked_once_also_beside_repeats(self) -> None:
@@ -2704,7 +2799,7 @@ class StatementTest(ViewCase):
                 report = view(request, lambda record, answer=answer: (
                     answer if record.get("kind") == "economics_statement" else True))
 
-                self.assertEqual(len(report["diagnostics"]["evidence_flags"]), 8)
+                self.assertEqual(len(report["diagnostics"]["evidence_flags"]), 9)
                 self.assertWithheld(report, "evidence_incomplete")
 
     def test_refusal_never_takes_an_adverse_fact_away(self) -> None:
@@ -2741,6 +2836,707 @@ def confirmed_events(request: Json) -> Json:
     """Confirm a request whose harm counts are not complete. They are no recomputed value."""
     record = {**request["recomputation"]["value"], "input_digest": input_digest(request)}
     return {**request, "recomputation": known(record)}
+
+
+def two_strata() -> Json:
+    """Return a series whose last block has only a simple task, so it has a stratum of its own."""
+    plan, table = mixed_plan()
+    plans.set_blocks(plan, [
+        *(plans.task_block(number, "simple", "complex") for number in range(1, 6)),
+        plans.task_block(6, "simple")])
+    return make_request(plan, lambda row: 9, calibration=table)
+
+
+class DeliverySetTest(ViewCase):
+    """A gap of a delivery report stays with every assignment that the delivery names."""
+
+    EDITS: dict[str, tuple[Edit, list[tuple[str, str]]]] = {
+        "coverage": (without_follow_up, [("coverage", "follow_up"), ("gap", "coverage_unknown")]),
+        "gap": (without_lint, [("gap", "lint_unknown")]),
+        "conflict": (with_disputed_response, [
+            ("conflict", "response_identity"), ("coverage", "attribution"), ("coverage", "usage"),
+            ("gap", "coverage_incomplete"), ("gap", "expense_conflict")]),
+        "unpriced attempt": (with_unpriced_attempt, [
+            ("coverage", "attribution"), ("gap", "coverage_incomplete"),
+            ("gap", "coverage_unknown"), ("gap", "price_missing"),
+            ("unpriced_attempt", "attempt-2")])}
+
+    def flags(self, report: Json) -> list[str]:
+        return cast(list[str], report["diagnostics"]["evidence_flags"])
+
+    def test_complete_deliveries_give_the_same_values_as_plain_expenses(self) -> None:
+        request, expected = winning()
+
+        report = view(delivered(request))
+
+        for name in REPORT_FIELDS:
+            if name not in ("ledger", "deliveries", "input_digest"):
+                self.assertEqual(report[name], expected[name], name)
+        for name in ("rows", "arms"):
+            for found, plain in zip(report["ledger"][name], expected["ledger"][name]):
+                self.assertEqual({**found, "expense_ids": []}, {**plain, "expense_ids": []})
+        self.assertEqual(report["ledger"]["investment"], expected["ledger"]["investment"])
+        self.assertIs(report["ledger"]["complete"], True)
+        self.assertEqual(report["outcome"], "local_only")
+
+    def test_complete_deliveries_are_listed_by_their_digest(self) -> None:
+        request = delivered(winning()[0])
+
+        found = view(request)["deliveries"]
+
+        self.assertEqual(found["sets"], sorted((
+            {"input_digest": row["set"]["input_digest"], "task_id": row["set"]["task_id"],
+             "assignment_ids": row["assignment_ids"],
+             "expense_ids": [item["expense_id"] for item in row["set"]["expenses"]],
+             "complete": True, "flags": []} for row in request["delivery_sets"]),
+            key=lambda row: row["input_digest"]))
+        self.assertEqual(found["missing"], no_missing())
+        self.assertEqual(found["strata"], [
+            {"arm_id": arm, "stratum_id": "simple", "assigned": 6, "delivered": 6,
+             "incomplete": 0, "flags": []} for arm in ARMS])
+
+    def test_series_without_any_set_stays_possible_and_shows_it(self) -> None:
+        report = winning()[1]
+
+        self.assertEqual(report["outcome"], "local_only")
+        self.assertEqual(report["deliveries"], {"sets": [], "missing": no_missing(), "strata": [
+            {"arm_id": arm, "stratum_id": "simple", "assigned": 6, "delivered": 0,
+             "incomplete": 0, "flags": []} for arm in ARMS]})
+
+    def test_each_kind_of_flag_withholds_support_in_its_arm_only(self) -> None:
+        request, expected = winning()
+        for arm in (CONTROL, SHADOW, CANDIDATE):
+            name = row_of(request, arm)["assignment_id"]
+            for kind, (edit, flags) in self.EDITS.items():
+                with self.subTest(kind, arm=arm):
+                    report = view(delivered(request, {name: edit}))
+
+                    self.assertWithheld(report, "evidence_incomplete")
+                    self.assertEqual(self.flags(report), ["delivery_incomplete"])
+                    self.assertEqual(report["estimate"], expected["estimate"])
+                    shown = [{"kind": first, "name": second} for first, second in flags]
+                    self.assertEqual([row["flags"] for row in report["deliveries"]["sets"]
+                                      if not row["complete"]], [shown])
+                    self.assertEqual(report["deliveries"]["strata"], [
+                        {"arm_id": other, "stratum_id": "simple", "assigned": 6, "delivered": 6,
+                         "incomplete": int(other == arm), "flags": [
+                             {**flag, "assignments": 1} for flag in shown if other == arm]}
+                        for other in ARMS])
+
+    def test_flags_are_counted_in_every_stratum(self) -> None:
+        request = two_strata()
+        cells = {(row["arm_id"], row["block_id"], row["cell_id"]): row["assignment_id"]
+                 for row in planned_rows(request)}
+        names = [cells[CANDIDATE, "block-1", "simple"], cells[CANDIDATE, "block-1", "complex"],
+                 cells[CONTROL, "block-6", "simple"]]
+
+        report = view(delivered(request, dict.fromkeys(names, without_lint)))
+
+        flag = {"kind": "gap", "name": "lint_unknown"}
+        counts = {(CANDIDATE, "complex+simple"): 2, (CONTROL, "simple"): 1}
+        self.assertEqual(report["deliveries"]["strata"], [
+            {"arm_id": arm, "stratum_id": stratum, "assigned": size, "delivered": size,
+             "incomplete": counts.get((arm, stratum), 0),
+             "flags": [{**flag, "assignments": counts[arm, stratum]}]
+             if (arm, stratum) in counts else []}
+            for arm in ARMS for stratum, size in (("complex+simple", 10), ("simple", 1))])
+        self.assertEqual(self.flags(report), ["delivery_incomplete"])
+
+    def test_two_conflicts_of_one_kind_are_one_flag(self) -> None:
+        def twice(envelope: Json) -> None:
+            with_disputed_response(envelope)
+            envelope["responses"] += [{**item, "response_id": "resp-other"}
+                                      for item in envelope["responses"][-2:]]
+
+        request, _ = winning()
+        name = row_of(request, SHADOW)["assignment_id"]
+        given = delivered(request, {name: twice})
+        kinds = [flag["kind"] for flag in set_of(given, name)["set"]["flags"]]
+        self.assertEqual(kinds.count("conflict"), 2)
+
+        found = view(given)["deliveries"]
+
+        flags = next(row["flags"] for row in found["sets"] if not row["complete"])
+        self.assertEqual([flag["kind"] for flag in flags].count("conflict"), 1)
+        self.assertEqual({flag["assignments"] for row in found["strata"]
+                          for flag in row["flags"]}, {1})
+
+    def test_confirmed_failure_stays_beside_an_incomplete_delivery(self) -> None:
+        request, _ = winning()
+        name = row_of(request, CANDIDATE)["assignment_id"]
+        given = with_harm(delivered(request, {name: without_lint}), {CANDIDATE: [1]},
+                          "safeguard-1")
+
+        report = view(confirmed_events(given))
+
+        self.assertEqual((report["outcome"], report["failed_arms"]), ("failure", [
+            {"arm_id": CANDIDATE, "role": "candidate", "reasons": ["hard_safeguard_loss"]}]))
+        self.assertEqual(self.flags(report), ["delivery_incomplete"])
+
+    def test_delivery_of_an_unregistered_assignment_is_extra_evidence(self) -> None:
+        request, _ = winning()
+        row = {**row_of(request, SHADOW), "assignment_id": "a-stranger"}
+        for edit, flags in ((lambda envelope: None, []), (without_lint, ["delivery_incomplete"])):
+            with self.subTest(flags):
+                given = delivered(request)
+                found = set_row(delivery_set(row, "0", edit), ["a-stranger"])
+                found["expenses"][0]["allocations"] = unknown("not_recorded")
+                given["delivery_sets"].append(found)
+
+                report = view(given)
+
+                self.assertEqual(report["facts"]["evidence"]["extra_ids"], ["a-stranger"])
+                self.assertIn({"kind": "assignment", "id": "a-stranger",
+                               "reasons": ["not_registered"]}, report["exclusions"])
+                self.assertEqual(self.flags(report), [*flags, "ledger_incomplete"])
+                self.assertIn("evidence_incomplete", report["reasons"])
+                self.assertIn([], [item["assignment_ids"] for item in
+                                   report["deliveries"]["sets"]])
+
+    def repeated(self, edit: Edit = lambda envelope: None) -> tuple[Json, list[str]]:
+        """Give one delivery for an assignment and its repeat, with half of the cost for each."""
+        plan = make_plan()
+        request = make_request(plan, repeats=[repeat_request(plan)])
+        rows = [row_of(request, CANDIDATE, 1, repeated) for repeated in (False, True)]
+        names = [row["assignment_id"] for row in rows]
+        given = delivered(request)
+        given["delivery_sets"] = [row for row in given["delivery_sets"]
+                                  if not set(names) & set(row["assignment_ids"])]
+        given["delivery_sets"].append(set_row(delivery_set(rows[0], "12", edit), names))
+        return confirmed_events(given), names
+
+    def test_one_delivery_of_a_repeated_block_names_both_assignments(self) -> None:
+        given, names = self.repeated()
+        report = view(given)
+        self.assertEqual((report["outcome"], self.flags(report)), ("local_only", []))
+        self.assertIn(sorted(names), [row["assignment_ids"]
+                                      for row in report["deliveries"]["sets"]])
+
+        report = view(self.repeated(without_lint)[0])
+        self.assertWithheld(report, "evidence_incomplete")
+        self.assertEqual([(row["delivered"], row["incomplete"], [
+            flag["assignments"] for flag in row["flags"]])
+            for row in report["deliveries"]["strata"]], [(7, 0, []), (7, 0, []), (7, 2, [2])])
+
+    def test_every_assignment_with_work_needs_a_set_beside_the_first_one(self) -> None:
+        request, _ = winning()
+        names = sorted(row["assignment_id"] for row in planned_rows(request))
+        for given in (names[:1], names[1:]):
+            with self.subTest(len(given)):
+                report = view(delivered(request, only=given))
+
+                self.assertWithheld(report, "evidence_incomplete")
+                self.assertEqual(self.flags(report), ["delivery_missing"])
+                self.assertEqual(report["deliveries"]["missing"], {
+                    "expense_ids": [], "assignment_ids": sorted({*names} - {*given})})
+
+    def test_verified_nonstart_needs_no_set_and_a_refused_one_does(self) -> None:
+        request, idle = NonstartTest().request()
+        working = [row["assignment_id"] for row in planned_rows(request)
+                   if row["assignment_id"] != idle]
+        plain = view(request)
+        given = {**delivered({**request, "ledger_input": {**request["ledger_input"], "expenses": [
+            *request["ledger_input"]["expenses"], expense(f"x-{idle}", "0", idle)]}},
+            only=working), "recomputation": request["recomputation"]}
+        given["ledger_input"]["expenses"] = [
+            item for item in given["ledger_input"]["expenses"]
+            if item["expense_id"] != f"x-{idle}"]
+
+        report = view(given)
+
+        self.assertEqual(self.flags(report), [])
+        self.assertEqual(report["deliveries"]["missing"], no_missing())
+        self.assertEqual(report["reasons"], plain["reasons"])
+        refused = view(given, refusing(given["ledger_input"]["nonstarts"][0]))
+        self.assertIn("delivery_missing", self.flags(refused))
+        self.assertEqual(refused["deliveries"]["missing"]["assignment_ids"], [idle])
+
+    def test_expense_of_a_delivery_without_its_set_withholds_support(self) -> None:
+        request, _ = winning()
+        row = row_of(request, CANDIDATE)
+        found = delivery_set(row, "6", without_lint)
+        name = found["expenses"][0]["expense_id"]
+        item = next(item for item in request["ledger_input"]["expenses"]
+                    if item["expense_id"] == f"x-{row['assignment_id']}")
+        for change, place in (({}, "rows"), ({"purpose": "one_time"}, "investment"),
+                              ({"purpose": "unresolved"}, "unresolved"),
+                              ({"allocations": unknown("lost")}, "unallocated")):
+            with self.subTest(place):
+                given = copy.deepcopy(request)
+                given["ledger_input"]["expenses"].append({
+                    **item, "expense_id": name, "costs": [{**item["costs"][0], "value": "0"}],
+                    **change})
+
+                report = view(confirmed_events(given))
+
+                self.assertIn("evidence_incomplete", report["reasons"])
+                self.assertNotIn(report["outcome"], SUPPORTED)
+                self.assertIn("delivery_missing", self.flags(report))
+                self.assertEqual(report["deliveries"]["missing"],
+                                 {"expense_ids": [name], "assignment_ids": []})
+
+    def test_disputed_or_unlisted_expense_of_a_delivery_is_not_lost(self) -> None:
+        request, _ = winning()
+        row = row_of(request, CANDIDATE)
+        name = delivery_set(row, "6")["expenses"][0]["expense_id"]
+        first = expense(name, "1", row["assignment_id"])
+        cases = {"disputed": [first, expense(name, "2", row["assignment_id"])],
+                 "unlisted": [expense(name, "1", "a-stranger")]}
+        for case, items in cases.items():
+            with self.subTest(case):
+                given = copy.deepcopy(request)
+                given["ledger_input"]["expenses"] += items
+                self.assertEqual(view(given)["deliveries"]["missing"]["expense_ids"], [name])
+
+    def test_contradictory_set_is_refused_before_the_verifier(self) -> None:
+        request = delivered(winning()[0])
+        request["delivery_sets"].sort(key=lambda row: row["assignment_ids"])
+        first, second = request["delivery_sets"][:2]
+        name, other = first["assignment_ids"][0], second["assignment_ids"][0]
+        item = first["set"]["expenses"][0]
+        flag = {"kind": "gap", "name": "lint_unknown", "details": []}
+        lone = expense("x-copy", "1", name)
+        others = [row for row in planned_rows(request)
+                  if row["task_id"] != first["set"]["task_id"]]
+
+        def edited(*path: Any, value: Any) -> list[Json]:
+            return [changed(first, *path, value=value), *request["delivery_sets"][1:]]
+
+        cases: dict[str, Any] = {
+            "no list": {}, "same delivery twice": [*request["delivery_sets"], first],
+            "same delivery with other flags": [*request["delivery_sets"], {
+                **first, "set": {**first["set"], "complete": False, "flags": [flag]}}],
+            "gap in a complete set": edited("set", "flags", value=[flag]),
+            "incomplete without a gap": edited("set", "complete", value=False),
+            "no boolean": edited("set", "complete", value=1),
+            "other project": edited("set", "project_id", value="project-9"),
+            "other task": edited("set", "task_id", value="task-9"),
+            "assignment of another task": edited("assignment_ids", value=[
+                name, others[0]["assignment_id"]]),
+            "no assignment": edited("assignment_ids", value=[]),
+            "repeated assignment": edited("assignment_ids", value=[name, name]),
+            "share outside the delivery": edited(
+                "expenses", 0, "allocations", value=known([{"assignment_id": other,
+                                                            "share": "1"}])),
+            "expense without a booking": edited("expenses", value=[]),
+            "booking twice": edited("expenses", value=first["expenses"] * 2),
+            "booking of another expense": edited("expenses", 0, "expense_id", value="x-other"),
+            "amount in the booking": edited("expenses", 0, value={
+                **first["expenses"][0], "costs": item["costs"]}),
+            "other identifier": [{**first, "set": {**first["set"], "expenses": [
+                {**item, "expense_id": "x-" + "0" * 32}]}, "expenses": [
+                    {**first["expenses"][0], "expense_id": "x-" + "0" * 32}]},
+                *request["delivery_sets"][1:]]}
+        requests = {name: {**request, "delivery_sets": value} for name, value in cases.items()}
+        for case, change in (("second copy", {"expense_id": item["expense_id"]}),
+                             ("copy under another name",
+                              {"source_digest": first["set"]["input_digest"]})):
+            requests[case] = changed(request, "ledger_input", "expenses", value=[
+                *request["ledger_input"]["expenses"], {**lone, **change}])
+        verify = mock.Mock(return_value=True)
+        for case, value in requests.items():
+            with self.subTest(case), self.assertRaises(ValueError):
+                view(value, verify)
+        verify.assert_not_called()
+
+    def test_delivery_of_another_task_is_refused_for_a_repeat_too(self) -> None:
+        given, names = self.repeated()
+        repeat = max(names, key=lambda name: name not in {
+            row["assignment_id"] for row in protocol.build_register(given["plan"])["rows"]})
+        found = next(row for row in given["delivery_sets"] if names[0] in row["assignment_ids"])
+        other = next(row for row in planned_rows(given) if row["block_id"] == "block-2")
+        found["assignment_ids"] = [repeat]
+        found["set"]["task_id"] = other["task_id"]
+        found["expenses"][0]["allocations"] = known([{"assignment_id": repeat, "share": "1"}])
+        verify = mock.Mock(return_value=True)
+
+        with self.assertRaisesRegex(ValueError, "^a delivery describes another task$"):
+            view(given, verify)
+        verify.assert_not_called()
+
+    def test_malformed_set_raises_only_value_errors_before_the_verifier(self) -> None:
+        request, _ = winning()
+        name = row_of(request, SHADOW)["assignment_id"]
+        request = delivered(request, {name: with_disputed_response}, [name])
+        row = request["delivery_sets"][0]
+        strange = [None, True, -1, 1.5, 10 ** 5000, "", "\ud800", [], [None], {}, {1: 2, "a": 3},
+                   [[]], [{}], shapes.nested(), {"a"}, object()]
+        verify = mock.Mock(return_value=True)
+        for path in shapes.paths_of(row):
+            if path:
+                for value in strange:
+                    with self.subTest(path, value=type(value).__name__):
+                        try:
+                            importlib.import_module("economics_view")._check_request(
+                                {**request, "delivery_sets": [shapes.replaced(row, path, value)]},
+                                verify)
+                        except ValueError:
+                            continue
+                        # Only an empty list of details or a text of any content fits.
+                        self.assertTrue(value in ([], False, None) or "details" in path)
+        verify.assert_not_called()
+
+    def test_refused_or_unknown_cost_of_a_delivery_is_no_zero(self) -> None:
+        def unpriced(envelope: Json) -> None:
+            envelope["responses"][0]["costs"][0].update(value=None, reason="price_unverified")
+
+        request, _ = winning()
+        name = row_of(request, CANDIDATE)["assignment_id"]
+        report = view(delivered(request, {name: unpriced}))
+        self.assertGate(report, "cost_basis", "price_unverified")
+        self.assertIn("delivery_incomplete", self.flags(report))
+
+        given = delivered(request)
+        item = set_of(given, name)
+        asked: list[Json] = []
+
+        def verify(record: Json) -> bool:
+            asked.append(record)
+            return record.get("source_digest") != item["set"]["input_digest"]
+
+        self.assertGate(view(given, verify), "cost_basis", "expense_unverified")
+        self.assertIn({**item["expenses"][0], "costs": item["set"]["expenses"][0]["costs"],
+                       "source_digest": item["set"]["input_digest"]}, asked)
+
+    def test_refused_statement_about_the_sets_withholds_support(self) -> None:
+        request = delivered(winning()[0])
+
+        def verify(record: Json) -> bool:
+            return not (record.get("kind") == "economics_statement"
+                        and record["group"] == "delivery_sets")
+
+        report = view(request, verify)
+
+        self.assertWithheld(report, "evidence_incomplete")
+        self.assertEqual(self.flags(report), ["delivery_sets_unverified"])
+
+    def test_statement_and_report_do_not_depend_on_an_order(self) -> None:
+        def twice(envelope: Json) -> None:
+            with_disputed_response(envelope)
+            first = envelope["responses"][0]
+            envelope["responses"].append({**first, "response_id": "resp-2", "costs": [
+                {**first["costs"][0], "value": "0"}]})
+
+        request, names = self.repeated(twice)
+        self.assertEqual(len(set_of(request, names[0])["expenses"]), 2)
+        turned = copy.deepcopy(request)
+        turned["delivery_sets"].reverse()
+        for row in turned["delivery_sets"]:
+            row["assignment_ids"].reverse()
+            row["expenses"].reverse()
+        asked: list[list[Json]] = [[], []]
+
+        reports = [view(value, lambda record, seen=seen: seen.append(record) or True)
+                   for value, seen in zip((request, turned), asked)]
+
+        self.assertEqual(canonical(reports[0]), canonical(reports[1]))
+        found = [[item for item in seen if item.get("group") == "delivery_sets"]
+                 for seen in asked]
+        self.assertEqual(len(found[0]), 1)
+        self.assertEqual(found[0], found[1])
+        for seed in range(3):
+            mixed = PurityTest().shuffled(request, random.Random(seed))
+            self.assertEqual(canonical(view(mixed)), canonical(reports[0]))
+
+    def test_digest_of_the_input_covers_the_sets_and_not_their_times(self) -> None:
+        request, _ = winning()
+        name = row_of(request, CANDIDATE)["assignment_id"]
+        given = delivered(request)
+        moved, late = copy.deepcopy(given), copy.deepcopy(given)
+        set_of(moved, name)["expenses"][0]["observed_at"] = "2030-01-06T07:08:09Z"
+        set_of(late, name)["expenses"][0]["observed_at"] = AFTER
+        gap = delivered(request, {name: without_lint})
+
+        self.assertEqual(input_digest(moved), input_digest(given))
+        self.assertEqual(len({input_digest(value) for value in (request, given, late, gap)}), 4)
+
+    def test_view_shares_no_part_with_a_set(self) -> None:
+        request, _ = winning()
+        given = delivered(request, {row_of(request, SHADOW)["assignment_id"]: without_lint})
+        before = canonical(given)
+
+        def greedy(record: Json) -> bool:
+            for value in record.values():
+                if isinstance(value, (dict, list)):
+                    value.clear()
+            return True
+
+        report = view(given, greedy)
+
+        self.assertEqual(canonical(given), before)
+        self.assertEqual(shapes.containers(report) & shapes.containers(given), set())
+
+
+class SharedProofTest(ViewCase):
+    """One proof for two results proves neither of them."""
+
+    def shared(self, request: Json, first: Json, second: Json, kind: str) -> Json:
+        """Let the second result name the proof of the first one."""
+        request = copy.deepcopy(request)
+        covered, decisions = request["coverage"], request["ledger_input"]["decisions"]
+        if kind == "procedural":
+            records = {item["assignment_id"]: item for item in covered["records"]}
+            record = records[first["assignment_id"]]["record"]
+            records[second["assignment_id"]]["record"] = copy.deepcopy(record)
+            for item in covered["comparisons"]:
+                for arm in ("control", "candidate"):
+                    if item[f"{arm}_id"] == second["assignment_id"]:
+                        item["comparison"]["arms"][arm] = copy.deepcopy(record)
+        proof = next(item["evidence_digest"] for item in decisions
+                     if (item["result_id"], item["kind"]) == (first["result_id"], kind))
+        for item in decisions:
+            if (item["result_id"], item["kind"]) == (second["result_id"], kind):
+                item["evidence_digest"] = proof
+        return confirmed_events(request)
+
+    def refused(self, request: Json, *rows: Json) -> Json:
+        """Return the report of a verifier that accepts none of these results."""
+        results = {row["result_id"] for row in rows}
+        return view(request, lambda record: not (
+            record.get("result_id") in results and record["state"] == "accepted"))
+
+    def pairs(self) -> Iterator[tuple[str, Json, Json, Json]]:
+        request, _ = winning()
+        yield "arms", request, row_of(request, CONTROL), row_of(request, CANDIDATE)
+        yield "shadow", request, row_of(request, SHADOW), row_of(request, CONTROL)
+        plan = make_plan()
+        plan["repetitions"] = 2
+        twice = make_request(plan)
+        for arm in (CONTROL, CANDIDATE):
+            first, second = (row for row in planned_rows(twice)
+                             if (row["arm_id"], block_number(row)) == (arm, 1))
+            yield f"repetitions of {arm}", confirmed(twice), first, second
+        plan = make_plan()
+        repeated = make_request(plan, repeats=[repeat_request(plan)])
+        yield "repeat", confirmed(repeated), row_of(repeated, CANDIDATE), row_of(
+            repeated, CANDIDATE, repeated=True)
+
+    def test_shared_proof_only_takes_the_acceptance_of_both_away(self) -> None:
+        for name, request, first, second in self.pairs():
+            self.assertEqual(view(request)["outcome"], "local_only")
+            expected = self.refused(request, first, second)
+            for kind in ("technical", "procedural"):
+                with self.subTest(name, kind=kind):
+                    report = view(self.shared(request, first, second, kind))
+
+                    names = sorted(row["assignment_id"] for row in (first, second))
+                    self.assertEqual([row["assignment_id"] for row in report["ledger"]["rows"]
+                                      if not row["accepted"]], names)
+                    self.assertEqual(report["exclusions"], [
+                        {"kind": "proof", "id": item, "reasons": ["proof_shared"]}
+                        for item in names])
+                    self.assertEqual(report["diagnostics"]["evidence_flags"], sorted([
+                        *expected["diagnostics"]["evidence_flags"], "proof_shared"]))
+                    # Nothing differs from the same results without any verified proof.
+                    for part in ("estimate", "planning", "safeguards", "failed_arms", "outcome",
+                                 "component", "adoption_scope", "export_allowed", "broad_claim"):
+                        self.assertEqual(report[part], expected[part], part)
+                    for part in ("hard_losses", "critical_failures", "accepted", "losing_cells",
+                                 "sign_reversed", "evidence"):
+                        self.assertEqual(report["facts"][part], expected["facts"][part], part)
+                    self.assertIn("evidence_incomplete", report["reasons"])
+                    self.assertEqual(report["outcome"], "inconclusive")
+                    self.assertIs(report["export_allowed"], False)
+
+    def test_technical_proof_of_any_other_result_is_shared_too(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, CANDIDATE, 4)
+        record = next(item["record"]["record_digest"] for item in request["coverage"]["records"]
+                      if item["assignment_id"] == first["assignment_id"])
+        for proof in (sha(f"test {first['result_id']}"), record):
+            with self.subTest(proof):
+                given = copy.deepcopy(request)
+                for item in given["ledger_input"]["decisions"]:
+                    if (item["result_id"], item["kind"]) == (second["result_id"], "technical"):
+                        item["evidence_digest"] = proof
+                report = view(given)
+                self.assertEqual({row["id"] for row in report["exclusions"]},
+                                 {first["assignment_id"], second["assignment_id"]})
+                self.assertIn("proof_shared", report["diagnostics"]["evidence_flags"])
+
+    def test_record_that_another_result_only_names_is_shared_too(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, SHADOW)
+        given = self.shared(request, first, second, "procedural")
+        given["ledger_input"]["decisions"] = [
+            item for item in given["ledger_input"]["decisions"]
+            if item["result_id"] != second["result_id"]]
+
+        report = view(confirmed_events(given))
+
+        self.assertEqual({row["id"] for row in report["exclusions"]},
+                         {first["assignment_id"], second["assignment_id"]})
+        self.assertEqual(report["denominators"]["accepted"], 16)
+
+    def test_replaced_acceptance_still_uses_its_proof(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, CONTROL, 2)
+        old = decision_row(second, "technical", sha(f"test {first['result_id']}"))
+        for item in request["ledger_input"]["decisions"]:
+            if (item["result_id"], item["kind"]) == (second["result_id"], "technical"):
+                item["sequence"] = 2
+        request["ledger_input"]["decisions"].append(old)
+
+        report = view(confirmed_events(request))
+
+        self.assertEqual(report["denominators"]["accepted"], 16)
+        self.assertIn("proof_shared", report["diagnostics"]["evidence_flags"])
+
+    def test_one_proof_for_both_kinds_of_one_result_is_no_shared_proof(self) -> None:
+        request, expected = winning()
+        for item in request["ledger_input"]["decisions"]:
+            if item["kind"] == "technical":
+                item["evidence_digest"] = next(
+                    other["evidence_digest"] for other in request["ledger_input"]["decisions"]
+                    if (other["result_id"], other["kind"]) == (item["result_id"], "procedural"))
+
+        report = view(confirmed_events(request))
+
+        self.assertEqual((report["outcome"], report["exclusions"]), (expected["outcome"], []))
+
+    def test_rejection_with_the_same_evidence_stays_and_shares_no_proof(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CANDIDATE), row_of(request, CANDIDATE, 2)
+        proof = sha(f"test {first['result_id']}")
+        for state in ("rejected", "reopened"):
+            with self.subTest(state):
+                given = copy.deepcopy(request)
+                given["ledger_input"]["decisions"].append({
+                    **decision_row(second, "technical", proof), "state": state, "sequence": 2})
+                report = view(given)
+
+                self.assertNotIn("proof_shared", report["diagnostics"]["evidence_flags"])
+                accepted = {row["assignment_id"]: row["accepted"]
+                            for row in report["ledger"]["rows"]}
+                self.assertEqual((accepted[first["assignment_id"]],
+                                  accepted[second["assignment_id"]]), (True, False))
+
+        shared = self.shared(request, first, second, "technical")
+        shared["ledger_input"]["decisions"].append({
+            **decision_row(first, "technical", sha("defect")), "state": "reopened",
+            "sequence": 2})
+        row = next(row for row in view(shared)["ledger"]["rows"]
+                   if row["assignment_id"] == first["assignment_id"])
+        self.assertEqual(row["decisions"]["technical"]["state"], "reopened")
+
+    def test_confirmed_failure_stays_beside_a_shared_proof(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, CANDIDATE)
+        given = with_harm(self.shared(request, first, second, "procedural"), {CANDIDATE: [1]},
+                          "safeguard-1")
+        self.assertEqual(view(confirmed_events(given))["outcome"], "failure")
+
+    def test_missing_results_of_an_arm_are_no_failure_through_a_shared_proof(self) -> None:
+        request, _ = winning()
+        for arm in (CONTROL, CANDIDATE):
+            with self.subTest(arm):
+                given = copy.deepcopy(request)
+                results = {row["result_id"] for row in planned_rows(request)
+                           if row["arm_id"] == arm}
+                for item in given["ledger_input"]["decisions"]:
+                    if item["result_id"] in results and item["kind"] == "technical":
+                        item["evidence_digest"] = sha("one test")
+                report = view(given)
+                self.assertEqual((report["outcome"], report["failed_arms"]), ("inconclusive", []))
+                self.assertEqual(report["estimate"]["savings"]["value"], None)
+
+    def test_replication_with_a_shared_proof_supports_nothing(self) -> None:
+        plan = replication_plan()
+        request = confirmed(make_request(plan))
+        first, second = row_of(request, CONTROL), row_of(request, CONTROL, 2)
+        trial = view(self.shared(request, first, second, "technical"))
+        own, _ = winning()
+        item = {**replication(), "plan": known(plan), "report": known(trial)}
+
+        report = view(confirmed_events({**own, "replications": [item]}))
+
+        self.assertEqual(report["outcome"], "local_only")
+        self.assertEqual([row["state"] for row in report["portability"]["rows"]],
+                         ["incomplete"])
+
+
+class OpenHarmReplicationTest(ViewCase):
+    """An unknown count of harm makes a replication incomplete and closes no export."""
+
+    def test_trial_with_an_unknown_count_is_incomplete_beside_a_successful_one(self) -> None:
+        own, _ = winning()
+        plan = replication_plan("3")
+        for harmed in ({}, {CANDIDATE: [1]}):
+            with self.subTest(harmed):
+                request = with_harm(make_request(plan), harmed)
+                name = row_of(request, CONTROL, 2)["assignment_id"]
+                for item in request["outcomes"]["events"]:
+                    if (item["safeguard_id"], item["assignment_id"]) == ("safeguard-2", name):
+                        item["events"] = unknown("timeout")
+                trial = {**replication("3"), "plan": known(plan),
+                         "report": known(view(confirmed_events(confirmed(request))))}
+
+                report = view(confirmed_events({**own, "replications": [replication(), trial]}))
+
+                self.assertEqual([row["state"] for row in report["portability"]["rows"]],
+                                 ["successful", "incomplete"])
+                self.assertEqual((report["export_allowed"], report["export_blockers"]),
+                                 (True, []))
+
+
+class RealizedChargeTest(ViewCase):
+    """A charge with the ID of a ledger expense says the same as the ledger."""
+
+    MESSAGE = "^a realized charge contradicts the ledger$"
+
+    def request(self, **changes: Any) -> Json:
+        request, _ = winning()
+        entry = {**make_entry("x-pilot", "one_time", "4"), **changes}
+        return {**request, "realized": [
+            make_entry("benefit-1", "avoided_cost", "50", expense_ids=["x-pilot"]), entry]}
+
+    def test_equal_charge_counts(self) -> None:
+        self.assertEqual(view(self.request())["realized"]["net"], known("46"))
+
+    def test_other_amount_purpose_or_basis_is_refused_with_a_fixed_text(self) -> None:
+        verify = mock.Mock(return_value=True)
+        for changes in ({"amount": known("1")}, {"amount": known("0")}, {"kind": "recurring"},
+                        {"kind": "unresolved"}, {"basis": "basis-2"}, {"unit": "unit-2"}):
+            with self.subTest(changes), self.assertRaisesRegex(ValueError, self.MESSAGE):
+                view(self.request(**changes), verify)
+        verify.assert_not_called()
+
+    def test_known_charge_for_an_unknown_or_disputed_expense_is_refused(self) -> None:
+        request = self.request()
+        pilot = next(item for item in request["ledger_input"]["expenses"]
+                     if item["expense_id"] == "x-pilot")
+        others = [item for item in request["ledger_input"]["expenses"] if item is not pilot]
+        price = {**pilot["costs"][0], "value": None, "reason": "price_unverified"}
+        for name, items in {
+                "unknown": [{**pilot, "costs": [price]}], "absent": [{**pilot, "costs": []}],
+                "disputed": [pilot, {**pilot, "costs": [{**pilot["costs"][0],
+                                                          "value": "5"}]}]}.items():
+            with self.subTest(name):
+                self.assertRefused(changed(request, "ledger_input", "expenses",
+                                           value=[*others, *items]), self.MESSAGE)
+
+    def test_unknown_charge_only_withholds_the_net(self) -> None:
+        report = view(self.request(amount=unknown("not_measured")))
+        self.assertEqual(report["realized"]["net"], unknown("amount_unknown"))
+
+    def test_avoided_cost_or_charge_with_another_name_is_not_compared(self) -> None:
+        request, _ = winning()
+        entries = [make_entry("x-pilot", "avoided_cost", "50"),
+                   make_entry("later-cost", "recurring", "1")]
+        self.assertEqual(view({**request, "realized": entries})["realized"]["net"], known("49"))
+
+    def test_charge_is_compared_with_the_expense_of_a_delivery(self) -> None:
+        request = delivered(winning()[0])
+        item = request["delivery_sets"][0]["set"]["expenses"][0]
+        amount = item["costs"][0]["value"]
+        for value in (amount, "77"):
+            entry = make_entry(item["expense_id"], "recurring", value)
+            given = {**request, "realized": [entry]}
+            with self.subTest(value):
+                if value == amount:
+                    self.assertEqual(view(given)["realized"]["charged"], known(amount))
+                else:
+                    self.assertRefused(given, self.MESSAGE)
 
 
 class ReleaseTest(ViewCase):
@@ -3929,6 +4725,10 @@ OPEN_TROUBLED_FIELDS = (
         "required_approvals", "rework", "unassisted_completion")))
 
 
+# Deliveries and proofs whose content no other part of a report shows
+OPEN_DELIVERY_FIELDS = ("deliveries.sets.*.input_digest",)
+
+
 class FinishedReportTest(ViewCase):
     def check(self, report: Any) -> Any:
         return golden.validate_savings_view(report)
@@ -3949,6 +4749,9 @@ class FinishedReportTest(ViewCase):
         yield "unknown costs", view(base, refusing(base["ledger_input"]["expenses"][0]))
         yield "nothing verified", view(base, lambda record: False)
         base["ledger_input"].update(expenses=[], decisions=[])
+        for name, edits in (("complete deliveries", {}), ("incomplete delivery", {
+                row_of(base, CANDIDATE)["assignment_id"]: with_disputed_response})):
+            yield name, view(delivered(make_request(), edits))
         base.update(exposure=[], realized=[], history=[], channel=unknown("failed"),
                     outcomes={"rows": [], "deliveries": [], "events": [], "critical_failures": []},
                     coverage={"records": [], "comparisons": []})
@@ -4360,6 +5163,169 @@ class FinishedReportTest(ViewCase):
         accepted = self.unnoticed(view(troubled_request()))
 
         self.assertEqual(sorted(accepted - set(OPEN_FIELDS)), sorted(OPEN_TROUBLED_FIELDS))
+
+    def delivered_report(self) -> Json:
+        """Report deliveries of which one has a gap and one result has none."""
+        request, _ = winning()
+        rows = sorted(row["assignment_id"] for row in planned_rows(request))
+        return view(delivered(request, {rows[0]: with_disputed_response}, rows[:-1]))
+
+    def test_report_that_hides_a_gap_of_a_delivery_is_refused(self) -> None:
+        report = self.delivered_report()
+        found, flags = report["deliveries"], report["diagnostics"]["evidence_flags"]
+        self.assertEqual(flags, ["delivery_incomplete", "delivery_missing"])
+        sets, strata = found["sets"], found["strata"]
+        index = next(number for number, row in enumerate(sets) if not row["complete"])
+        place = next(number for number, row in enumerate(strata) if row["incomplete"])
+        root, gap = ("deliveries", "sets", index), sets[index]["flags"]
+        names = report["ledger"]["rows"][-1]["assignment_id"]
+        flagged = ("diagnostics", "evidence_flags")
+        differs = "the deliveries contradict their sets"
+        for name, message, changes in (
+                ("no flags in the set", "a delivery contradicts its flags", {
+                    (*root, "flags"): []}),
+                ("complete set", "a flag contradicts the records", {(*root, "complete"): True}),
+                ("complete set without its evidence flag", "a delivery contradicts its flags", {
+                    (*root, "complete"): True, flagged: ["delivery_missing"]}),
+                ("clean set", "a flag contradicts the records", {
+                    (*root, "flags"): [], (*root, "complete"): True}),
+                ("one flag less", differs, {(*root, "flags"): gap[1:]}),
+                ("flags in another order", "a delivery contradicts its flags", {
+                    (*root, "flags"): gap[::-1]}),
+                ("no evidence flag", "a flag contradicts the records", {
+                    flagged: ["delivery_missing"]}),
+                ("no missing flag", "a flag contradicts the records", {
+                    flagged: ["delivery_incomplete"]}),
+                ("clean stratum", differs, {
+                    ("deliveries", "strata", place): {**strata[place], "incomplete": 0,
+                                                      "flags": []}}),
+                ("no stratum", differs, {("deliveries", "strata"): strata[1:]}),
+                ("no missing assignment", "a flag contradicts the records", {
+                    ("deliveries", "missing", "assignment_ids"): []}),
+                ("other missing assignment", differs, {
+                    ("deliveries", "missing", "assignment_ids"): [
+                        report["ledger"]["rows"][0]["assignment_id"]]}),
+                ("set removed", differs, {
+                    ("deliveries", "sets"): [row for row in sets if row is not sets[index]],
+                    flagged: ["delivery_missing"]}),
+                ("set removed beside its flag", "a flag contradicts the records", {
+                    ("deliveries", "sets"): [row for row in sets if row is not sets[index]]}),
+                ("set twice", "a repeated delivery", {("deliveries", "sets"): [sets[0], *sets]}),
+                ("other order", "a repeated delivery", {("deliveries", "sets"): sets[::-1]}),
+                ("other task", "a delivery has another assignment", {
+                    (*root, "task_id"): "task-9"}),
+                ("unknown assignment", "a delivery has another assignment", {
+                    (*root, "assignment_ids"): ["a-stranger"]}),
+                ("assignment without its cost", "a delivery has another assignment", {
+                    (*root, "assignment_ids"): [names]}),
+                ("no expense", differs, {(*root, "expense_ids"): []}),
+                ("expense outside the ledger", "a delivery has another expense", {
+                    (*root, "expense_ids"): [*sets[index]["expense_ids"], "x-" + "f" * 32]}),
+                ("expense of another kind", "a delivery has another expense", {
+                    (*root, "expense_ids"): [*sets[index]["expense_ids"], "x-pilot"]})):
+            with self.subTest(name):
+                value = report
+                for path, new in changes.items():
+                    value = changed(value, *path, value=new)
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    self.check(value)
+
+    def test_expense_of_another_assignment_of_the_task_is_refused(self) -> None:
+        request = delivered(winning()[0])
+        report = view(request)
+        sets = report["deliveries"]["sets"]
+        first, second = [number for number, row in enumerate(sets)
+                         if row["task_id"] == sets[0]["task_id"]][:2]
+        value = changed(report, "deliveries", "sets", first, "assignment_ids",
+                        value=sets[second]["assignment_ids"])
+        value = changed(value, "deliveries", "sets", second, "assignment_ids",
+                        value=sets[first]["assignment_ids"])
+        with self.assertRaisesRegex(ValueError, "^a delivery has another assignment$"):
+            self.check(value)
+
+    def test_flag_that_no_delivery_has_is_refused(self) -> None:
+        request, _ = winning()
+        name = row_of(request, SHADOW)["assignment_id"]
+        text = canonical(view(delivered(request, {name: without_lint})))
+        self.assertEqual(text.count(b'"lint_unknown"'), 2)
+        self.check(json.loads(text.replace(b'"lint_unknown"', b'"lint_unstable"')))
+        self.assertInvalid(json.loads(text.replace(b'"lint_unknown"', b'"lint_other"')))
+
+    def test_one_time_cost_of_a_delivery_belongs_to_an_arm_of_it(self) -> None:
+        request, _ = winning()
+        given = delivered(request)
+        row, other = (set_of(given, row_of(request, arm)["assignment_id"])
+                      for arm in (SHADOW, CONTROL))
+        envelope_row = row_of(request, SHADOW)
+
+        def setup(envelope: Json) -> None:
+            envelope["responses"].append({**envelope["responses"][0], "response_id": "setup"})
+
+        found = delivery_set(envelope_row, "0", setup)
+        row.update(set_row(found, row["assignment_ids"]))
+        name = next(item["expense_id"] for item in found["expenses"]
+                    if item["reference"]["response_id"] == "setup")
+        next(item for item in row["expenses"] if item["expense_id"] == name)[
+            "purpose"] = "one_time"
+        report = view(given)
+        sets = report["deliveries"]["sets"]
+        first, second = (next(number for number, item in enumerate(sets) if item["input_digest"]
+                              == value["set"]["input_digest"]) for value in (row, other))
+        self.assertIn(name, sets[first]["expense_ids"])
+        moved = changed(report, "deliveries", "sets", first, "expense_ids", value=[
+            item for item in sets[first]["expense_ids"] if item != name])
+        moved = changed(moved, "deliveries", "sets", second, "expense_ids", value=sorted([
+            *sets[second]["expense_ids"], name]))
+        with self.assertRaisesRegex(ValueError, "^a delivery has another assignment$"):
+            self.check(moved)
+
+    def test_report_that_hides_a_shared_proof_is_refused(self) -> None:
+        request, _ = winning()
+        first, second = row_of(request, CONTROL), row_of(request, CANDIDATE)
+        report = view(SharedProofTest().shared(request, first, second, "technical"))
+        clean = winning()[1]
+        rows = clean["ledger"]["rows"]
+        proof = ("decisions", "technical", "evidence")
+        flags = [name for name in report["diagnostics"]["evidence_flags"]
+                 if name != "proof_shared"]
+        for name, value, message, changes in (
+                ("no flag", report, "a flag contradicts the records", {
+                    ("diagnostics", "evidence_flags"): flags}),
+                ("no exclusion", report, "a flag contradicts the records", {("exclusions",): []}),
+                ("one exclusion", report, "a shared proof of one result", {
+                    ("exclusions",): report["exclusions"][:1]}),
+                ("other reason", report, "an exclusion with another reason", {
+                    ("exclusions", 0, "reasons"): ["revision_unknown"]}),
+                ("as coverage", report, "an exclusion with another reason", {
+                    ("exclusions", 0, "kind"): "coverage"}),
+                ("accepted", clean, "an accepted result without its proof", {
+                    ("exclusions",): [{"kind": "proof", "id": row["assignment_id"],
+                                       "reasons": ["proof_shared"]} for row in rows[:2]],
+                    ("diagnostics", "evidence_flags"): ["proof_shared"],
+                    ("facts", "evidence", "complete"): False}),
+                ("same proof", clean, "one proof for two results", {
+                    ("ledger", "rows", 1, *proof): rows[0]["decisions"]["technical"][
+                        "evidence"]}),
+                ("proof of the other kind", clean, "one proof for two results", {
+                    ("ledger", "rows", 1, *proof): rows[0]["decisions"]["procedural"][
+                        "evidence"]})):
+            with self.subTest(name):
+                for path, new in changes.items():
+                    value = changed(value, *path, value=new)
+                with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                    self.check({**value, **decision.decide(value["facts"])})
+
+    def test_every_changed_leaf_of_the_deliveries_is_refused_or_named_as_open(self) -> None:
+        report = self.delivered_report()
+        self.check(report)
+        accepted = set()
+        for path in shapes.paths_of(report["deliveries"]):
+            value = functools.reduce(lambda item, step: item[step], path, report["deliveries"])
+            for other in other_values(value):
+                if self.is_accepted(shapes.replaced(report, ("deliveries", *path), other)):
+                    accepted.add(".".join(["deliveries", *("*" if type(step) is int else step
+                                                           for step in path)]))
+        self.assertEqual(sorted(accepted), sorted(OPEN_DELIVERY_FIELDS))
 
     def test_noise_names_the_first_of_two_faults_and_the_report_stays_valid(self) -> None:
         plan = make_plan("calibration", blocks=2)
@@ -5954,6 +6920,18 @@ class GuideTest(CommandCase):
             with self.subTest(words):
                 self.assertIn(words, text)
 
+    def test_guide_names_what_the_records_of_a_delivery_cannot_show(self) -> None:
+        text = " ".join(self.text.split())
+        for words in ("`delivery_sets`", "`delivery_incomplete`", "`delivery_missing`",
+                      "`proof_shared`", "Without any set all expenses are taken as stated",
+                      "gaps of their deliveries included", "under another ID and source",
+                      "recorded rejection", "becomes `inconclusive`",
+                      "a realized charge contradicts the ledger",
+                      "Evidence inside it that is older than the frozen plan is not seen"):
+            with self.subTest(words):
+                self.assertIn(words, text)
+        self.assertRegex(text, r"harmed blocks[^.]*unknown count[^.]*as stated")
+
     def test_guide_lists_the_bound_and_the_free_choices_of_a_replication(self) -> None:
         part = self.text.split("\n## Replications\n")[-1].split("\n## ")[0]
         self.assertIn("**Bound.**", part)
@@ -5976,6 +6954,10 @@ class GuideTest(CommandCase):
                       "family of this series in its own history"):
             with self.subTest(words):
                 self.assertIn(words, text)
+        self.assertRegex(text, r"Of two[^.]*otherwise successful[^.]*conflict with no other[^.]*"
+                               r"lowest `replication_id` counts")
+        self.assertRegex(text, r"unknown count of harm[^.]*incomplete[^.]*"
+                               r"does not close the export")
         self.assertRegex(text, r"Compare [^.]*forecast[^.]*reserve[^.]*adverse cases[^.]*before")
 
     def test_guide_is_linked_from_the_manuals(self) -> None:

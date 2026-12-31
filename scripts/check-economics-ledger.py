@@ -1945,5 +1945,152 @@ class DeliveryTest(LedgerCase):
                             ledger.delivery_expenses(*pair)
 
 
+def delivery_row(envelope: Json | None = None, *names: str) -> Json:
+    """Book a finished delivery for some assignments with equal shares."""
+    envelope, names = envelope or make_envelope(), names or ("a1", "a2")
+    found = ledger.delivery_expenses(envelope, report_of(envelope))
+    return {"assignment_ids": list(names), "set": found, "expenses": [
+        {"expense_id": item["expense_id"], "purpose": "recurring", "category": "execution",
+         "allocations": shares(**{name: f"1/{len(names)}" if len(names) > 1 else "1"
+                                  for name in names}),
+         "observed_at": EARLY} for item in found["expenses"]]}
+
+
+class DeliveryRowTest(LedgerCase):
+    """The ledger takes the amounts of a delivery only from its finished set."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("expenses_of_delivery", "is_delivery_expense"):
+            if not hasattr(ledger, name):
+                self.fail(f"scripts/economics_ledger.py has no {name}")
+
+    def assertRowRefused(self, row: Any) -> None:
+        with self.assertRaises(ValueError):
+            ledger.expenses_of_delivery(row)
+
+    def test_booked_expenses_have_the_costs_and_the_digest_of_the_set(self) -> None:
+        row = delivery_row()
+
+        found = ledger.expenses_of_delivery(row)
+
+        costs = {item["expense_id"]: item["costs"] for item in row["set"]["expenses"]}
+        self.assertEqual(len(found), 3)
+        self.assertEqual(sorted(found, key=canonical), sorted((
+            {**item, "costs": costs[item["expense_id"]],
+             "source_digest": row["set"]["input_digest"]} for item in row["expenses"]),
+            key=canonical))
+        view = self.build(make_input(found, accepted("a1", "a2")))
+        self.assertEqual(sorted(arm(view, "a")["expense_ids"]), sorted(costs))
+
+    def test_booked_expenses_share_no_part_with_the_row(self) -> None:
+        row = delivery_row()
+        before = copy.deepcopy(row)
+        for item in ledger.expenses_of_delivery(row):
+            item["costs"][0]["value"] = "99"
+            item["allocations"]["value"].clear()
+        self.assertEqual(row, before)
+
+    def test_identifier_of_a_delivery_expense_is_recognized(self) -> None:
+        for item in delivery_row()["set"]["expenses"]:
+            self.assertIs(ledger.is_delivery_expense(item["expense_id"]), True)
+        for name in ("x-pilot", "x-" + "0" * 31, "x-" + "0" * 33, "x-" + "A" * 32,
+                     "y-" + "0" * 32, "x-" + "0" * 32 + "\n", "max-" + "0" * 32):
+            with self.subTest(name):
+                self.assertIs(ledger.is_delivery_expense(name), False)
+
+    def test_every_random_set_can_be_booked(self) -> None:
+        source, complete = random.Random(11), set()
+        for _ in range(60):
+            row = delivery_row(random_envelope(source))
+            complete.add(row["set"]["complete"])
+            self.assertEqual(len(ledger.expenses_of_delivery(row)), len(row["expenses"]))
+        self.assertIn(False, complete)
+        self.assertTrue(ledger.expenses_of_delivery(delivery_row(complete_envelope(), "a1")))
+
+    def test_row_that_is_no_finished_set_is_refused(self) -> None:
+        envelope = make_envelope()
+        envelope["responses"].append(dict(envelope["responses"][0], costs=[cost("9")]))
+        row = delivery_row(envelope)
+        flags = row["set"]["flags"]
+        numbers = {flag["kind"]: number for number, flag in reversed(list(enumerate(flags)))}
+        self.assertLessEqual({"coverage", "gap", "conflict"}, set(numbers))
+        conflict = ("set", "flags", numbers["conflict"])
+        cases: dict[str, tuple[tuple[Any, ...], Any]] = {
+            "version": (("set", "schema_version"), 2), "kind": (("set", "kind"), "delivery"),
+            "project": (("set", "project_id"), ""), "task": (("set", "task_id"), None),
+            "digest": (("set", "input_digest"), "0"),
+            "complete with flags": (("set", "complete"), True),
+            "incomplete without flags": (("set", "flags"), []),
+            "kind of an expense": (("set", "expenses", 0, "kind"), "invoice"),
+            "field of the reference": (("set", "expenses", 0, "reference", "extra"), "1"),
+            "value of the reference": (("set", "expenses", 0, "reference"), {}),
+            "no attempt": (("set", "expenses", 0, "attempt_ids"), []),
+            "attempt twice": (("set", "expenses", 0, "attempt_ids"), ["a", "a"]),
+            "negative cost": (("set", "expenses", 0, "costs", 0, "value"), "-1"),
+            "identifier": (("set", "expenses", 0, "expense_id"), "x-" + "0" * 32),
+            "expense twice": (("set", "expenses"), [
+                *row["set"]["expenses"], row["set"]["expenses"][0]]),
+            "kind of a flag": (("set", "flags", 0, "kind"), "warning"),
+            "name of a coverage flag": (("set", "flags", numbers["coverage"], "name"), "other"),
+            "name of a gap": (("set", "flags", numbers["gap"], "name"), "usage"),
+            "name of a conflict": ((*conflict, "name"), "lint_unknown"),
+            "reason of a flag": (("set", "flags", numbers["coverage"], "details"), [{}]),
+            "text of a flag": (("set", "flags", numbers["gap"], "details"), "text"),
+            "claim": ((*conflict, "details"), [{"kind": "response"}]),
+            "no claim": ((*conflict, "details"), []),
+            "kind of a claim": ((*conflict, "details", 0, "kind"), "aggregate"),
+            "reference of a claim": ((*conflict, "details", 0, "reference"), {}),
+            "attempts of a claim": ((*conflict, "details", 0, "attempt_ids"), []),
+            "attempt of a claim": ((*conflict, "details", 0, "attempt_ids"), ["a b"]),
+            "cost of a claim": ((*conflict, "details", 0, "costs"), [{}]),
+            "time": (("expenses", 0, "observed_at"), "yesterday"),
+            "purpose": (("expenses", 0, "purpose"), "other"),
+            "category": (("expenses", 0, "category"), "")}
+        ledger.expenses_of_delivery(row)
+        for name, (path, value) in cases.items():
+            with self.subTest(name):
+                self.assertRowRefused(replaced(row, path, value))
+        plain = {"kind": "unpriced_attempt", "name": "attempt-1", "details": []}
+        for flag in ({**plain, "name": "a b"}, {**plain, "details": ["attempt-1"]},
+                     {**plain, "extra": 1}):
+            with self.subTest(flag):
+                self.assertRowRefused(replaced(row, ("set", "flags"), [flag]))
+        ledger.expenses_of_delivery(replaced(row, ("set", "flags"), [plain]))
+
+    def test_set_without_an_expense_still_needs_its_digest_and_an_assignment(self) -> None:
+        row = delivery_row(make_envelope(responses=[], subtotals=[], shared_expenses=[]))
+        self.assertEqual(ledger.expenses_of_delivery(row), [])
+        self.assertRowRefused(replaced(row, ("set", "input_digest"), "0"))
+        self.assertRowRefused(replaced(row, ("assignment_ids",), []))
+
+    def test_conflict_of_an_attempt_with_or_without_a_parent_is_a_flag(self) -> None:
+        envelope = make_envelope()
+        envelope["observed_attempts"][1]["parent_attempt_id"] = "attempt-1"
+        row = delivery_row(envelope)
+        claims = next(flag["details"] for flag in row["set"]["flags"]
+                      if (flag["kind"], flag["name"]) == ("conflict", "attempt_identity"))
+        self.assertEqual({"parent_attempt_id" in claim["reference"] for claim in claims},
+                         {True, False})
+        self.assertEqual(len(ledger.expenses_of_delivery(row)), 3)
+
+    def test_deep_or_strange_value_raises_only_a_value_error(self) -> None:
+        deep: list[Any] = []
+        for _ in range(5000):
+            deep = [deep]
+        for value in (None, [], "row", deep, {"assignment_ids": deep}, {1: 2}):
+            with self.subTest(type(value).__name__):
+                self.assertRowRefused(value)
+        row = delivery_row()
+        for path, _ in list(paths(row)):
+            for value in (deep, {"a"}, object(), 1.5, "\ud800"):
+                if path:
+                    with self.subTest(path, value=type(value).__name__):
+                        # A copy of the deep value would end in the test and not in the ledger.
+                        changed = copy.deepcopy(row)
+                        container_of(changed, path)[path[-1]] = value
+                        self.assertRowRefused(changed)
+
+
 if __name__ == "__main__":
     unittest.main()
