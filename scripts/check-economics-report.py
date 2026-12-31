@@ -5723,6 +5723,44 @@ class SharedEvidenceTest(ViewCase):
                                   report["export_allowed"]),
                                  ("eligible_for_owner_review", "central", True))
 
+    def test_bill_that_two_trials_share_is_not_compared(self) -> None:
+        def with_bill(envelope: Json) -> None:
+            """Pay a part of the delivery with a bill of the same name in every trial."""
+            response, attempt = envelope["responses"][0], envelope["observed_attempts"][0]
+            cost = response["costs"][0]
+            envelope["shared_expenses"] = [{
+                "expense_id": "one-bill", "costs": [{**cost, "value": "1"}],
+                "coverage": [{"attempt_id": attempt["attempt_id"], "share": "1"}]}]
+            cost["value"] = str(int(cost["value"]) - 1)
+
+        trials = []
+        for name in "23":
+            base = confirmed(make_request(replication_plan(name)))
+            row = row_of(base, CONTROL)["assignment_id"]
+            request = delivered(base, {row: with_bill})
+            self.assertEqual(set_of(request, row)["set"]["flags"], [])
+            self.assertEqual({item["kind"] for item in set_of(request, row)["set"]["expenses"]},
+                             {"response", "shared_expense"})
+            trials.append(finished_trial(name, request))
+        report, rows = self.judged(*trials)
+        self.assertEqual((rows, report["adoption_scope"]), ([("successful", [])] * 2, "central"))
+
+    def test_response_under_another_provider_scope_is_not_seen_as_shared(self) -> None:
+        def scoped(scope: str) -> Edit:
+            return lambda envelope: envelope["responses"][0].update(
+                response_id="resp-one", provider_scope=scope)
+
+        for scopes, state in ((("scope-1", "scope-1"), "excluded"),
+                              (("scope-1", "scope-2"), "successful")):
+            trials = []
+            for name, scope in zip("23", scopes):
+                base = confirmed(make_request(replication_plan(name)))
+                row = row_of(base, CONTROL)["assignment_id"]
+                trials.append(finished_trial(name, delivered(base, {row: scoped(scope)})))
+            with self.subTest(scopes):
+                self.assertEqual([row[0] for row in self.judged(*trials)[1]],
+                                 ["successful", state])
+
     def test_failure_of_a_trial_with_shared_evidence_still_counts(self) -> None:
         proof = winning()[0]["ledger_input"]["decisions"][0]["evidence_digest"]
         request = with_harm(self.with_proof(self.own("2"), proof), {CANDIDATE: [1]})
@@ -5781,6 +5819,160 @@ def harmed_in(request: Json, harmed: Mapping[tuple[str, str], Iterable[int]],
         if item["safeguard_id"] == safeguard and item["assignment_id"] in names:
             item["events"] = known(1) if count is None else count
     return request
+
+
+def empty_cell_series() -> Iterator[tuple[str, str, Json]]:
+    """Build a series of every unit and form of strata in which one cell has no task."""
+    for unit, empty in itertools.product(("task", "team", "project"), ("simple", "complex")):
+        used = "complex" if empty == "simple" else "simple"
+        plan, table = mixed_plan()
+        blocks = [plans.task_block(number, used) if unit == "task" else plans.team_block(number)
+                  for number in range(1, 7)]
+        for number, block in enumerate(blocks, 1):
+            for item in block["units"] if unit != "task" else ():
+                item["tasks"] = [plans.make_task(f"task-{number}-{index}", used)
+                                 for index in range(2)]
+            block["unit"] = unit
+        plans.set_blocks(plan, blocks)
+        yield f"{unit} without {empty}", empty, make_request(plan, cell_costs, calibration=table)
+    # The other two cells share four blocks, and one of them has two more.
+    plan, table = mixed_plan("4/5")
+    plan["cells"].append(plans.make_cell("rare", "0.1"))
+    stratum = "complex+rare+simple"
+    table.update(weights={**table["weights"], "rare": "0.1"}, minimum_blocks={stratum: 2})
+    for block in table["blocks"]:
+        block["stratum_id"] = stratum
+        block["rows"] += [{**row, "cell_id": "rare"} for row in block["rows"]
+                          if row["cell_id"] == "simple"]
+    plan["statistics"]["calibration_digest"] = calibration_digest(table)
+    plan["economics"]["adverse"][2]["value"] = {"simple": "1/2", "complex": "1/4", "rare": "1/4"}
+    plans.set_blocks(plan, [*(plans.task_block(number, "simple", "complex")
+                              for number in range(1, 5)),
+                            *(plans.task_block(number, "simple") for number in range(5, 7))])
+    yield "two strata without a third cell", "rare", make_request(
+        plan, cell_costs, calibration=table)
+
+
+class EmptyCellTest(ViewCase):
+    """A plan can hold a cell without any task. Its rates are undefined and support nothing."""
+
+    REASON = "cell_unassigned"
+
+    def rates(self, report: Json) -> Iterator[tuple[tuple[Any, ...], Json]]:
+        """Return the rates of every arm and of each of its cells with their places."""
+        place = ("safeguards", "outcomes", "arms")
+        for number, arm in enumerate(report["safeguards"]["outcomes"]["arms"]):
+            yield (*place, number, "rates"), arm["rates"]
+            for index, cell in enumerate(arm["cells"]):
+                yield (*place, number, "cells", index, "rates"), cell["rates"]
+
+    def test_series_gets_a_finished_report_that_supports_nothing(self) -> None:
+        count = 0
+        for name, empty, request in empty_cell_series():
+            for given in (request, delivered(request)):
+                with self.subTest(name, sets=bool(given["delivery_sets"])):
+                    report = view(given)
+                    self.assertIs(golden.validate_savings_view(report), report)
+                    self.assertEqual((report["outcome"], report["broad_claim"],
+                                      report["export_allowed"], report["adoption_scope"]),
+                                     ("inconclusive", "withheld", False, "none"))
+                    self.assertIn("safeguard_unknown", report["reasons"])
+                    self.assertIn(empty, report["facts"]["losing_cells"])
+                    self.assertEqual(report["estimate"]["savings"], unknown(self.REASON))
+                    arms = report["safeguards"]["outcomes"]["arms"]
+                    self.assertEqual([arm["arm_id"] for arm in arms], list(ARMS))
+                    for arm in arms:
+                        self.assertEqual({rate["reason"] for rate in arm["rates"].values()},
+                                         {self.REASON})
+                        for cell in arm["cells"]:
+                            self.assertEqual(cell["assigned"] == 0, cell["cell_id"] == empty)
+                            self.assertEqual({rate["reason"] == self.REASON
+                                              for rate in cell["rates"].values()},
+                                             {cell["cell_id"] == empty})
+                    count += 1
+        self.assertEqual(count, 14)
+
+    def test_proven_failure_of_every_arm_keeps_its_report(self) -> None:
+        for name, _, request in empty_cell_series():
+            for arm, role in zip(ARMS, ("control", "shadow", "candidate")):
+                with self.subTest(name, arm=arm):
+                    given = copy.deepcopy(request)
+                    given["outcomes"]["critical_failures"].append({
+                        "event_id": "event-1",
+                        "assignment_id": row_of(given, arm)["assignment_id"]})
+                    report = view(given)
+                    self.assertEqual(report["outcome"], "failure")
+                    self.assertEqual(report["failed_arms"], [
+                        {"arm_id": arm, "role": role, "reasons": ["critical_failure"]}])
+
+    def test_unknown_measure_beside_an_empty_cell_keeps_the_first_reason(self) -> None:
+        _, _, request = next(empty_cell_series())
+        for number, row in enumerate(request["outcomes"]["rows"]):
+            row["rework"] = unknown("timeout") if number % 2 else row["rework"]
+        report = view(request)
+        arms = report["safeguards"]["outcomes"]["arms"]
+        self.assertEqual({arm["rates"]["rework"]["reason"] for arm in arms}, {self.REASON})
+        self.assertIn("measure_unknown", {cell["rates"]["rework"]["reason"]
+                                          for arm in arms for cell in arm["cells"]})
+        request["outcomes"]["rows"] = []
+        self.assertIn("evidence_incomplete", view(request)["reasons"])
+
+    def test_reason_belongs_to_exactly_the_cells_without_a_task(self) -> None:
+        _, _, request = next(empty_cell_series())
+        empty = view(request)
+        full = view(harmed_in(HarmByCellTest().series(), {}))
+        for report in (empty, full):
+            for place, rates in self.rates(report):
+                for name, rate in rates.items():
+                    is_empty = rate["reason"] == self.REASON
+                    others = [unknown(reason) for reason in (
+                        "measure_unknown", "no_started_assignments", "no_seeded_defects",
+                        self.REASON)] + [known("1"), known("0")]
+                    for other in others:
+                        if other == rate or (other["reason"] != self.REASON and not is_empty):
+                            continue
+                        with self.subTest(place=place, name=name, other=other):
+                            with self.assertRaises(ValueError):
+                                golden.validate_savings_view(
+                                    changed(report, *place, name, value=other))
+
+    def test_reason_of_an_empty_cell_is_refused_as_a_whole_and_with_its_arm(self) -> None:
+        """Change a rate in a cell with tasks together with that of its arm."""
+        report = view(harmed_in(HarmByCellTest().series(), {}))
+        place = ("safeguards", "outcomes", "arms", 1)
+        for path in ((*place, "rates", "rework"), (*place, "cells", 0, "rates", "rework")):
+            report = changed(report, *path, value=unknown(self.REASON))
+        with self.assertRaisesRegex(ValueError, "^a rate has another reason$"):
+            golden.validate_savings_view(report)
+
+    def test_empty_cell_with_another_reason_is_refused_with_its_arm(self) -> None:
+        _, _, request = next(empty_cell_series())
+        base = view(request)
+        place = ("safeguards", "outcomes", "arms", 2)
+        for name, reason in (("rework", "measure_unknown"), ("mean_elapsed_ms", "measure_unknown"),
+                             ("mean_elapsed_ms", "no_started_assignments"),
+                             ("defect_detection", "no_seeded_defects")):
+            report = base
+            cells = base["safeguards"]["outcomes"]["arms"][2]["cells"]
+            number = next(index for index, cell in enumerate(cells) if not cell["assigned"])
+            for path in ((*place, "rates", name), (*place, "cells", number, "rates", name)):
+                report = changed(report, *path, value=unknown(reason))
+            with self.subTest(name, reason=reason):
+                with self.assertRaisesRegex(ValueError, "^a rate has another reason$"):
+                    golden.validate_savings_view(report)
+
+    def test_odd_leaf_of_such_a_report_raises_only_a_value_error(self) -> None:
+        *_, (_, _, request) = empty_cell_series()
+        report = view(request)
+        refused = 0
+        for path in shapes.paths_of(report["safeguards"]):
+            for other in (None, 0, 1, "0", [], {}, unknown(self.REASON), known("0")):
+                value = shapes.replaced(report, ("safeguards", *path), other)
+                try:
+                    golden.validate_savings_view(value)
+                except ValueError:
+                    refused += 1
+        self.assertGreater(refused, 500)
 
 
 def cell_costs(row: Json) -> int:
@@ -5955,11 +6147,15 @@ class HarmByCellTest(ViewCase):
                 seen.add(tuple(sorted(losing)))
         self.assertGreaterEqual(len(seen), 3)
 
-    def test_plan_with_a_cell_without_any_task_is_refused_with_a_value_error(self) -> None:
+    def test_plan_with_a_cell_without_any_task_compares_the_harm_of_the_others(self) -> None:
         plan, table = mixed_plan()
         plans.set_blocks(plan, [plans.task_block(number, self.SIMPLE) for number in range(1, 7)])
-        self.assertRefused(harmed_in(make_request(plan, cell_costs, calibration=table),
-                                     {(CANDIDATE, self.SIMPLE): [1]}))
+        report = view(harmed_in(make_request(plan, cell_costs, calibration=table),
+                                {(CANDIDATE, self.SIMPLE): [1]}))
+        harm = report["safeguards"]["harm"]
+        self.assertEqual(harm["losing_cells"], [self.SIMPLE])
+        self.assertEqual(harm["safeguards"][1]["arms"][2]["cells"][0],
+                         {"cell_id": self.COMPLEX, "blocks": 0, "harmed": 0, "unknown": 0})
 
     def test_unknown_block_of_an_arm_needs_an_unknown_block_in_a_cell(self) -> None:
         request = harmed_in(self.series(), {
@@ -6445,6 +6641,22 @@ class OperationTest(CommandCase):
             self.assertEqual(done.returncode, 0, msg=done.stderr)
         self.assertEqual(digests(), before)
         self.assertEqual(list(self.saved()), [self.name_of()])
+
+
+class EmptyCellCommandTest(CommandCase):
+    def test_series_with_a_cell_without_any_task_is_saved_with_its_failure(self) -> None:
+        for number, (name, _, request) in enumerate(empty_cell_series()):
+            with self.subTest(name):
+                self.reports = self.base / f"reports-{number}"
+                self.reports.mkdir(mode=0o700)
+                request["outcomes"]["critical_failures"].append({
+                    "event_id": "event-1",
+                    "assignment_id": row_of(request, CANDIDATE)["assignment_id"]})
+                answer = self.evaluate(request)
+                self.assertEqual(answer.code, 0, answer.note)
+                report = self.revision()["report"]
+                self.assertEqual((report["outcome"], report["failed_arms"][0]["arm_id"]),
+                                 ("failure", CANDIDATE))
 
 
 class RefusedInputTest(CommandCase):
@@ -7756,11 +7968,23 @@ class GuideTest(CommandCase):
         self.assertRegex(text, r"share a project, an authority, a family or a piece of evidence")
         limits = " ".join(self.text.split("\n## Limits\n")[-1].split("\n## ")[0].split())
         self.assertRegex(limits, r"response[^.]*aggregate[^.]*not (seen|recognized)")
+        module = " ".join((importlib.import_module("economics_view").__doc__ or "").split())
+        rule = " ".join((importlib.import_module("economics_decision").__doc__ or "").split())
+        for shown in (text, module, rule):
+            self.assertRegex(shown, r"proofs, coverage records, delivery reports and provider "
+                                    r"responses")
+            self.assertRegex(shown, r"bill[^.]*is not compared")
+        for shown in (limits, module):
+            self.assertRegex(shown, r"`provider_scope`")
+            self.assertRegex(shown, r"proof file must name its project")
 
     def test_guide_describes_harm_by_cell(self) -> None:
         text = " ".join(self.text.split())
         self.assertRegex(text, r"in each cell[^.]*`losing_cells`[^.]*broad claim")
         self.assertRegex(text, r"block[^.]*several cells[^.]*cell of the assignment")
+        self.assertRegex(text, r"cell without any task[^.]*`cell_unassigned`")
+        module = " ".join((importlib.import_module("economics_view").__doc__ or "").split())
+        self.assertIn("The comparison of harm is also made in each cell", module)
 
     def test_guide_says_that_a_finished_report_proves_no_absent_flag(self) -> None:
         text = " ".join(self.text.split())
