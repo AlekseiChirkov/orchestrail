@@ -3290,13 +3290,145 @@ class ReopenedTests(DisputeTests):
         self.refused("propose", "stale_revision", **self.key("finding-1"),
                      hypothesis={**self.kept["hypothesis"], "revision": 2})
 
-    def test_only_a_vanished_finding_gets_a_hypothesis_without_a_budget(self) -> None:
+    def repeated(self, revision: int = 2, **changes: Any) -> Json:
+        return {**self.kept["hypothesis"], "revision": revision, **changes}
+
+    def spend_budget(self) -> None:
+        """Lower the limit to what the first trial has spent."""
+        self.policy["trial_budget"] = make_budget(3, revision=2)
+
+    def test_success_of_an_earlier_input_waits_for_the_latest_one(self) -> None:
+        for name, value, counted in (
+                ("named", "6", (["finding-1"], [])),
+                ("vanished", "10", (["event"], [("finding_not_repeated", "finding-1")]))):
+            with self.subTest(name):
+                self.at_stage("settled")
+                self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+                self.assertEqual(self.counted(), (["finding-1"], []))
+                self.next_input(observation(value=value))
+                answer = self.do("summarize", **self.scope(scope_id="scope-2"))
+                self.assertEqual((answer["status"], answer["reasons"]),
+                                 ("refused", ["input_not_decided"]))
+                self.assertEqual(answer["result"]["withheld"], [{
+                    "reason": "input_not_decided", "task_id": "task-1",
+                    "references": [event_name()]}])
+                self.assertEqual(answer["result"]["undecided"], [
+                    {"event_id": event_name(), "finding_ids": counted[0]}])
+                self.conclude(counted[0][0], input_revision=2)
+                self.assertEqual(self.counted(), counted)
+
+    def test_only_a_success_waits_for_the_latest_input(self) -> None:
         self.at_stage("started")
+        self.settle()
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+        self.next_input()
+        self.assertEqual(self.counted(), (["finding-1"], []))
+        self.at_stage("settled")
+        self.conclude()
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.assertEqual(self.conclude()["decision"]["status"], "missing_data")
+        self.next_input()
+        self.assertEqual(self.counted(), (["finding-1"], []))
+
+    def test_opened_finding_takes_its_last_hypothesis_again_without_a_budget(self) -> None:
+        for name, vanishes in (("named", False), ("vanished", True)):
+            for budget in ("spent", "missing"):
+                with self.subTest(name, budget=budget):
+                    self.at_stage("started")
+                    self.conclude()
+                    if vanishes:
+                        self.vanish()
+                    self.settle()
+                    self.spend_budget()
+                    if budget == "missing":
+                        self.policy["trial_budget"] = None
+                    self.done("propose", **self.key("finding-1"), hypothesis=self.repeated())
+                    self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+                    self.assertEqual(self.gaps(), [])
+                    self.refused("propose", "stale_revision" if vanishes else {
+                        "spent": "no_distinguishing_test", "missing": "budget_missing"}[budget],
+                        **self.key("finding-1"), hypothesis=self.repeated(3))
+
+    def test_other_hypothesis_of_an_opened_finding_needs_a_budget_or_is_refused(self) -> None:
+        changes: tuple[Json, ...] = (
+            {"forecast": "The cost halves."}, {"cap": money(4)}, {"remaining_trials": 1},
+            {"evidence_digests": [sha("later evidence")]}, {"hypothesis_id": "hypothesis-2"})
+        for vanishes, reason in ((False, "no_distinguishing_test"),
+                                 (True, "hypothesis_not_repeated")):
+            self.at_stage("started")
+            self.conclude()
+            if vanishes:
+                self.vanish()
+            self.settle()
+            self.spend_budget()
+            for change in changes:
+                with self.subTest(reason, change=change):
+                    self.refused("propose", reason, **self.key("finding-1"),
+                                 hypothesis=self.repeated(**change))
+            if vanishes:
+                self.policy["trial_budget"] = make_budget(50, revision=3)
+                self.refused("propose", reason, **self.key("finding-1"),
+                             hypothesis=self.changed())
+
+    def test_repeated_hypothesis_is_the_last_one_of_the_finding(self) -> None:
+        self.at_stage("started")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
         self.conclude()
         self.settle()
-        self.policy["trial_budget"] = make_budget(3, revision=2)
+        self.spend_budget()
         self.refused("propose", "no_distinguishing_test", **self.key("finding-1"),
-                     hypothesis={**self.kept["hypothesis"], "revision": 2})
+                     hypothesis=self.repeated(3))
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed(3))
+        self.conclude()
+        self.assertEqual(self.gaps(), [])
+
+    def test_later_hypothesis_of_another_finding_or_event_changes_nothing(self) -> None:
+        self.at_stage("cohort")
+        self.kept["intake"] = self.intake_parts(observation("finding-0"), observation())
+        self.kept["packet_digest"] = self.done("intake", **self.kept["intake"])["packet_digest"]
+        for stage in ("sealed", "disclosed", "proposed", "reserved", "started"):
+            getattr(self, f"reach_{stage}")()
+        self.conclude()
+        self.settle()
+        self.done("propose", **self.key("finding-0"), hypothesis=self.changed(1))
+        self.take_second_event()
+        self.spend_budget()
+        self.done("propose", **self.key("finding-1"), hypothesis=self.repeated())
+
+    def test_hypothesis_of_an_earlier_input_is_repeated_with_the_seal_of_the_later(self) -> None:
+        for vanishes in (False, True):
+            with self.subTest(vanishes=vanishes):
+                self.at_stage("started")
+                seal = self.next_input(observation(value="7"))
+                self.conclude(input_revision=2)
+                if vanishes:
+                    self.done("intake", **{**self.kept["intake"], "input_revision": 3,
+                                           "observations": [observation(value="10")]})
+                    self.conclude("event", input_revision=3, without_critic=True)
+                self.settle()
+                self.spend_budget()
+                key = self.key("finding-1", revision=2)
+                self.refused("propose", "hypothesis_not_repeated" if vanishes
+                             else "no_distinguishing_test", **key, hypothesis=make_hypothesis(
+                                 seal, forecast="The cost halves."))
+                self.refused("propose", "seal_differs", **key, hypothesis=self.repeated(1))
+                self.done("propose", **key, hypothesis=make_hypothesis(seal))
+                self.assertEqual(self.conclude(input_revision=2)["decision"]["status"],
+                                 "refuted")
+                self.assertEqual(self.gaps(), [])
+
+    def test_repeated_hypothesis_gives_no_right_to_a_trial(self) -> None:
+        self.at_stage("started")
+        waiting = self.trial_parts(task="another task", role="replication")
+        self.done("reserve_trial", **waiting)
+        self.conclude()
+        self.settle(amount=9)
+        self.policy["trial_budget"] = make_budget(9, revision=2)
+        self.done("propose", **self.key("finding-1"), hypothesis=self.repeated())
+        self.refused("reserve_trial", "budget_debt", "budget_exhausted", **self.trial_parts(
+            task="third task", role="replication"))
+        self.refused("start_trial", "budget_debt", "budget_exhausted",
+                     **self.start_parts(waiting))
 
     def test_only_the_reopened_finding_of_an_event_is_followed(self) -> None:
         self.at_stage("cohort")
@@ -3602,6 +3734,73 @@ class ReopenedTests(DisputeTests):
             self.assertEqual(answer["result"]["decision"]["status"], "missing_data")
             self.assertIn("authorization_differs", answer["result"]["decision"]["gaps"])
             self.assertEqual(bool(self.warnings(answer)), request != make_request("2"))
+            self.assertEqual("candidate_loss_stated" in answer["result"]["decision"]["gaps"],
+                             request != make_request("2"))
+
+    def take_second_event(self) -> Json:
+        """Bring the event of another task to a started trial of a finding with the same name."""
+        packet = self.done("intake", **self.intake_parts(task="task-2", draft_digest=None))[
+            "packet_digest"]
+        seal = make_seal(packet)
+        self.done("seal", **self.key(task="task-2"), seal=seal)
+        key = self.key("finding-1", task="task-2")
+        hypothesis = make_hypothesis(seal, forecast="The cost falls in this event too.")
+        self.done("propose", **key, hypothesis=hypothesis)
+        trial = {**self.trial_parts(hypothesis=hypothesis, task="second event"), **key}
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+        return trial
+
+    def test_summary_lists_only_the_events_of_its_scope(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        trial = self.take_second_event()
+        self.done("settle_trial", **self.settlement_parts(
+            trial, "second", request=make_request()))
+        found = self.done("summarize", **self.scope(scope_id="scope-2"))
+        self.assertEqual((found["undecided"], found["undecided_results"]), ([], []))
+        self.assertEqual([row["event_id"] for row in self.done("status")["undecided_results"]],
+                         [event_name("task-2")])
+        self.conclude(**self.key("finding-1", task="task-2"))
+        self.next_input()
+        self.assertEqual(self.do("summarize", **self.scope(scope_id="scope-2"))["reasons"],
+                         ["input_not_decided"])
+        answer = self.do("summarize", **self.scope(scope_id="scope-3", inventory=["task-2"]))
+        self.assertNotIn("input_not_decided", answer["reasons"])
+
+    def test_open_finding_of_another_event_opens_nothing_here(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        self.vanish()
+        trial = self.take_second_event()
+        self.done("settle_trial", **self.settlement_parts(
+            trial, "second", request=make_request()))
+        self.assertEqual([row["event_id"] for row in self.done("status")["undecided"]],
+                         [event_name("task-2")])
+        self.refused("propose", "stale_revision", **self.key("finding-1"),
+                     hypothesis=self.repeated())
+        self.conclude(**self.key("finding-1", task="task-2"))
+        self.refused("propose", "stale_revision", **self.key("finding-1"),
+                     hypothesis=self.kept["hypothesis"])
+        self.at_stage("settled")
+        self.conclude()
+        trial = self.take_second_event()
+        self.done("settle_trial", **self.settlement_parts(
+            trial, "second", request=make_request()))
+        self.policy["trial_budget"] = make_budget(6, revision=2)
+        self.refused("propose", "no_distinguishing_test", **self.key("finding-1"),
+                     hypothesis=self.repeated())
+
+    def test_decision_of_an_earlier_input_stops_no_trial_of_the_later_one(self) -> None:
+        self.at_stage("proposed")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.conclude()
+        hypothesis = make_hypothesis(self.next_input(observation(value="6")))
+        key = self.key("finding-1", revision=2)
+        self.done("propose", **key, hypothesis=hypothesis)
+        trial = {**self.trial_parts(hypothesis=hypothesis), **key}
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
 
     def test_ruling_ends_only_the_conflict_of_its_own_key(self) -> None:
         self.at_stage("taken")
