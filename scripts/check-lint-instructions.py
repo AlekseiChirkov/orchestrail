@@ -2296,10 +2296,19 @@ class RuleSourceMigration(unittest.TestCase):
                 '- Execution incomplete → **stop**: "Resume with `/execution <task-directory>`."\n'
                 '- With `execution: complete` and Validation incomplete → **stop**: "Resume with\n'
             )
+            review_stops = (
+                '2. Exit code 2 or `policy_missing` → **stop**: "The review policy cannot be used. Correct the file or ask its owner."\n'
+                '3. `enabled` is false in the result → **stop**: "The review is disabled. Review by hand as the guide describes."\n'
+                '4. `status` ends with 1 and names the journal → **stop**: "The review journal does not answer. Keep it unchanged and tell the owner."\n'
+                '- 3 → **stop**: "The effect of the last operation is not known. Repeat the same call with the last known head."\n'
+                '   Nothing listed → **stop**: "No event is waiting for a review."\n'
+                '   Claim refused → **stop**: "Another consumer holds this event, or it is not ready. Run the observer status."\n'
+            )
             self.assertEqual(actual_lines - expected_lines,
                              protected_lines([preflight, load_contract, legacy_summary, tier_conditions,
                                               context_pack_failure, checkpoint_stops, delivery_stops,
-                                              status_and_recovery, quick_recovery_stops, *verification_stops]),
+                                              status_and_recovery, quick_recovery_stops, review_stops,
+                                              *verification_stops]),
                              "Preserve the protected lines and only admit the verified guard, load, and status anchors")
 
     def test_isolated_deployment_installs_canonical_rules_and_omits_the_reference(self) -> None:
@@ -2438,7 +2447,7 @@ UNCHANGED_WORKFLOWS = {
     "orchestrated": ("spec-run", "deliver-spec"),
     "entry": ("spec-draft", "spec-sync", "bugfix", "onboard-legacy-project"),
     "utility": ("test-method-select", "test-method-review", "test-method-evidence", "test-method-pilot",
-                "adr-new", "context-pack", "retro", "restack", "compress-state",
+                "adr-new", "context-pack", "retro", "retro-review", "restack", "compress-state",
                 "suggest-commit-message", "suggest-commit-pr", "suggest-pr-description"),
 }
 

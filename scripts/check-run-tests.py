@@ -237,6 +237,14 @@ ADDED_UNITS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("economics-planning", "unittest", ("{python}", "-I", "scripts/check-economics-planning.py"), ()),
     ("economics-decision", "unittest", ("{python}", "-I", "scripts/check-economics-decision.py"), ()),
     ("economics-report", "unittest", ("{python}", "-I", "scripts/check-economics-report.py"), ()),
+    ("retro-triage", "unittest", ("{python}", "-I", "scripts/check-retro-triage.py"), ()),
+    ("retro-assessment", "unittest", ("{python}", "-I", "scripts/check-retro-assessment.py"), ()),
+    ("retro-trials", "unittest", ("{python}", "-I", "scripts/check-retro-trials.py"), ()),
+    ("retro-audit", "unittest", ("{python}", "-I", "scripts/check-retro-audit.py"), ()),
+    ("retro-summary", "unittest", ("{python}", "-I", "scripts/check-retro-summary.py"), ()),
+    ("retro-journal", "unittest", ("{python}", "-I", "scripts/check-retro-journal.py"), ()),
+    ("retro-review", "unittest", ("{python}", "-I", "scripts/check-retro-review.py"), ()),
+    ("retro-review-command", "unittest", ("{python}", "-I", "scripts/check-retro-review-command.py"), ()),
 )
 DEFINED_UNITS = tuple((unit_id, kind, argv, requires) for unit_id, kind, argv, requires, _ in STARTING_UNITS) \
     + ADDED_UNITS
@@ -890,6 +898,10 @@ class DeliveredDefinitionTest(unittest.TestCase):
         for unit_id, seconds in (("economics-protocol", 2), ("economics-ledger", 6),
                                  ("economics-statistics", 2), ("economics-planning", 5),
                                  ("economics-decision", 21), ("economics-report", 127)):
+            starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
+        for unit_id, seconds in (("retro-triage", 1), ("retro-assessment", 1), ("retro-trials", 3),
+                                 ("retro-audit", 1), ("retro-summary", 2), ("retro-journal", 7),
+                                 ("retro-review", 20), ("retro-review-command", 7)):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}

@@ -3903,6 +3903,37 @@ class ReopenedTests(DisputeTests):
         self.done("reconcile", **second, evidence_digest=sha("ruling"), reconciled_by="owner-1")
         self.assertEqual(self.done("status")["conflicts"], [first])
 
+    def test_critic_who_got_another_role_blocks_new_steps_until_a_way_out(self) -> None:
+        """Later roles can name the critic of a seal. An opened finding then has two ways out."""
+        for role, is_restored in itertools.product(("author", "coordinator", "experimenter"),
+                                                   (True, False)):
+            with self.subTest(role, is_restored=is_restored):
+                self.at_stage("proposed")
+                roles = make_policy(self.base)["roles"]
+                changed = {**roles, role: self.kept["seal"]["critic"]}
+                self.policy["roles"] = changed
+                self.refused("reserve_trial", "critic_not_independent", **self.trial_parts())
+
+                self.policy["roles"] = roles
+                self.at_stage("started")
+                self.conclude()
+                self.settle()
+                self.policy["roles"] = changed
+                again, key = self.repeated(), self.key("finding-1")
+                self.refused("propose", "critic_not_independent", **key, hypothesis=again)
+                waiting = [{"event_id": event_name(), "finding_ids": ["finding-1"]}]
+                self.assertEqual(self.done("status")["undecided"], waiting)
+
+                if is_restored:
+                    self.policy["roles"] = roles
+                else:
+                    seal = self.next_input()
+                    key["input_revision"], again = 2, self.repeated(1, seal_digest=content_id(seal))
+                self.done("propose", **key, hypothesis=again)
+                self.done("conclude", **key)
+                self.assertEqual(self.done("status")["undecided"], [])
+        self.assertIn("critic_not_independent", review.__doc__)
+
 
 class ClosedKeyTests(ReviewCase):
     """A closed key stays closed until its own conflict is reconciled."""
