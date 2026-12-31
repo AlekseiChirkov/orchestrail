@@ -24,9 +24,11 @@ Rules that keep a summary from saying more than its records:
 A scope stays withheld until a record outside of this part changes:
 
 - `task_missing`, `review_missing`, `acceptance_missing` and `receipt_missing` end when the named
-  record arrives. A review has to be the latest one, with a critic and for a verified closure.
+  record arrives. The last judgment of each finding in the latest input revision has to be one
+  with a critic and for a verified closure.
 - `task_unlisted` ends when the foreign record is no longer passed, because an inventory is
-  frozen. A larger scope is another one.
+  frozen. A larger scope is another one. For an event whose judgments all name no task it also
+  ends when a later judgment names a listed one.
 - `closure_unverified` for the latest closure ends when it is verified, or when a later version
   or generation is. A closure that no summary has stated can also be removed from the scope.
 - `closure_unverified` for an earlier version ends only when this version is verified, because
@@ -36,7 +38,8 @@ A scope stays withheld until a record outside of this part changes:
   closure. For an event that is not listed it ends when the closure is listed.
 - `conflict_open` ends when only one content of the record is passed. If the previous summary has
   stated the record, this has to be the stated content, and a lost record has to come back. A
-  judgment also needs the closure version with its evidence and the judgment that it names.
+  judgment also needs the closure version with its evidence and the judgment that it names. A
+  receipt for the event of another task ends it when it is no longer passed.
 - A withheld total does not hold the summary back. It ends as described above for amounts, with
   a known amount for an unknown one.
 - The highest revision has no end. It needs a new scope.
@@ -442,11 +445,15 @@ class _Review:
                 self.reasons.add(REVIEW_MISSING, task, standing.row["event_id"])
 
     def _task(self, event: str, rows: dict[str, Json]) -> str | None:
-        """Return the one task of an event, or name why there is none."""
-        names = {row["subject"]["task_id"] for row in rows.values()}
-        for name in names - self.inventory:
+        """Return the one task of an event, or name why there is none.
+
+        A judgment without a task name makes no statement about the task.
+        """
+        names = {row["subject"]["task_id"] for row in rows.values()} - {None}
+        unlisted = names - self.inventory if names else {None}
+        for name in unlisted:
             self.reasons.add(TASK_UNLISTED, name, event)
-        if names - self.inventory:
+        if unlisted:
             return None
         names |= self.closures.owners(event)
         if len(names) == 1 and _chains(rows) is not None:
@@ -497,12 +504,14 @@ class _Review:
                 self.replaced[task] += map(_replaced, chain)
 
     def _check_current(self, closure: Json, task: str, rows: dict[str, Json]) -> None:
-        """Require a verified review of the verified closure in the latest input revision.
+        """Require a verified review of the verified closure for each finding of the latest input.
 
+        Only the last judgment of a finding speaks for it. The ones before it are history.
         A later version needs no new review when an earlier summary counted the same event.
         """
         last = max(row["input_revision"] for row in rows.values())
-        latest = [row for row in rows.values() if row["input_revision"] == last]
+        latest = [chain[-1][1] for chain in _chains(rows) or ()
+                  if chain[-1][1]["input_revision"] == last]
         lowest = 1 if closure["event_id"] in self.reviewed else closure["version"]
         if not all(row["verification"] == "verified" and row["subject"]["closure"] == "verified"
                    and row["subject"]["version"] >= lowest for row in latest):
