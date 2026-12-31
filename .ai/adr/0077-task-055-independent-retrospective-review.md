@@ -116,6 +116,34 @@ Through the command a trial ends as missing data. Rejected and positive conclusi
 
 - `scripts/retro_review.py`
 
+### Decision 5: Open work holds back a summary, and saved limits only fall
+
+**What was decided**
+
+A summary of a task is refused while the latest input of one of its events has an undecided finding, while a confirmed audit miss is open, or while a notice that the registry links to the task was reviewed without it. These states are derived from the journal and are not stored. An audit miss ends with a decision after the confirmed answer, with a later input that was already judged at least as deep, or with a withdrawal.
+
+An event keeps the first task that a decision named. A link that is corrected later is shown and moves no cost. The budget of the cohort and `remaining_trials` are enforced for each new reservation. A later statement about the same hypothesis can lower the number of trials and never raise it.
+
+The reading operation `decision` returns saved decisions with their digest and says whether each one still holds. It answers null when the registry cannot tell.
+
+**Why**
+
+A saved summary must not hide a cost or a critical fact that the journal knows. A limit that its user can state again is no limit. A later consumer needs a way to read a decision without opening the private journal.
+
+**Alternatives**
+
+A visible warning beside an issued summary, which a reader of the saved record never sees. A new count of trials for each hypothesis revision, which one hypothesis could renew without end. Costs that follow a corrected link, which would change issued summaries or count a cost twice.
+
+**Consequences**
+
+Opening an event after a confirmed miss and the operation `decision` go beyond the text of the specification without contradicting it. A changed hypothesis is needed for more trials. A journal that already holds decisions of one event for two tasks gets no summary with either task. A notice that was never taken is listed by `scan` only.
+
+**Related files**
+
+- `scripts/retro_review.py`
+- `scripts/retro_review_records.py`
+- `scripts/retro_trials.py`
+
 ## Questions and Answers
 
 | Question | Answer | Impact on implementation |
