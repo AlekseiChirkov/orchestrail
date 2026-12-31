@@ -58,7 +58,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_audit.py` | (planned) Repeatable random sample of low-priority judgments with blinded packets, miss rate and cost by depth. |",
+      "after": "| `scripts/retro_audit.py` | Pure, repeatable random sample of low-priority judgments. `draw` needs a plan from before the interval, `packet` names only the case and its facts, `audit_report` returns the miss rate, the cost by depth and escalations, and `validate_report` checks a finished report. One open case withholds the rate. `scripts/check-retro-audit.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_audit.py`",
         "section": "### Layer 5 — scripts"

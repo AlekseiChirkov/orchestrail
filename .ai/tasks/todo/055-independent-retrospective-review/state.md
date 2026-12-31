@@ -182,7 +182,7 @@ The state table is complete. An equal repeated call is `unchanged`. Every other 
 - A copy with a known digest changes nothing when it arrives again, also after the confirmed row has moved on. A new differing copy opens the conflict again, and the then current row joins the copies.
 - `experiment_result` has `trial_id`, `operator`, `settings`, `commands`, `sample`, `outcomes`, `expenses`, `shared_expenses`, `request` for the economic view and `reported_digest`.
 
-**Audit.** `audit_plan` has `audit_id`, `depths` (1 and 2), `start`, `end`, `seed`, `sample_size`, `budget` and `frozen_at`. The judgment ID is the digest of event ID, input revision and finding ID, and an ordinary event uses the finding ID `event`. Draw k from 1: the index is the first 8 bytes, big-endian, of SHA-256 of the ASCII text `<seed>:audit:<audit_id>:<k>`, modulo the number of remaining IDs in ascending order. The drawn ID leaves the list. Example: seed 7, audit `audit-1`, IDs j-a to j-e and size 2 give the indices 3 of 5 and 0 of 4, thus j-d and j-a. Three IDs with size 3 give the indices 1, 0, 0. `audit_report` has `eligible`, `audited`, `missed`, `missed_critical`, `unresolved`, `miss_rate`, `cost_by_depth` and `expense_ids`. The rate is a reduced fraction or null with `audit_missing`, `audit_incomplete`, `plan_too_late`, `audit_budget_exhausted` or `no_eligible`.
+**Audit.** `audit_plan` has `audit_id`, `depths` (1 and 2), `start`, `end`, `seed`, `sample_size`, `budget` and `frozen_at`. The judgment ID is the digest of event ID, input revision and finding ID, and an ordinary event uses the finding ID `event`. Draw k from 1: the index is the first 8 bytes, big-endian, of SHA-256 of the ASCII text `<seed>:audit:<audit_id>:<k>`, modulo the number of remaining IDs in ascending order. The drawn ID leaves the list. Example: seed 7, audit `audit-1`, IDs j-a to j-e and size 2 give the indices 3 of 5 and 0 of 4, thus j-d and j-a. Three IDs with size 3 give the indices 1, 0, 0. `audit_report` has `eligible`, `audited`, `missed`, `missed_critical`, `unresolved`, `miss_rate`, `cost_by_depth` and `expense_ids`. The rate is a reduced fraction or null with `audit_missing`, `audit_incomplete`, `plan_too_late`, `audit_budget_exhausted` or `no_eligible`. A case stays open while any answer for it is deeper than its confirmed depth. It is settled when the deeper answer is withdrawn, or when it is confirmed and every confirmed answer of another depth is withdrawn. Only the latest input revision of an event inside the interval counts. The caller passes judgments of one project, every answer that was not withdrawn, and after a refused expense an empty expense list to get the escalations. An amount has at most 512 characters.
 
 **Summary.** `review_scope` has `scope_id`, `inventory`, `inventory_digest`, `closures`, `acceptance`, `managed` and `receipts`. `summarize(scope, decisions, expenses, previous)` returns `withheld` with reasons or `issued` with `review_summary`: `revision`, `predecessor`, `tasks`, `observations`, `conclusions`, `accepted`, `reopened`, `totals`, `conflicts`, `gaps` and `cause`. `review_summary` also has `scope_id`. An expense in `totals` is `{expense_id, value, counted, reason}`, where `counted` is the amount counted last. Another amount than this one is a conflict until every copy of a later call has it again. The exact shapes are in the T-05 block.
 
@@ -496,15 +496,48 @@ T-03 | Trial identity, budget and import | atomic-tests: green | atomic-executio
   branch: feat/retrospective-trial-register
   base_branch: feat/sealed-retrospective-assessment
   base_commit: c8f34e1abe3ca61f3f08cf6d39fd3f551c06aae2
-  commits: 0f3f1a5facd21cfa44e3f7dd522d065e60735d0d test: describe the register of trials and its shared budget, b1a18126476adb10e888a449345889f93b64b948 feat: keep trials, their budget and imports in one register, 9876e295a65b35fbc1ceaaff70dfadadde57d41b test: cover nesting of any depth in trial records, 83d1446a61dbcf2eda1b2dab7cacebcd7d8b90fa test: require the granted operator and pin unprotected register rules, 4bbb156e9a07d2cf964d43acd247923d810e00dc fix: accept a trial result only from its granted separate operator
+  commits: 0f3f1a5facd21cfa44e3f7dd522d065e60735d0d test: describe the register of trials and its shared budget, b1a18126476adb10e888a449345889f93b64b948 feat: keep trials, their budget and imports in one register, 9876e295a65b35fbc1ceaaff70dfadadde57d41b test: cover nesting of any depth in trial records, 83d1446a61dbcf2eda1b2dab7cacebcd7d8b90fa test: require the granted operator and pin unprotected register rules, 4bbb156e9a07d2cf964d43acd247923d810e00dc fix: accept a trial result only from its granted separate operator, d670d93a7432a36baf77be7b7afde8de8f68fb58 chore: update task records
   pr: none
 
-T-04 | Repeatable audit of low-priority judgments | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
-  last_action: planned
+T-04 | Repeatable audit of low-priority judgments | atomic-tests: green | atomic-execution: complete | atomic-validation: complete
+  last_action: validated — all three criteria met, repeatable draw, blinded packet, miss rate withheld for every open or doubtful case
   target_files: scripts/retro_audit.py, scripts/check-retro-audit.py
   blocker: none
   notes: difficulty 3 of 5. Short arithmetic, but a rate from an incomplete audit would be false comfort.
+         tdd: unit, contract — 54 tests, AC coverage 3/3
+         tdd: red digest — AC-10 → ReportTests.test_complete_audit_gives_a_reduced_rate_and_the_cost_of_each_depth, test_rate_is_exact_at_both_ends_and_for_one_case, test_every_pair_of_depths_is_a_miss_only_when_the_new_one_is_higher, CostTests; AC-18 → DrawTests.test_worked_example_draws_two_of_five, ReportTests.test_two_of_five_with_one_missed_critical_signal, test_replay_gives_the_same_cases_and_adds_no_expense, test_critical_indication_is_escalated_while_the_audit_is_incomplete; interface:audit-sample → DrawTests, PopulationTests, PacketTests, IndependenceTests, FinishedReportTests, ReportTests (missing, incomplete, late, exhausted, none eligible); edge → ShapeTests
+         tdd: red run — python3 -I -B scripts/check-retro-audit.py, 54 of 54 tests fail with "has no function", suite sha256 0f1d3c630c769db0d5b22bcfbd48ba1e04193f7b4f2431b06156cc4ccd1fa748
+         tdd: green — python3 -I -B scripts/check-retro-audit.py, 56 of 56 pass on Python 3.13 and 3.12. The 54 frozen tests are unchanged. Two tests were added after mutants of the report check survived (report without a rate, sums with many digits). 64 of 64 mutants are detected.
+         interface: draw(plan, judgments, now) is withheld with interval_open until the interval has ended.
+         interface: a packet holds only audit_id, case and facts_digest. The caller ensures that the facts behind the digest do not reveal the earlier judgment.
+         interface: a case is settled only by a known depth, a confirmation_digest, an independent reviewer and the matching packet digest. Different confirmed answers leave it unresolved.
+         interface: every answer of depth 5 for a drawn case escalates, with confirmed false when it does not count. Only a counting one is a miss.
+         interface: costs are grouped by the original depth in the basis and unit of the budget, with no_cases, expense_conflict, expense_unknown or expense_missing for null. An unknown expense keeps the rate, and only the known amounts decide the budget check.
+         open for T-07: confirmation_digest is a statement of the caller and no verifier is asked here, so the operations decide who may supply it.
+         open for T-07: an expense belongs to one case. One session cost for two cases needs two expense IDs, otherwise it is an expense_conflict.
+         architecture: change returned as a proposed delta, not applied.
+         validation: important — interface:audit-sample not met: a case with a confirmed answer of depth 1 and an unconfirmed or unusable answer of depth 5 is counted as audited. The report gives the rate 0/1 and no trace of the possible critical miss, while the same call escalates it with confirmed false.
+         validation: optional — the report check accepts one audited case with a cost at two depths, and an exhausted budget without an open case or an expense.
+         validation: optional — six test gaps found by surviving mutants, among them the confirmed flag of an escalation, differing copies of an expense for one case and a deeply nested stored draw.
+         validation: suite 56 of 56 on Python 3.13 and 3.12, the 54 frozen tests are byte-equal in the red commit apart from the two recorded additions, own draw and own report model without a difference.
+         verification: review T-04 check none — unavailable
+         repair: tests first — python3 -I -B scripts/check-retro-audit.py, 5 of 67 tests failed for the changed behaviour, the others add coverage. Then 67 of 67 pass on Python 3.13 and 3.12.
+         tdd: test amended — test_sum_with_very_many_digits_is_exact_and_passes_the_check — amounts are now limited to 512 characters, so the two addends have 512 instead of more than 600. The sum is still longer than the limit.
+         interface: a case stays unresolved while any answer for it is deeper than the confirmed depth, whatever its confirmation, reviewer or packet. It is settled when the deeper answer is withdrawn, or when it is confirmed and every confirmed answer of another depth is withdrawn.
+         interface: only the latest input revision of an event inside the interval is eligible.
+         for T-07: pass judgments of one project only, keep the record of a withdrawn answer, and call again with an empty expense list when an expense is refused.
+         validation: recheck — the earlier important finding and the two forged reports are repaired. Suite 67 of 67 on Python 3.13 and 3.12, 57 of 57 mutants detected, own models of draw, population and report without a difference.
+         validation: important — false statement in the module docstring and in the interface note above: confirming a deeper answer does not settle a case that also has a confirmed lower answer. The case stays unresolved until the lower one is withdrawn. The behaviour follows the contract, only the text is wrong.
+         validation: optional — the docstring does not say that a finding judged only under an older input revision leaves the population without a trace in the report.
+         verification: review T-04 check none — unavailable
+         validation: second recheck — both open text findings are corrected. Only the docstring and one extended test changed. Suite 67 of 67 on Python 3.13, own models without a difference.
+         verification: review T-04 check none — unavailable
   notes: context-packet: implementer none — unavailable
+  branch: feat/low-priority-review-audit
+  base_branch: feat/retrospective-trial-register
+  base_commit: d670d93a7432a36baf77be7b7afde8de8f68fb58
+  commits: 4586d0dbae652046562ac47da4cf2dace9814179 test: describe the repeatable audit of low-priority judgments, 138199dd8685ec82cd1450674c270346d4cd7c89 feat: draw and report a repeatable audit of low-priority judgments, bfb43c3abbf6b52b7f36db4d925b2b869bc57508 test: cover contradictory audit reports and very long sums, 5ff99a96b2d632cf78f09b0c53ccae4b1384c48c test: expect a deeper doubt to keep an audit case open, f8d5711f51d34427018d97cd76de1ccd79a15954 fix: withhold the miss rate while a deeper answer is open, 96b718c0f140396665303b7818a80aa0c20878e5 test: cover two confirmed answers of different depth, 64172fcf7f6a6662881efe36c3e989d7e136a701 docs: state exactly when an audit case is settled
+  pr: none
 
 T-05 | Summary of a complete scope | atomic-tests: not-started | atomic-execution: not-started | atomic-validation: not-started
   last_action: planned
