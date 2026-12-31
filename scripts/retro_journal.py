@@ -170,6 +170,10 @@ class Journal:
 
         The expected head null means an empty journal. An equal retry is accepted with every
         head that the chain knows, because its caller may not have seen the first answer.
+
+        With the expected head null, an empty directory in place of the journal looks like a new
+        journal, so the first record is saved again as `appended`. A caller that already has a
+        head passes it and gets `stale_head`.
         """
         candidate = {"schema_version": 1, "kind": "journal_record", "sequence": 1,
                      "previous": expected_head, "record_kind": record_kind, "key": key,
