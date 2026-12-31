@@ -46,7 +46,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_trials.py` | (planned) Trial identity, one shared budget with holds, grant checks, import and export of register rows and check of returned results. It runs no trial. |",
+      "after": "| `scripts/retro_trials.py` | Pure register of trials. `admit_trial`, `start_trial`, `release_trial`, `mark_unresolved`, `settle_trial` and `reconcile_trial` change one row by a fixed state table or withhold with reasons. `import_rows` and `export_rows` keep the ten row fields and all known copies, and `check_result` judges a result of the granted separate operator with a recomputation of the caller. The trial ID ignores the IDs of working copies. `scripts/check-retro-trials.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_trials.py`",
         "section": "### Layer 5 — scripts"
