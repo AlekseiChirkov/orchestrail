@@ -51,15 +51,28 @@ stated loss.
 A repeated hypothesis gives no new reservation. An own one needs the budget, and each one needs
 every check that the present nature of the finding asks for. A trial that is already reserved,
 and whose start the decision had refused, can start again within its own hold and with a checked
-grant. A trial that was reserved for an earlier input never starts, whatever has changed since.
+grant. A trial that was reserved for an earlier input never starts here, whatever has changed
+since.
 
 After another register has taken over, only that one reserves and starts trials. `reserve_trial`
-then accepts its imported row while the row is still reserved here, with the same plan and cap and
-with all checks of an own reservation. The record holds nothing, counts nothing and leaves the
-row as it is, so it needs no room in the budget. Without it no conclusion counts the trial. The
-trial never starts here. An equal repeat is `unchanged`, and other content is a conflict.
-The journal proves that seal and hypothesis were saved before the row was accepted here. When
-the trial really began is a statement of the other register.
+then accepts its imported row while the row is still reserved here, with the same plan and cap.
+Signal, safe case, seal, hypothesis, grant, roles, open decision and single original are checked
+as for an own reservation. Another trial in conflict, an open debt and a spent budget do not
+refuse it, because it admits nothing: the record holds nothing, counts nothing and leaves the
+row as it is. Without it no conclusion counts the trial.
+
+An accepted trial never starts here. The other register alone watches its start: a present
+signal, an open decision, a valid grant and the safe case. If it starts the trial after a later
+input or a decision, nothing here prevents that, and the result can still count. The journal
+proves that seal and hypothesis were saved before the row was accepted here. When the trial
+really began is a statement of the other register.
+
+The saved grant of an accepted trial cannot be renewed here. A result under a renewed grant with
+the same operator counts. If the other register lets another operator run the trial, the
+decision stays `missing_data` with `grant_mismatch`. While the row is still reserved, valid
+other content, such as another grant, role or project, is a conflict and closes the event until
+the owner rules. So the final grant has to be settled before the acceptance, and the acceptance
+before the start.
 
 Limits, because the records cannot show it:
 
@@ -670,15 +683,23 @@ def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: A
 
 
 def _accept_reservation(call: Call, body: Json, seal: Json, claim: Json, fields: Json) -> Json:
-    """Save the reservation of an imported trial. Without `rows` it leaves the register alone."""
+    """Save the reservation of an imported trial. Without `rows` it leaves the register alone.
+
+    While the row still fits, an equal repeat can only fail by what has changed since, so it is
+    answered like the repeat of an own reservation.
+    """
     answer = trials.accept_reservation(call.records.trials(), **claim)
-    refuse(answer["status"] == "withheld", *answer["reasons"])
-    row = answer["row"]
-    is_new = call.records.last("trial_reservation", row["trial_id"]) is None
-    if is_new and fields["role"] == "original":
-        results.require_single_original(call, body, fields["finding_id"], fields["plan"], seal)
+    row, reasons = answer["row"], answer["reasons"]
+    saved = call.records.last("trial_reservation", row["trial_id"])
+    if (saved is not None and saved.body["request"] == fields["request"]
+            and row["state"] == "reserved" and trials.PLAN_MISMATCH not in reasons):
+        _require_authority(call, fields["grant"], claim["signal"]["current"])
+    else:
+        refuse(answer["status"] == "withheld", *reasons)
+        if saved is None and fields["role"] == "original":
+            results.require_single_original(call, body, fields["finding_id"], fields["plan"], seal)
     _save(call, "trial_reservation", row["trial_id"], fields["event_id"], **fields)
-    return {"row": row, "debt": answer["debt"]}
+    return {"row": row, "debt": None}  # A reserved row has spent nothing.
 
 
 def _require_start(call: Call, body: Json, reserved: Saved, grant: Json) -> None:
