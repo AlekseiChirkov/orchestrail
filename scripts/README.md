@@ -53,6 +53,24 @@ root from the parent of `scripts/`, unless `ORCHESTRAIL_HOME` selects another ch
 | `check-retro-events.py` | Standalone offline suite for the event registry, its leases and its recovery. |
 | `check-retro-sweep.py` | Standalone offline suite for the assignment sweep in `delivery_closure.py`. |
 | `check-retro-observer.py` | Standalone offline suite for the observer pass, the hints, the optional workflow steps and the guide. Run it with `python3 -I scripts/check-retro-observer.py`. |
+| `retro_triage.py` | Pure depth table of a review, and routing of repeated notices. No command line. |
+| `retro_assessment.py` | Pure facts packet, seal, hypothesis and ordered conclusion table of a review. No command line. |
+| `retro_trials.py` | Pure trial register with one shared budget, import and check of returned results. No command line. |
+| `retro_audit.py` | Pure plan, repeatable draw and report for an audit of low depths. No command line. |
+| `retro_summary.py` | Pure linked summary of one complete scope. No command line. |
+| `retro_journal.py` | Private chain of immutable review records. No command line. |
+| `retro_review.py` | The guarded operations of a review over its journal. No command line. |
+| `retro_review_records.py` | Policy, foreign records, folded journal and guards of the operations. No command line. |
+| `retro_review_results.py` | Losses, recomputation and decisions of the operations. No command line. |
+| `retro-review.py` | Optional private command that runs one operation of a review. It confirms no trial. Exit codes: 0 finished, 1 gap or refusal, 2 invalid input, 3 unknown effect, 4 finished with an escalation. See [the guide](../docs/RETROSPECTIVE-REVIEW.md). |
+| `check-retro-triage.py` | Standalone offline suite for the depth table and the notices. |
+| `check-retro-assessment.py` | Standalone offline suite for seal, hypothesis and conclusion. |
+| `check-retro-trials.py` | Standalone offline suite for the trial register. |
+| `check-retro-audit.py` | Standalone offline suite for the audit. |
+| `check-retro-summary.py` | Standalone offline suite for the summary. |
+| `check-retro-journal.py` | Standalone offline suite for the review journal. |
+| `check-retro-review.py` | Standalone offline suite for the guarded operations. |
+| `check-retro-review-command.py` | Standalone offline suite for the command, the workflow and the guide of the review. |
 | `workflow-economics.py` | Optional private command for one frozen economic plan. `plan` prints its register, `size` finds the sample size, and `evaluate` prints the savings report and saves linked revisions with `--reports`. It confirms only the authority of the plan and can never confirm a saving. Exit codes: 0 finished record, 2 refused input, 3 unknown effect. See [Workflow economics](../docs/WORKFLOW-ECONOMICS.md). |
 | `economics_protocol.py` | Pure validation of the frozen plan, its register, its digest and the single repeat of a block. No command line of its own. |
 | `economics_ledger.py` | Pure expense ledger of a series, with cost states, nonstarts and late charges. No command line of its own. |

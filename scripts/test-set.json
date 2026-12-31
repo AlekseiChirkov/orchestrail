@@ -2095,6 +2095,206 @@
         "home": "inherit"
       },
       "provisional": true
+    },
+    {
+      "id": "retro-triage",
+      "kind": "unittest",
+      "source": "scripts/check-retro-triage.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-triage.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-assessment",
+      "kind": "unittest",
+      "source": "scripts/check-retro-assessment.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-assessment.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-trials",
+      "kind": "unittest",
+      "source": "scripts/check-retro-trials.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-trials.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 3,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-audit",
+      "kind": "unittest",
+      "source": "scripts/check-retro-audit.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-audit.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 1,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-summary",
+      "kind": "unittest",
+      "source": "scripts/check-retro-summary.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-summary.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 2,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-journal",
+      "kind": "unittest",
+      "source": "scripts/check-retro-journal.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-journal.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 7,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-review",
+      "kind": "unittest",
+      "source": "scripts/check-retro-review.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-review.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 25,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
+    },
+    {
+      "id": "retro-review-command",
+      "kind": "unittest",
+      "source": "scripts/check-retro-review-command.py",
+      "argv": [
+        "{python}",
+        "-I",
+        "scripts/check-retro-review-command.py"
+      ],
+      "requires": [],
+      "success_exit_codes": [
+        0
+      ],
+      "slots": 1,
+      "exclusive": false,
+      "resources": [],
+      "memory_mib": 96,
+      "expected_seconds": 9,
+      "timeout_seconds": 600,
+      "shards": 1,
+      "isolation": {
+        "home": "inherit"
+      },
+      "provisional": true
     }
   ],
   "excluded": [

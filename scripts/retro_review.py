@@ -57,6 +57,9 @@ Limits, because the records cannot show it:
 
 - The names of workers, and who calls an operation, are statements.
 - That nobody knew an outcome before its cohort, plan or forecast was recorded.
+- If the policy later names the critic of a seal as author, coordinator or experimenter,
+  `reserve_trial` and `propose` refuse with `critic_not_independent`. An opened finding stays
+  listed until the roles are restored or a new input with another critic names it.
 - A row that came from another register is never started here. Two registers that both reserved
   the same trial themselves can each start it, unless the first one is taken over in order.
 - A confirmed older reserved copy can bring back a released trial.

@@ -181,7 +181,7 @@ the Python and infrastructure standards only with the `python-fastapi` profile.
 │   ├── bugfix.md                    governed defect path — reproduce → RED → fix → record
 │   ├── adr-new.md                   write an ADR when the decision is made, not at task end
 │   ├── context-pack.md              build one verified context pack from .ai/
-│   ├── retro.md                     analyse the run log; report what to change in the workflows
+│   ├── retro.md                     analyse the run log; report what to change in the workflows (retro-review.md: independent review of one finish)
 │   ├── spec-run.md                  orchestrator — spec → stacked branches → PRs
 │   ├── restack.md                   replay the stack after a merge
 │   ├── validation-classify-fixes.md         validation step 4a — fix branch grouping
@@ -621,6 +621,10 @@ See the [command reference](reference/commands.md) for invocations, callers, rea
 The [harness matrix](harness-matrix.md) records which behaviours each adapter supports.
 
 `/compress-state` preserves protected sections and required empty fields. Default target: `.ai/memory/state.md`.
+
+`/retro-review --policy <file>` reviews one verified finish or notice of the observer. It is
+optional, needs an enabled private policy and permits nothing. See
+[the review guide](RETROSPECTIVE-REVIEW.md).
 
 
 Invoke `/deliver-spec` once to authorize the whole task workflow, including PR
@@ -1107,6 +1111,7 @@ See the [pipeline reference](PIPELINE.md) for phase order, status definitions an
 ### `workflows/`
 
 See the [command reference](reference/commands.md) for phase order and invocation syntax.
+`retro-review.md` holds the optional `/retro-review`, described in [the review guide](RETROSPECTIVE-REVIEW.md).
 
 ### `templates/`
 

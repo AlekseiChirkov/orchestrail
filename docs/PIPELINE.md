@@ -189,7 +189,7 @@ has loaded context. Their Guards detect completed work before overwrite.
 | Context-bounded delivery | `/spec-run`, `/restack` |
 | Autonomous end-to-end delivery | `/deliver-spec <spec-path> [--base <branch>]` with the session's existing GitHub permissions |
 | Entry points | `/spec-draft`, `/bugfix`, `/onboard-legacy-project` |
-| Knowledge utilities | `/context-pack`, `/compress-state`, `/adr-new`, `/spec-sync`, `/retro` |
+| Knowledge utilities | `/context-pack`, `/compress-state`, `/adr-new`, `/spec-sync`, `/retro`, `/retro-review` |
 | Suggested delivery text | `/suggest-commit-message`, `/suggest-pr-description`, `/suggest-commit-pr` |
 
 `/discovery-select-model <path-to-atomic-description | task-directory> [--refresh]`
@@ -246,6 +246,9 @@ receipts, fallback and worktree handling. `/retro` is the only run-log reader an
 recommends workflow changes without applying them. Its optional `--delivery` mode
 reports the cost and acceptance of one closed delivery under signed authority. See
 [delivery reports](USAGE-TELEMETRY.md#delivery-reports).
+`/retro-review` reviews one verified finish or notice under a private policy, with a critic who
+judges the facts before the draft. It never opens the run log and starts no trial. See
+[the review guide](RETROSPECTIVE-REVIEW.md).
 
 ## Full Cycle Example
 
