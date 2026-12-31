@@ -34,7 +34,7 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_assessment.py` | (planned) Redacted facts packet, checks of a sealed critic judgment and of a hypothesis with a rival, and the ordered conclusion table. |",
+      "after": "| `scripts/retro_assessment.py` | Redacted facts packet, checks of a sealed critic judgment, disclosure, rebuttal and a hypothesis with a rival, test selection, support of general claims and the ordered conclusion table. It grants nothing. `scripts/check-retro-assessment.py` is its standalone suite. |",
       "anchor": {
         "key": "`scripts/retro_assessment.py`",
         "section": "### Layer 5 — scripts"

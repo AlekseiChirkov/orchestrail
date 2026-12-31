@@ -3,7 +3,7 @@
 | ID | Name | Key Steps (summary) | Depends On | Status | Model (Claude) |
 |----|------|---------------------|------------|--------| --- |
 | T-01 | Review depth and triage of notices | validate cohort and input → place each value → apply the depth table → name gaps and action → route notices | — | reviewed | @session-default |
-| T-02 | Sealed assessment, rival predictions and conclusion | build the facts packet → validate the seal → validate the hypothesis → select the cheapest distinguishing test → check general claims → conclude | — | in-progress | @session-default |
+| T-02 | Sealed assessment, rival predictions and conclusion | build the facts packet → validate the seal → validate the hypothesis → select the cheapest distinguishing test → check general claims → conclude | — | reviewed | @session-default |
 | T-03 | Trial identity, budget and import | derive the identity → check isolation and grant → admit within the budget → start, release or mark unresolved → settle with evidence → import and reconcile → check results | — | in-progress | @session-default |
 | T-04 | Repeatable audit of low-priority judgments | validate the plan → list eligible judgments → draw without replacement → build blinded packets → compare → report | — | in-progress | @session-default |
 | T-05 | Summary of a complete scope | validate the scope → prove completeness → keep the latest assessments → count once → link the revision | — | in-progress | @session-default |
