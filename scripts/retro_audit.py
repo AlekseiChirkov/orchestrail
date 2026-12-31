@@ -8,17 +8,20 @@ a replay gives the same cases. A malformed input raises `ValueError`.
 A case counts only with a known depth, a confirmation, an independent reviewer and the
 digest of exactly the packet of this case. Every other case is unresolved, and one
 unresolved case withholds the miss rate. A case also stays unresolved while any answer for
-it is deeper than the confirmed depth, whether or not that answer counts. Only the
-withdrawal or the confirmation of the deeper answer settles it. An answer of the critical
-depth is returned for escalation in any state of the audit, because an escalation is only a
-warning.
+it is deeper than the confirmed depth, whether or not that answer counts. It is settled when
+the deeper answer is withdrawn, or when it is confirmed and every confirmed answer of another
+depth is withdrawn. An answer of the critical depth is returned for escalation in any state
+of the audit, because an escalation is only a warning.
 
 A malformed expense raises `ValueError` like any other malformed input, also beside a
 critical answer. The caller then calls `audit_report` again with an empty list of expenses
 to get the escalations.
 
 Only the latest input revision of an event inside the interval counts. An event that was
-ordinary at first and became a finding later is therefore one judgment and not two.
+ordinary at first and became a finding later is therefore one judgment and not two. A finding
+judged only under an older input revision drops out of the population without a trace in the
+report, as soon as another finding of its event is judged under a newer revision inside the
+interval.
 
 Limits, because the records cannot show it:
 
