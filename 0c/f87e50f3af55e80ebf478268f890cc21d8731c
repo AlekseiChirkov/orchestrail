@@ -1,0 +1,23 @@
+docs/WORKFLOW-ECONOMICS.md
+  s_63be9490b4856b::t_d23d71b05c9473 507-511,559-573,600-603,612-614,621-622
+scripts/economics_decision.py
+  s_63be9490b4856b::t_0801301e0fd056 20-24,37-38,137,403,407,481-483,539-544,569
+scripts/economics_view.py
+  s_63be9490b4856b::t_dbbab9c10ba0b0 51-62,110-112,122-124,126,151-154,447-463,505-506,516,519-521,525-526,534-536,1102,1271-1272,1275-1277,1279-1281,1284-1287,1344-1346,1351,1478-1479,1577,1579-1580,1836,1838-1840,2045-2060,2117-2118,2124-2129,2148-2149,2160-2174,2582-2583,2829,2840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0cf87e50f3af55e80ebf478268f890cc21d8731c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
