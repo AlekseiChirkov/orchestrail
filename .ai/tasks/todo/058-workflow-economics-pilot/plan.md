@@ -11,7 +11,7 @@
 | T-07 | Private command, guidance and registration | reject arguments first → read private input → check authority → build and validate the view → save linked revisions → document, register and refresh pinned digests | T-06 | reviewed | @session-default |
 | T-08 | Harm under a soft safeguard | reproduce support beside more harm → compare the candidate with the control → report an adverse reason → keep hard losses as failure | T-07 | reviewed | @session-default |
 | T-11 | Replication of the same comparison | reproduce success of another comparison → digest the frozen comparison → exclude another one → refuse a used holdout family | T-08 | reviewed | @session-default |
-| T-09 | Plan frozen after its results | reproduce support by a later plan → flag work before the freezing time → keep corrections possible → bind the frozen content between revisions | T-11 | not-started | @session-default |
+| T-09 | Plan frozen after its results | reproduce support by a later plan → flag work before the freezing time → keep corrections possible → bind the frozen content between revisions | T-11 | reviewed | @session-default |
 | T-10 | Gaps of delivery reports in the verdict | reproduce lost flags → take the finished delivery sets into the request → withhold support for each gap → refuse one proof for two results | T-09 | not-started | @session-default |
 
 ## Execution Strategy
