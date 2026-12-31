@@ -779,7 +779,9 @@ def _check_identifiers(values: Any) -> None:
 
 
 def _check_reference(reference: Any, fields: Iterable[str]) -> None:
-    contract._fields(reference, set(fields))
+    # Only the reference of an attempt can have a parent, and a first attempt has none.
+    optional = {"parent_attempt_id"} & set(fields)
+    contract._fields(reference, set(fields) - optional, optional)
     for value in reference.values():
         contract._identifier(value)
 
@@ -787,10 +789,7 @@ def _check_reference(reference: Any, fields: Iterable[str]) -> None:
 def _check_claim(claim: Any) -> None:
     contract._fields(claim, {"kind", "reference", "attempt_ids", "costs"})
     contract._choice(claim["kind"], frozenset(delivery._CLAIM_REFERENCES))
-    # The parent of an attempt is optional in a claim.
-    fields = [name for name in delivery._CLAIM_REFERENCES[claim["kind"]]
-              if name != "parent_attempt_id" or name in claim["reference"]]
-    _check_reference(claim["reference"], fields)
+    _check_reference(claim["reference"], delivery._CLAIM_REFERENCES[claim["kind"]])
     _refuse(not delivery._records(claim["attempt_ids"]), "a claim names no attempt")
     _check_identifiers(claim["attempt_ids"])
     delivery._validate_costs(claim["costs"])

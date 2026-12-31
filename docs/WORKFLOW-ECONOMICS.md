@@ -596,6 +596,9 @@ before you rely on a replication.
 - The check of a saved report takes the flags of a delivery set as stated when all parts of the
   report agree with them. It also takes the number of harmed blocks of an arm with an unknown
   count as stated.
+- The check of a saved report cannot see that `proof_shared` was removed together with its
+  exclusions, because decisions that the verifier refused can name one digest too, but such a
+  report still supports no saving.
 - The check of a saved report derives the tasks of every block again from their assignments,
   results and costs. It cannot see that two tasks with equal values were swapped between two
   blocks.
