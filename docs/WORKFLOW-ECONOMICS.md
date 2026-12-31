@@ -75,7 +75,9 @@ share for every registered assignment, and the calibration.
   `deliveries.sets` of the report is empty then.
 
 **Proofs.** Each accepted result needs its own coverage record and its own technical proof. When
-two results name the same digest, both lose their acceptance, and the flag is `proof_shared`.
+two results use one digest for them, both lose their acceptance, and the flag is `proof_shared`.
+An acceptance that a later decision replaced has used its proof too. A rejection that names the
+same digest does not count as a use.
 Split the evidence of a test that covers several results. A delivery for a block and its repeat may
 share its costs, but not its proofs. A `failure` because an arm has no accepted result becomes
 `inconclusive` when only shared proofs are the cause, because the evidence is not complete.
@@ -597,8 +599,10 @@ before you rely on a replication.
   report agree with them. It also takes the number of harmed blocks of an arm with an unknown
   count as stated.
 - The check of a saved report cannot see that `proof_shared` was removed together with its
-  exclusions, because decisions that the verifier refused can name one digest too, but such a
-  report still supports no saving.
+  exclusions. If later decisions replaced every acceptance that used the shared proof, the
+  changed report can even show a saving. It also cannot see that a delivery set was removed when
+  the set has no expense, or when its expenses have other IDs in the changed report. That report
+  can show a saving too. Only the view that is computed from the records decides.
 - The check of a saved report derives the tasks of every block again from their assignments,
   results and costs. It cannot see that two tasks with equal values were swapped between two
   blocks.

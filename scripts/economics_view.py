@@ -131,9 +131,10 @@ Limits:
   - the number of harmed blocks and of blocks with an unknown count, for an arm that
     `unknown_harm` names
   - the digest of a delivery set and its flags, when set, strata and evidence flags agree
-  - `proof_shared` with its exclusions, when both are removed. The decisions then look like others
-    that the verifier refused, which can name one digest too. They stay unresolved, so the report
-    still supports no saving
+  - the absence of `proof_shared` and its exclusions. If later decisions replaced every acceptance
+    that used the shared proof, a report without them can even show a saving
+  - the absence of a delivery set without an expense, or of one whose expenses got other IDs. A
+    report without it can show a saving too. Only the view computed from the records decides
   - reasons of an unknown amount, an exclusion, a comparison or a control, and the number of
     repeats, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
