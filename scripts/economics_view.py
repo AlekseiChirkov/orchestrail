@@ -117,7 +117,7 @@ Limits:
   expense ID or as part of an aggregate, names a changed copy of the record, or replaced the
   shared proof by a later decision. A response has one ID only with an equal `provider_scope`, so
   the same response under two scopes is not seen. A shared calibration is not compared either.
-- Two honest trials whose technical proofs are files with equal bytes are excluded, so a
+- Of two honest trials whose technical proofs are files with equal bytes, only one counts, so a
   proof file must name its project.
 - A charge in `realized` with an ID that the ledger does not have is not compared, and an expense
   that no charge names is not reported.

@@ -566,8 +566,9 @@ counted replication gives `evidence_shared` and is no success. Its failure still
 the export. Of the expenses only a provider response has one ID in every project. Every other ID
 contains its project and proves nothing between two projects. So a bill that two deliveries
 share is not compared, and it can be legitimate. The local names of assignments, attempts,
-measures and own expenses are not compared, and neither are source digests. An earlier revision and an allowed repeat are parts of
-this series and no replications, so the rule does not concern them.
+measures and own expenses are not compared, and neither are source digests. An earlier revision
+and an allowed repeat are parts of this series and no replications, so the rule does not concern
+them.
 
 Two replications are in conflict when they share a project, an authority, a family or a piece of
 evidence, or when the history of either one names the family of the other. Replications are
@@ -617,7 +618,7 @@ before you rely on a replication.
   not seen as shared, and neither is a changed copy of a record, a proof that a later decision
   replaced, or a shared calibration. A response has one ID only with an equal `provider_scope`, so
   the same response under two scopes is not seen either.
-- Two honest trials whose technical proofs are files with equal bytes are excluded. A
+- Of two honest trials whose technical proofs are files with equal bytes, only one counts. A
   proof file must name its project.
 - A coverage record shows only its cutoff. Evidence inside it that is older than the frozen plan
   is not seen.
