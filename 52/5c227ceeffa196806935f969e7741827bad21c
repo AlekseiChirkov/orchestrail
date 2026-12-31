@@ -1,0 +1,23 @@
+scripts/retro_review.py
+  s_63be9490b4856b::t_288f519b751cd9 28-39,50-58,186,194-198,403,422,434-435,437,457-463,470-471,474-475,617-619,741-745,760,762-764,822,824-825,838-839
+scripts/retro_review_records.py
+  s_63be9490b4856b::t_314fa9a880a774 58,520-525,527-530,532-535,537-544,549-551,560-578,740-748,828-830,861-863,865-866
+scripts/retro_review_results.py
+  s_63be9490b4856b::t_3a02ea6b9e5401 37,39,249-252,274,319-322,327,362-364,457-463,481-486,502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "525c227ceeffa196806935f969e7741827bad21c",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
