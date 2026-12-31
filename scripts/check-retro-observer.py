@@ -36,6 +36,8 @@ ROOT = SCRIPTS.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import recovery_decision
+
 MODULE = "retro_observer"
 Json = dict[str, Any]
 
@@ -426,6 +428,70 @@ class ClosurePassTests(ObserverCase):
                 [version] = self.event()["versions"]
                 self.assertEqual((version["delivery_status"], version["parent_status"], version["cost_status"]),
                                  ("complete", "open", "provisional"))
+
+    def test_damaged_guarded_attempts_never_hide_another_closure(self) -> None:
+        receipts = self.project.receipts()
+        report = self.project.terminal(receipts)
+        with mock.patch.multiple(closures, **OTHER):
+            second = self.other.receipts()
+            intact = self.other.record(second, spec=OTHER["SPEC"], terminal_report=self.other.terminal(second))
+        for damaged in ("rows", [], {"9" * 64: {}}, {"9" * 64: {"identity": [[]]}}):
+            with self.subTest(damaged=damaged):
+                record = self.project.record(receipts, terminal_report=report, recovery_operations=damaged)
+                self.policy["closures"] = [self.project.managed(record),
+                                           self.other.managed(intact, task_id=OTHER_TASK)]
+                rows = {row["task_id"]: (row["status"], row["delivery"])
+                        for row in self.reconcile("incomplete", "closures_provisional")["closures"]}
+                self.assertEqual(rows, {
+                    TASK: ("provisional", {"status": "provisional", "reason": "receipt_missing"}),
+                    OTHER_TASK: ("verified", {"status": "complete", "reason": None})})
+
+    @staticmethod
+    def guarded_attempts(delivery: str) -> tuple[Json, Json]:
+        """Return the table of one guarded attempt while its request is open, and after it was settled."""
+        unknown = {"value": None, "reason": "not_measured"}
+        operation = {"type": "provider", "target": "sample/project#1:main", "payload_digest": "1" * 64,
+                     "external_reference": {"value": "merge:sample/project#1:main", "reason": None}}
+        prepared = recovery_decision.prepare({
+            "identity": {"project_id": PROJECT, "task_id": TASK, "assignment_id": delivery, "role": "provider",
+                         "attempt_id": f"{'2' * 64}.1", "operation_id": "2" * 64},
+            "operation": operation, "grant": None, "obligations": [], "lineage": None, "reason": None,
+            "snapshot": dict.fromkeys(("inputs", "dependencies", "requirements", "policy", "command", "environment",
+                                       "runtime"), unknown),
+            **dict.fromkeys(("expected_effect", "policy_generation", "artifact", "repair_budget", "review", "pin",
+                             "cost_reference"), unknown),
+            "measurements": {"coverage": unknown, "duration": unknown, "expense_references": []},
+            "prepared_at": "2026-06-01T08:00:00Z"})
+        waiting = recovery_decision.transition(prepared, 1, "uncertain", None, "2026-06-01T08:00:01Z")
+        settled = recovery_decision.transition(waiting, 2, "applied", {
+            "source": "provider observation", "reference": "sample/project#1", "digest": "3" * 64,
+            "authoritative": True, "observed_at": "2026-06-01T09:00:00Z",
+            **{name: operation[name] for name in ("target", "payload_digest", "external_reference")},
+        }, "2026-06-01T09:00:00Z")
+        key = recovery_decision.operation_key(prepared["identity"])
+        return {key: waiting}, {key: settled}
+
+    def test_settled_attempt_supersedes_the_provisional_version(self) -> None:
+        receipts = self.project.receipts()
+        report = self.project.terminal(receipts)
+        path = self.project.record(receipts, terminal_report=report)
+        waiting, settled = self.guarded_attempts(path.stem)
+        self.policy["closures"] = [self.project.managed(path)]
+        self.project.record(receipts, terminal_report=report, recovery_operations=waiting)
+        for number in ("first", "repeated"):
+            with self.subTest(number):
+                [row] = self.reconcile("incomplete", "closures_provisional")["closures"]
+                self.assertEqual((row["status"], row["delivery"]),
+                                 ("provisional", {"status": "provisional", "reason": "stage_open"}))
+                self.assertEqual([(version["state"], version["delivery_status"])
+                                  for version in self.event()["versions"]], [("pending", "provisional")])
+        self.project.record(receipts, terminal_report=report, recovery_operations=settled)
+        [row] = self.reconcile()["closures"]
+        self.assertEqual((row["status"], row["delivery"]), ("verified", {"status": "complete", "reason": None}))
+        self.assertEqual(row["event"],
+                         {"status": "superseded", "event_id": event_key(), "generation": 1, "version": 2})
+        self.assertEqual([(version["state"], version["delivery_status"]) for version in self.event()["versions"]],
+                         [("superseded", "provisional"), ("pending", "complete")])
 
     def test_abandoned_delivery_is_a_verified_finish_that_names_its_end(self) -> None:
         receipts = self.project.receipts()[:-1]

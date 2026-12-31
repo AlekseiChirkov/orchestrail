@@ -1856,8 +1856,7 @@ class GuideTests(CommandCase):
                       ("renamed review reference", "new launch budget"),
                       ("after the second look", "one counted check"), ("Only the direct output mode",),
                       ("removed journal row", "another row names it"), ("5,000 operations",), ("64 KiB",),
-                      ("slow version probe", "shared lock busy"), ("hard link", "`delivery_missing`"),
-                      ("closure proof", "does not read the guarded attempts", "open attempt")):
+                      ("slow version probe", "shared lock busy"), ("hard link", "`delivery_missing`")):
             for word in words:
                 self.assertIn(word, limits)
         text = plain(self.text())
