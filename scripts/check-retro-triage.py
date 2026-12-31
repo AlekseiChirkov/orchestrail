@@ -58,7 +58,18 @@ FINDING_FIELDS = {"finding_id", "facts", "row", "depth", "reason", "action", "ga
 ROUTE_FIELDS = {"route", "project_id", "root_assignment", "finding_id", "evidence_revision",
                 "evidence_digest", "duty", "count", "notice_ids", "references"}
 MARKER = "marker"
-JUNK = ([[MARKER]], 7.5, 7, None, True, {MARKER: {MARKER: []}}, f"{MARKER}\ud800")
+
+
+def nested(depth: int = 5000) -> list[Any]:
+    """Build a list that a recursive comparison, copy or encoding cannot read."""
+    result: list[Any] = []
+    for _ in range(depth):
+        result = [result]
+    return result
+
+
+JUNK = ([[MARKER]], 7.5, 7, None, True, {MARKER: {MARKER: []}}, f"{MARKER}\ud800", nested(),
+        {MARKER: nested()})
 
 
 def sha(text: str) -> str:
@@ -149,6 +160,18 @@ def make_job(**changes: Any) -> Json:
             "evidence_revision": 1, "evidence_digest": sha("evidence 1"), **changes}
 
 
+def make_references(*names: str, project_id: str = "project-1") -> list[Json]:
+    return [{"project_id": project_id, "reference": name} for name in names]
+
+
+def make_conflict(reason: str, *notice_ids: str, evidence: tuple[str, ...] = ("evidence 1",),
+                  **changes: Any) -> Json:
+    key = make_job(**changes)
+    del key["evidence_digest"]
+    return {"reason": reason, **key, "evidence_digests": sorted(map(sha, evidence)),
+            "notice_ids": list(notice_ids)}
+
+
 def kinds(result: Json) -> list[str]:
     return [route["route"] for route in result["routes"]]
 
@@ -169,10 +192,11 @@ def at(value: Any, path: tuple[Any, ...]) -> Any:
 
 
 def replaced(value: Any, path: tuple[Any, ...], new: Any) -> Any:
+    """Copy a record with another part. The part itself is not copied, so it can be deep."""
     if not path:
-        return copy.deepcopy(new)
+        return new
     result = copy.deepcopy(value)
-    at(result, path[:-1])[path[-1]] = copy.deepcopy(new)
+    at(result, path[:-1])[path[-1]] = new
     return result
 
 
@@ -351,9 +375,10 @@ class PositionTest(Suite):
                 self.assertEqual(triage.position(known("10"), cohort), "unknown")
 
     def test_an_invalid_value_is_refused(self) -> None:
-        for value in (*JUNK, known("1.0"), known("-1"), known(1), known(True), known("1e3"),
-                      {"value": None, "reason": None}, {"value": "1", "reason": "why"}):
-            with self.subTest(value=repr(value)):
+        values = (*JUNK, known("1.0"), known("-1"), known(1), known(True), known("1e3"),
+                  {"value": None, "reason": None}, {"value": "1", "reason": "why"})
+        for number, value in enumerate(values):
+            with self.subTest(number=number):
                 self.assert_refused(lambda: triage.position(value, make_cohort()))
 
 
@@ -580,18 +605,22 @@ class EventTest(Suite):
     def test_the_finding_of_a_loss_takes_the_weakest_measurement_of_the_event(self) -> None:
         far, near = make_observation("a", value="13"), make_observation("b", mechanism=NO)
         for name, observations, position, mechanism, uncertainty in (
-                ("far", (far, near), "beyond", YES, NO),
-                ("near", (near,), "in_range", YES, NO),
+                ("nothing observed", (), "unknown", UNKNOWN, UNKNOWN),
+                ("far", (far,), "beyond", YES, NO),
+                ("far and near", (far, near), "beyond", UNKNOWN, NO),
+                ("near", (near,), "in_range", UNKNOWN, NO),
                 ("missing", (far, make_observation("c", value=None)), "unknown", YES, NO),
                 ("no mechanism", (far, make_observation("c", value="7", mechanism=NO)),
                  "beyond", UNKNOWN, NO),
                 ("open question", (near, make_observation("c", uncertainty=UNKNOWN)),
-                 "in_range", YES, UNKNOWN),
+                 "in_range", UNKNOWN, UNKNOWN),
                 ("rival", (make_observation("c", uncertainty=UNKNOWN),
                            make_observation("d", uncertainty=YES)), "in_range", YES, YES)):
             with self.subTest(name):
                 result = judge(*observations, safeguards=[make_safeguard("lost")])
                 self.assertEqual(result["findings"][0]["finding_id"], "safeguard:review")
+                self.assertEqual("competing_explanation" in result["findings"][0]["gaps"],
+                                 uncertainty != NO)
                 self.assertEqual(result["findings"][0]["facts"], {
                     "closure": "verified", "critical": YES, "broad": NO, "position": position,
                     "mechanism": mechanism, "evidence": "complete", "uncertainty": uncertainty})
@@ -623,10 +652,31 @@ class EventTest(Suite):
                 ("lost without evidence", make_safeguard("lost", evidence_digest=None), 5)):
             with self.subTest(name):
                 result = judge(make_observation(), safeguards=[safeguard])
-                self.assertEqual(result["depth"], depth)
-                self.assertEqual(result["gaps"],
-                                 ["evidence_incomplete"] if depth == 2 else [])
+                self.assertEqual((result["depth"], result["trial"]), (depth, "none"))
+                self.assertEqual(result["gaps"], [] if depth == 1 else ["evidence_incomplete"])
                 self.assertIs(result["positive_allowed"], depth == 1)
+
+    def test_a_loss_takes_the_weakest_evidence_of_the_event(self) -> None:
+        for name, observations, stated, expected in (
+                ("proven", (make_observation(),), "complete", "complete"),
+                ("one observation without evidence",
+                 (make_observation(), make_observation("finding-2", evidence_digests=[])),
+                 "complete", "incomplete"),
+                ("unknown", (make_observation(evidence_digests=[]),), "unknown", "unknown")):
+            with self.subTest(name):
+                result = judge(*observations, safeguards=[make_safeguard("lost")],
+                               evidence={"state": stated, "gaps": []})
+                loss = result["findings"][0]
+                self.assertEqual((loss["finding_id"], loss["facts"]["evidence"]),
+                                 ("safeguard:review", expected))
+                self.assertEqual(result["trial"],
+                                 "safe_only" if expected == "complete" else "none")
+
+    def test_unknown_evidence_stays_unknown_beside_an_unproven_safeguard(self) -> None:
+        result = judge(make_observation(), safeguards=[make_safeguard("unknown")],
+                       evidence={"state": "unknown", "gaps": []})
+
+        self.assertEqual(result["findings"][0]["facts"]["evidence"], "unknown")
 
     def test_an_observation_without_evidence_is_never_ordinary(self) -> None:
         result = judge(make_observation(evidence_digests=[]), make_observation("finding-2"))
@@ -816,6 +866,18 @@ class ResultCheckTest(Suite):
                 changed = replaced(result, path, value)
                 self.assert_refused(lambda: triage.validate_result(changed))
 
+    def test_a_value_of_another_type_is_refused_although_it_is_equal(self) -> None:
+        ordinary = judge(make_observation())
+        for result, path, value in (
+                (ordinary, ("depth",), True), (ordinary, ("depth",), 1.0),
+                (ordinary, ("positive_allowed",), 1), (ordinary, ("provisional",), 0),
+                (self.result(), ("findings", 1, "depth"), 3.0),
+                (self.result(), ("findings", 1, "provisional"), 0)):
+            with self.subTest(path=path, value=value):
+                self.assertEqual(at(result, path), value)
+                changed = replaced(result, path, value)
+                self.assert_refused(lambda: triage.validate_result(changed))
+
     def test_a_result_without_any_row_is_refused(self) -> None:
         changed = {**judge(make_observation()), "ordinary": 0}
 
@@ -827,7 +889,77 @@ class ResultCheckTest(Suite):
         self.assert_refused(lambda: triage.validate_result(changed))
 
     def test_the_event_finding_stands_alone(self) -> None:
-        changed = {**judge(), "ordinary": 1}
+        event = judge()
+        other = judge(make_observation(value=None, critical=UNKNOWN, broad=UNKNOWN,
+                                       mechanism=UNKNOWN, uncertainty=UNKNOWN))
+        beside = {**event, "findings": [*event["findings"], *other["findings"]]}
+
+        for name, changed in (("ordinary", {**event, "ordinary": 1}), ("finding", beside)):
+            with self.subTest(name):
+                self.assert_refused(lambda: triage.validate_result(changed))
+
+    def forge(self, *rows: tuple[str, Json], ordinary: int = 0, **changes: Any) -> Json:
+        """Build a result whose derived parts all agree, whatever its facts are."""
+        findings = [{"finding_id": name, "facts": facts, **triage.decide(facts),
+                     "positive_allowed": False, "provisional": False} for name, facts in rows]
+        findings.sort(key=lambda item: (-item["depth"], item["finding_id"]))
+        first = findings[0]
+        found = {gap for item in findings for gap in item["gaps"]}
+        trials = [item["trial"] for item in findings if item["depth"] == first["depth"]]
+        return {**judge(make_observation()), "status": "signal",
+                **{name: first[name] for name in ("depth", "reason", "action")},
+                "gaps": [gap for gap in GAPS if gap in found],
+                "trial": min(trials, key=("none", "safe_only", "eligible").index),
+                "positive_allowed": False, "findings": findings, "ordinary": ordinary, **changes}
+
+    def test_facts_that_no_input_can_give_are_refused(self) -> None:
+        near = {"closure": "verified", "critical": NO, "broad": NO, "position": "within_noise",
+                "mechanism": YES, "evidence": "complete", "uncertainty": YES}
+        loss = {**near, "critical": YES}
+        nothing = {**dict.fromkeys(FACTS, UNKNOWN), "closure": "verified"}
+        lost = {**nothing, "critical": YES, "broad": NO}
+        bare = {**near, "evidence": "incomplete"}
+        for name, rows, ordinary, valid in (
+                ("loss", (("safeguard:x", loss), ("a", near)), 0, True),
+                ("loss with ordinary", (("safeguard:x", loss), ("a", near)), 2, True),
+                ("loss of unknown mechanism",
+                 (("safeguard:x", {**loss, "mechanism": UNKNOWN}), ("a", near)), 2, True),
+                ("loss alone", (("safeguard:x", lost), ("safeguard:y", lost)), 0, True),
+                ("event", (("event", nothing),), 0, True),
+                ("one without evidence", (("a", bare), ("b", near)), 1, True),
+                ("loss without a name", (("safeguard:", loss), ("a", near)), 0, False),
+                ("loss with a broad claim",
+                 (("safeguard:x", {**loss, "broad": YES}), ("a", near)), 0, False),
+                ("loss with better evidence",
+                 (("safeguard:x", loss), ("a", bare)), 0, False),
+                ("loss with weaker evidence",
+                 (("safeguard:x", {**loss, "evidence": "incomplete"}), ("a", near)), 1, False),
+                ("loss with another position",
+                 (("safeguard:x", {**loss, "position": "in_range"}), ("a", near)), 0, False),
+                ("loss with another answer",
+                 (("safeguard:x", {**loss, "uncertainty": NO}), ("a", near)), 0, False),
+                ("loss with another mechanism",
+                 (("safeguard:x", {**loss, "mechanism": UNKNOWN}), ("a", near)), 0, False),
+                ("two different losses",
+                 (("safeguard:x", loss), ("safeguard:y", {**loss, "mechanism": UNKNOWN}),
+                  ("a", near)), 1, False),
+                ("loss alone with an invented answer",
+                 (("safeguard:x", {**lost, "uncertainty": NO}),), 0, False),
+                ("ordinary with unknown evidence",
+                 (("a", {**near, "evidence": UNKNOWN}),), 3, False),
+                ("unknown beside complete evidence",
+                 (("a", {**near, "evidence": UNKNOWN}), ("b", near)), 0, False),
+                ("event with a known fact",
+                 (("event", {**nothing, "critical": YES}),), 0, False)):
+            with self.subTest(name):
+                changed = self.forge(*rows, ordinary=ordinary)
+                if valid:
+                    triage.validate_result(changed)
+                else:
+                    self.assert_refused(lambda: triage.validate_result(changed))
+
+    def test_an_unnamed_task_has_no_ordinary_observation(self) -> None:
+        changed = replaced(judge(make_observation()), ("subject", "task_id"), None)
 
         self.assert_refused(lambda: triage.validate_result(changed))
 
@@ -855,8 +987,8 @@ class NoticeTest(Suite):
                          [make_duty("critic", "duty-critic"), make_duty("role", "duty-role")])
         self.assertEqual(result["routes"][3]["count"], 100)
         self.assertEqual(len(result["routes"][3]["notice_ids"]), 100)
-        self.assertEqual(result["references"],
-                         sorted(f"reference-{notice['notice_id']}" for notice in notices))
+        self.assertEqual(result["references"], make_references(
+            *sorted(f"reference-{notice['notice_id']}" for notice in notices)))
         self.assertEqual(result["conflicts"], [])
 
     def test_the_shape_of_an_answer_is_exact(self) -> None:
@@ -866,7 +998,7 @@ class NoticeTest(Suite):
         self.assertEqual(result, {
             "routes": [{"route": "provisional_job", **key, "duty": None, "count": 2,
                         "notice_ids": ["a", "b"], "references": ["reference-a", "reference-b"]}],
-            "references": ["reference-a", "reference-b"],
+            "references": make_references("reference-a", "reference-b"),
             "coalesced": [{**key, "count": 2, "into": "new"}], "conflicts": []})
         self.assertEqual(set(result["routes"][0]), ROUTE_FIELDS)
 
@@ -880,7 +1012,7 @@ class NoticeTest(Suite):
 
         self.assertEqual(result["routes"], [])
         self.assertEqual(result["coalesced"], [{**make_job(), "count": 1, "into": "existing"}])
-        self.assertEqual(result["references"], ["reference-notice-1"])
+        self.assertEqual(result["references"], make_references("reference-notice-1"))
 
     def test_an_existing_job_holds_back_no_escalation_and_no_duty(self) -> None:
         notices = [make_notice("a", critical=YES),
@@ -939,15 +1071,25 @@ class NoticeTest(Suite):
             for notices, jobs in (([first, second], []), ([second], [make_job()])):
                 with self.subTest(critical=critical, jobs=len(jobs)):
                     result = triage.route_notices(notices, jobs)
-                    key = {name: value for name, value in make_job().items()
-                           if name != "evidence_digest"}
                     self.assertEqual(kinds(result), expected)
-                    self.assertEqual(result["conflicts"], [{
-                        "reason": "reconciliation_required", **key,
-                        "evidence_digests": sorted([sha("evidence 1"), other]),
-                        "notice_ids": [notice["notice_id"] for notice in notices]}])
+                    rows = [make_conflict("critical_unknown", "b", evidence=("evidence 2",))]
+                    self.assertEqual(result["conflicts"], [
+                        *(rows if critical == UNKNOWN else []),
+                        make_conflict("reconciliation_required",
+                                      *(notice["notice_id"] for notice in notices),
+                                      evidence=("evidence 1", "evidence 2"))])
                     self.assertEqual(result["coalesced"], [])
-                    self.assertIn("reference-b", result["references"])
+                    self.assertIn(*make_references("reference-b"), result["references"])
+
+    def test_existing_jobs_with_different_evidence_need_reconciliation(self) -> None:
+        jobs = [make_job(), make_job(evidence_digest=sha("evidence 2"))]
+        expected = [make_conflict("reconciliation_required",
+                                  evidence=("evidence 1", "evidence 2"))]
+
+        self.assertEqual(triage.route_notices([], jobs)["conflicts"], expected)
+        expected[0]["notice_ids"] = ["notice-1"]
+        result = triage.route_notices([make_notice()], jobs)
+        self.assertEqual((result["routes"], result["conflicts"]), ([], expected))
 
     def test_changed_evidence_removes_no_duty(self) -> None:
         notices = [make_notice("a"), make_notice("b", evidence_digest=sha("evidence 2"),
@@ -964,15 +1106,56 @@ class NoticeTest(Suite):
         result = triage.route_notices(notices, [])
 
         self.assertEqual(kinds(result), ["escalation", "required_duty"])
-        self.assertEqual([(row["reason"], row["root_assignment"], row["notice_ids"])
-                          for row in result["conflicts"]],
-                         [("root_missing", None, ["a"]), ("root_missing", None, ["b"])])
+        self.assertEqual(result["conflicts"],
+                         [make_conflict("root_missing", name, root_assignment=None)
+                          for name in "abcd"])
         self.assertEqual(len(result["references"]), 4)
 
     def test_an_unknown_critical_answer_stays_a_provisional_job(self) -> None:
         result = triage.route_notices([make_notice(critical=UNKNOWN)], [])
 
         self.assertEqual(kinds(result), ["provisional_job"])
+        self.assertEqual(result["conflicts"], [make_conflict("critical_unknown", "notice-1")])
+
+    def test_an_unknown_critical_answer_stays_visible_among_joined_work(self) -> None:
+        notices = [make_notice("a"), make_notice("c", critical=UNKNOWN),
+                   make_notice("b", critical=UNKNOWN)]
+        for jobs, routes in (([], ["provisional_job"]), ([make_job()], [])):
+            with self.subTest(jobs=len(jobs)):
+                result = triage.route_notices(notices, jobs)
+                self.assertEqual(kinds(result), routes)
+                self.assertEqual(result["coalesced"][0]["count"], 3)
+                self.assertEqual(result["conflicts"],
+                                 [make_conflict("critical_unknown", "b", "c")])
+
+    def test_an_unknown_critical_answer_is_shown_with_a_duty_and_without_a_root(self) -> None:
+        duty = make_notice("a", critical=UNKNOWN, duty=make_duty("role", "duty-1"))
+        loose = [make_notice(name, critical=UNKNOWN, root_assignment=None) for name in "bc"]
+        result = triage.route_notices([duty, *loose], [])
+
+        self.assertEqual(kinds(result), ["required_duty"])
+        self.assertEqual(result["conflicts"], [
+            *(make_conflict(reason, name, root_assignment=None)
+              for reason in ("critical_unknown", "root_missing") for name in "bc"),
+            make_conflict("critical_unknown", "a")])
+
+    def test_names_belong_to_their_project(self) -> None:
+        notices = [make_notice(references=["shared"]),
+                   make_notice(project_id="project-2", critical=YES, references=["shared"])]
+        result = triage.route_notices(notices, [])
+
+        self.assertEqual([(route["route"], route["project_id"]) for route in result["routes"]],
+                         [("escalation", "project-2"), ("provisional_job", "project-1")])
+        self.assertEqual(result["references"], [
+            *make_references("shared"), *make_references("shared", project_id="project-2")])
+        self.assertEqual(result["conflicts"], [])
+
+    def test_the_order_of_references_makes_no_other_notice(self) -> None:
+        notices = [make_notice(references=["a", "b"]), make_notice(references=["b", "a"])]
+        result = triage.route_notices(notices, [])
+
+        self.assertEqual((kinds(result), result["routes"][0]["notice_ids"]),
+                         (["provisional_job"], ["notice-1"]))
 
     def test_nothing_gives_nothing(self) -> None:
         self.assertEqual(triage.route_notices([], []),
