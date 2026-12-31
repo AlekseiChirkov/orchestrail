@@ -13,13 +13,23 @@ not hold gives `journal_damaged` with one reason, and an unsafe or unreadable di
 After `journal_unavailable` the record may already be saved, so the caller repeats the same call.
 Only malformed input raises, always as `ValueError`.
 
+Each operation opens the directory once and uses only this one. Its place is compared before
+the chain is read, before a record is installed and once more at the end, after the directory
+was synchronized. A directory that was replaced meanwhile gives `journal_unavailable`. After
+the last comparison nothing protects the answer: a replacement between it and the use of the
+answer stays unseen until the next operation with the returned head.
+
+An append reads and checks the whole chain, so its time grows with the number of records. With
+1500 small records, measured times of one append were between 0.07 and 0.2 seconds.
+
 The chain proves the order of its own records and nothing else. A changed or removed last record
 is visible only through an earlier head that the caller supplies. The owner of the files can also
 write a complete new chain, which only a head kept elsewhere can show.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import errno
 import hashlib
 import os
@@ -33,8 +43,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from atomic_filesystem import install_publication_file, open_publication_file
-from delivery_locks import Blocked, open_private
-from delivery_state import sync_directory
+from delivery_locks import Blocked
 import retro_delivery_report as delivery_report
 import retro_events
 import usage_telemetry_contract as contract
@@ -111,6 +120,23 @@ def _file_name(number: int) -> str:
     return f"{number:08}.json"
 
 
+def _entry(directory: int, name: str) -> os.stat_result | None:
+    """Describe a directory entry itself, or return None without one."""
+    try:
+        return os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _is_private_file(info: os.stat_result) -> bool:
+    return (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_uid == os.geteuid())
+
+
+def _is_record_file(info: os.stat_result) -> bool:
+    return _is_private_file(info) and info.st_nlink == 1 and info.st_size <= RECORD_LIMIT
+
+
 class Journal:
     """The records of one private directory. The caller passes the time.
 
@@ -119,20 +145,24 @@ class Journal:
 
     def __init__(self, directory: str | os.PathLike[str]) -> None:
         _require(isinstance(directory, (str, os.PathLike)))
-        path = os.fspath(directory)
+        try:
+            path = os.fspath(directory)
+        except Exception:
+            raise ValueError("invalid input") from None
         delivery_report._require_path(path)
         self._directory = Path(path)
 
     def records(self) -> Json:
         """Return every record with its digest in the order of the numbers, and the head."""
-        def read() -> Json:
-            rows = self._load()
+        def read(directory: int) -> Json:
+            rows = self._load(directory)
             return {"status": "unchanged", "records": rows, "head": _head(rows)}
         return self._answer(read)
 
     def head(self) -> Json:
         """Return the digest of the last record, or null for an empty journal."""
-        return self._answer(lambda: {"status": "unchanged", "head": _head(self._load())})
+        return self._answer(
+            lambda directory: {"status": "unchanged", "head": _head(self._load(directory))})
 
     def append(self, record_kind: str, key: str, revision: int, body: Json, now: str,
                expected_head: str | None) -> Json:
@@ -145,26 +175,26 @@ class Journal:
                      "previous": expected_head, "record_kind": record_kind, "key": key,
                      "revision": revision, "recorded_at": now, "body": body}
         _encoded(candidate)
-        return self._answer(lambda: self._append(candidate))
+        return self._answer(lambda directory: self._append(directory, candidate))
 
-    def _append(self, candidate: Json) -> Json:
-        rows = self._load()
-        answer = self._settled(rows, candidate)
+    def _append(self, directory: int, candidate: Json) -> Json:
+        rows = self._load(directory)
+        answer = self._settled(directory, rows, candidate)
         if answer is not None:
             return answer
         number = len(rows) + 1
         data = _encoded({**candidate, "sequence": number})
         _require(len(data) <= RECORD_LIMIT)
-        if not self._install(number, data):
+        if not self._install(directory, number, data):
             # A faster writer took the number. Its record can be the same one.
-            rows = self._load()
-            return (self._settled(rows, candidate)
+            rows = self._load(directory)
+            return (self._settled(directory, rows, candidate)
                     or {"status": "stale_head", "head": _head(rows)})
-        sync_directory(self._directory)
+        os.fsync(directory)
         digest = _digest(data)
         return {"status": "appended", "head": digest, "digest": digest, "record": _parsed(data)}
 
-    def _settled(self, rows: list[Json], candidate: Json) -> Json | None:
+    def _settled(self, directory: int, rows: list[Json], candidate: Json) -> Json | None:
         """Return the answer that needs no new record, or None if the candidate comes next."""
         head, expected = _head(rows), candidate["previous"]
         same = [row for row in rows if all(row["record"][name] == candidate[name]
@@ -174,8 +204,8 @@ class Journal:
         is_known = expected is None or any(row["digest"] == expected for row in rows)
         if saved is not None and is_known and _is_equal(saved["record"], candidate):
             # An earlier writer may have stopped before its record was durable.
-            self._sync_record(saved["record"]["sequence"])
-            sync_directory(self._directory)
+            self._sync_record(directory, saved["record"]["sequence"])
+            os.fsync(directory)
             return {"status": "unchanged", "head": head, **saved}
         status = None
         if expected != head:
@@ -189,34 +219,45 @@ class Journal:
             status = "clock_earlier"
         return None if status is None else {"status": status, "head": head}
 
-    @staticmethod
-    def _answer(operation: Callable[[], Json]) -> Json:
+    def _answer(self, operation: Callable[[int], Json]) -> Json:
+        """Run an operation in the opened directory, which must still be in place afterwards."""
         try:
-            return operation()
-        except _Damaged as damage:
-            return {"status": "journal_damaged", "reasons": [str(damage)]}
+            directory = os.open(self._directory,
+                                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                self._check_place(directory)
+                try:
+                    answer = operation(directory)
+                except _Damaged as damage:
+                    answer = {"status": "journal_damaged", "reasons": [str(damage)]}
+                self._check_place(directory)
+                return answer
+            finally:
+                os.close(directory)
         except (Blocked, OSError):
             return {"status": "journal_unavailable"}
 
     # Files
 
-    def _check_place(self) -> None:
-        """Require a private directory outside every log store, checkout and Git directory.
+    def _check_place(self, directory: int) -> None:
+        """Require that the opened directory is in place, private and outside every store.
 
-        The event registry makes these checks when it is opened, and it writes nothing then.
+        The event registry refuses a log store, a checkout and a Git directory when it is
+        opened, and it writes nothing then.
         """
         retro_events.Registry(self._directory)
+        if not os.path.samestat(os.fstat(directory), self._directory.lstat()):
+            raise OSError(errno.ESTALE, "the journal directory was replaced")
 
-    def _load(self) -> list[Json]:
+    def _load(self, directory: int) -> list[Json]:
         """Read the chain and stop at the first defect in the order of the numbers.
 
         Each number is opened by its name, so a listing during a write cannot show a false gap.
         """
-        self._check_place()
         rows: list[Json] = []
         revisions: dict[tuple[str, str], int] = {}
-        for number in range(1, self._last_number() + 1):
-            data = self._read(number)
+        for number in range(1, self._last_number(directory) + 1):
+            data = self._read(directory, number)
             record = _parsed(data)
             if record["sequence"] != number or record["previous"] != _head(rows):
                 raise _Damaged("chain_broken")
@@ -230,82 +271,78 @@ class Journal:
             rows.append({"digest": _digest(data), "record": record})
         return rows
 
-    def _last_number(self) -> int:
+    def _last_number(self, directory: int) -> int:
         """Return the highest number, and refuse every entry that is not part of a journal."""
         last = 0
-        for name in os.listdir(self._directory):
+        for name in os.listdir(directory):
             if _RECORD_NAME.fullmatch(name):
                 last = max(last, int(name[:8]))
-            elif not (_STAGING_NAME.fullmatch(name) and self._is_leftover(name)):
+            elif not (_STAGING_NAME.fullmatch(name) and self._is_leftover(directory, name)):
                 raise _Damaged("foreign_entry")
         return last
 
-    def _is_leftover(self, name: str) -> bool:
+    @staticmethod
+    def _is_leftover(directory: int, name: str) -> bool:
         """Tell whether a staging name is an empty private file or is already gone again."""
-        try:
-            info = (self._directory / name).lstat()
-        except FileNotFoundError:
-            return True
-        return (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
-                and info.st_uid == os.geteuid() and info.st_size == 0)
+        info = _entry(directory, name)
+        return info is None or _is_private_file(info) and info.st_size == 0
 
-    def _open_record(self, number: int) -> int:
+    @contextmanager
+    def _opened_record(self, directory: int, number: int) -> Iterator[int]:
+        """Open a saved record. A file that no writer leaves is damage and no reading error."""
+        name = _file_name(number)
         try:
-            descriptor = open_private(self._directory / _file_name(number), os.O_RDONLY,
-                                      "journal record")
+            descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                                 dir_fd=directory)
         except FileNotFoundError:
             raise _Damaged("record_missing") from None
-        except Blocked:
-            raise _Damaged("record_invalid") from None
-        except OSError as error:
-            if error.errno == errno.ELOOP:
+        except OSError:
+            # A link, a socket or a file without the read permission cannot be opened at all.
+            info = _entry(directory, name)
+            if info is not None and not _is_record_file(info):
                 raise _Damaged("record_invalid") from None
             raise
-        info = os.fstat(descriptor)
-        if (stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1
-                or info.st_size > RECORD_LIMIT):
-            os.close(descriptor)
-            raise _Damaged("record_invalid")
-        return descriptor
-
-    def _read(self, number: int) -> bytes:
-        with os.fdopen(self._open_record(number), "rb") as stream:
-            return stream.read(RECORD_LIMIT + 1)
-
-    def _sync_record(self, number: int) -> None:
-        descriptor = self._open_record(number)
         try:
-            os.fsync(descriptor)
+            if not _is_record_file(os.fstat(descriptor)):
+                raise _Damaged("record_invalid")
+            yield descriptor
         finally:
             os.close(descriptor)
 
-    def _install(self, number: int, data: bytes) -> bool:
+    def _read(self, directory: int, number: int) -> bytes:
+        data = bytearray()
+        with self._opened_record(directory, number) as descriptor:
+            while len(data) <= RECORD_LIMIT:
+                part = os.read(descriptor, RECORD_LIMIT + 1 - len(data))
+                if not part:
+                    break
+                data += part
+        return bytes(data)
+
+    def _sync_record(self, directory: int, number: int) -> None:
+        with self._opened_record(directory, number) as descriptor:
+            os.fsync(descriptor)
+
+    def _install(self, directory: int, number: int, data: bytes) -> bool:
         """Install a durable file under a free number, or return False if the number is taken."""
         if number > 1:
             # A record is durable only together with every record before it.
-            self._sync_record(number - 1)
-        directory = os.open(self._directory,
-                            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            self._sync_record(directory, number - 1)
+        descriptor = open_publication_file(directory, "journal")
         try:
-            descriptor = open_publication_file(directory, "journal")
-            try:
-                os.fchmod(descriptor, 0o600)
-                remaining = memoryview(data)
-                while remaining:
-                    remaining = remaining[os.write(descriptor, remaining):]
-                os.fsync(descriptor)
-                return self._publish(descriptor, directory, _file_name(number))
-            finally:
-                os.close(descriptor)
+            os.fchmod(descriptor, 0o600)
+            remaining = memoryview(data)
+            while remaining:
+                remaining = remaining[os.write(descriptor, remaining):]
+            os.fsync(descriptor)
+            return self._publish(descriptor, directory, _file_name(number))
         finally:
-            os.close(directory)
+            os.close(descriptor)
 
     def _publish(self, descriptor: int, directory: int, name: str) -> bool:
-        self._check_place()
-        if not os.path.samestat(os.fstat(directory), self._directory.lstat()):
-            raise OSError(errno.ESTALE, "the journal directory was replaced")
+        self._check_place(directory)
         # The clone call of macOS would follow a dangling link instead of refusing its name.
-        if os.path.lexists(self._directory / name):
+        if _entry(directory, name) is not None:
             return False
         try:
             install_publication_file(descriptor, directory, name)
