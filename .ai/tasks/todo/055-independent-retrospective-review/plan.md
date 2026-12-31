@@ -9,7 +9,7 @@
 | T-05 | Summary of a complete scope | validate the scope → prove completeness → keep the latest assessments → count once → link the revision | — | reviewed | @session-default |
 | T-06 | Ordered immutable journal | open a private directory → verify the chain → append with an expected head → keep equal retries → refuse conflicts and damage | — | reviewed | @session-default |
 | T-07 | Guarded review operations | read policy and foreign records → scan closures → guard the order → save each step → reserve and settle → conclude → summarize → audit | T-01, T-02, T-03, T-04, T-05, T-06 | reviewed | @session-default |
-| T-08 | Command, workflow, guide and registration | parse arguments first → print escalations first → map exit codes → write workflow and guide → register suites → refresh references | T-07 | not-started | @session-default |
+| T-08 | Command, workflow, guide and registration | parse arguments first → print escalations first → map exit codes → write workflow and guide → register suites → refresh references | T-07 | reviewed | @session-default |
 | T-09 | Reservation record of an imported trial | import the reserved row → check it like an own reservation → save the record without a new hold → judge its later result | T-08 | not-started | @session-default |
 
 ## Execution Strategy
