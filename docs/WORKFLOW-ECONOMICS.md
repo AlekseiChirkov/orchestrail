@@ -509,6 +509,8 @@ traceback can show paths of the installation.
   tasks of several cells counts in the cell of the assignment that shows the harm, once for each
   such cell. Record harm of a whole team or project at an assignment of every cell concerned.
   An unknown count proves neither a worse nor a kept cell.
+- A cell without any task: every rate of that cell and of each arm is undefined with the reason
+  `cell_unassigned`. The report supports nothing and still shows a proven failure.
 
 All amounts are exact. Nothing is rounded before a comparison.
 
@@ -556,13 +558,15 @@ too, and so does a replication whose own history names the family of a counted r
 may name the family of this series in its own history. Families are compared by their ID, so
 one reserve needs one ID everywhere.
 
-Its evidence must be its own. `evidence_ids` in `facts.subject` lists what has one name in every
-project: the digest of each technical proof and coverage record that an accepted decision names,
-the digest of each delivery report, and the expense ID of each delivery. A provider response has
-the same expense ID in every project. A replication that shares one of them with this series or
-with a counted replication gives `evidence_shared` and is no success. Its failure still counts and
-closes the export. The local names of assignments, attempts, measures and own expenses are not
-compared, and neither are source digests. An earlier revision and an allowed repeat are parts of
+Its evidence must be its own. Compared are accepted proofs, coverage records, delivery reports and
+provider responses. `evidence_ids` in `facts.subject` lists the digest of each technical proof and
+coverage record that an accepted decision names, the digest of each delivery report, and the
+expense ID of each delivery. A replication that shares one of them with this series or with a
+counted replication gives `evidence_shared` and is no success. Its failure still counts and closes
+the export. Of the expenses only a provider response has one ID in every project. Every other ID
+contains its project and proves nothing between two projects. So a bill that two deliveries
+share is not compared, and it can be legitimate. The local names of assignments, attempts,
+measures and own expenses are not compared, and neither are source digests. An earlier revision and an allowed repeat are parts of
 this series and no replications, so the rule does not concern them.
 
 Two replications are in conflict when they share a project, an authority, a family or a piece of
@@ -611,7 +615,10 @@ before you rely on a replication.
   same proof.
 - A provider response that one trial books under an own expense ID or as part of an aggregate is
   not seen as shared, and neither is a changed copy of a record, a proof that a later decision
-  replaced, or a shared calibration.
+  replaced, or a shared calibration. A response has one ID only with an equal `provider_scope`, so
+  the same response under two scopes is not seen either.
+- Two honest trials whose technical proofs are files with equal bytes are excluded. A
+  proof file must name its project.
 - A coverage record shows only its cutoff. Evidence inside it that is older than the frozen plan
   is not seen.
 - A realized charge with an ID that the ledger does not have is not compared, and an expense that

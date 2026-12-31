@@ -34,8 +34,10 @@ Limits, because the facts cannot show it or the recorded rules decide so:
   the caller put into it. The release of the control can differ and is only shown.
 - Cells are compared by their IDs. Two plans can use one ID for different work, so the
   caller must name a cell by its content.
-- The evidence of trials is compared by the IDs that the caller lists. It must list only IDs
-  that mean the same in every project, because an equal local name would exclude an honest trial.
+- The evidence of trials is compared by the IDs that the caller lists. Equal IDs must mean
+  the same in every project, because an equal local name would exclude an honest trial. In the
+  view these are accepted proofs, coverage records, delivery reports and provider responses. A
+  bill that two deliveries share has another ID in each project and is not compared.
 - The expiry of a channel is compared with the given cutoff and not with the present time.
 """
 from __future__ import annotations
@@ -261,13 +263,15 @@ _RATES = {
 _COMPARED = ("first_acceptance", "acceptance", _AUTONOMY, "rework", "confirmed_regressions",
              "defect_detection")
 _LOWER_IS_BETTER = ("rework", "confirmed_regressions")
+# The first reason of an undefined rate: a cell has no task
+_UNASSIGNED = "cell_unassigned"
 
 
 def _rate(rows: list[Json], weights: Weights, rate: _Rate) -> Rate:
     """Divide two weighted means for each assignment, as in the formula of a price."""
     cells = {cell: [row for row in rows if row["cell_id"] == cell] for cell in weights}
     if not all(cells.values()):
-        return "cell_unassigned"
+        return _UNASSIGNED
     total = base = Fraction(0)
     for cell, members in cells.items():
         counts, bases = [rate.count(row) for row in members], [rate.base(row) for row in members]

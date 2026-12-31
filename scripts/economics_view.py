@@ -48,18 +48,24 @@ How records count:
 - One proof counts for one result. When two assignments name the same digest of a coverage record
   or of an accepted decision, no acceptance of either counts. A rejection or a withdrawal stays.
   The flag is `proof_shared`. One digest for both kinds of acceptance of one result is allowed.
-- The same comparison is made in each cell, and a cell with a larger share of the candidate is a
-  losing cell, which only withholds the broad claim. Harm belongs to the cell of the assignment
-  that shows it. A block of several cells counts once in every cell with a harmed assignment, and
-  cells are never added up. An unknown count proves neither a worse nor a kept cell. Harm of a
-  whole team or project must be recorded at an assignment of every cell that it concerns.
-- `facts.subject.evidence_ids` lists the evidence that means the same in every project: each
-  digest of an accepted decision, technical proofs and coverage records alike, the digest of
-  each delivery report, and each expense with an ID of a delivery, which for a provider response
-  is one ID everywhere. A replication that shares one of them with the series or with a counted
-  replication has the reason `evidence_shared` and is no success. Its failure still counts. All
-  other names are local, such as those of assignments, attempts, measures and own expenses, and
-  source digests can name one file for many trials. They are not compared.
+- The comparison of harm is also made in each cell, and a cell with a larger
+  share of the candidate is a losing cell, which only withholds the broad claim. Harm belongs to
+  the cell of the assignment that shows it. A block of several cells counts once in every cell
+  with a harmed assignment, and cells are never added up. An unknown count proves neither a
+  worse nor a kept cell. Harm of a whole team or project must be recorded at an assignment of
+  every cell that it concerns.
+- Accepted proofs, coverage records, delivery reports and provider responses of two trials are
+  compared by `facts.subject.evidence_ids`: each digest of an accepted decision of both kinds,
+  the digest of each delivery report, and each expense with an ID of a delivery. A replication
+  that shares one of them with the series or with a counted replication has the reason
+  `evidence_shared` and is no success. Its failure still counts. Of the expenses only a
+  provider response has one ID in every project. The ID of any other expense contains its
+  project, so it is listed and proves nothing between two projects. A bill that two deliveries
+  share is not compared, because it can be legitimate. All other names are local, such as those
+  of assignments, attempts, measures and own expenses, and source digests can name one file for
+  many trials. They are not compared either.
+- A plan can hold a cell without any task. Then every rate of this cell and of each arm is
+  undefined with `cell_unassigned`, there is no saving, and only a failure can be proven.
 - A charge in `realized` with the ID of a ledger expense must have its purpose and its whole amount
   in the same basis. Otherwise the request is refused. An unknown charge is not compared.
 - The follow-up has its longest frozen length after the frozen plan and after the last of these
@@ -109,7 +115,10 @@ Limits:
   another digest and is not seen as the same proof.
 - Evidence that two trials share is not seen when one of them books the response under an own
   expense ID or as part of an aggregate, names a changed copy of the record, or replaced the
-  shared proof by a later decision. A shared calibration is not compared either.
+  shared proof by a later decision. A response has one ID only with an equal `provider_scope`, so
+  the same response under two scopes is not seen. A shared calibration is not compared either.
+- Two honest trials whose technical proofs are files with equal bytes are excluded, so a
+  proof file must name its project.
 - A charge in `realized` with an ID that the ledger does not have is not compared, and an expense
   that no charge names is not reported.
 - A coverage record shows only its cutoff here. Evidence inside it that is older than the frozen
@@ -456,7 +465,7 @@ def _proof_users(finished: Json) -> dict[str, set[str]]:
 
 
 def _evidence_ids(finished: Json, sets: list[Json]) -> list[str]:
-    """Name all evidence of a trial that has the same name in every project."""
+    """Name the evidence of a trial. An expense is named too when its ID holds the project."""
     return sorted({*_proof_users(finished), *(found["input_digest"] for found in sets),
                    *filter(ledger.is_delivery_expense, _ledger_expenses(finished))})
 
@@ -2635,10 +2644,11 @@ def _check_outcomes_shown(shown: _Shown) -> None:
             [[cell, counts[name, cell]["assigned"]] for cell in sorted(shown.weights)]]
            for name in shown.arms], "the outcomes have other assignments")
     for arm in arms:
+        empty = {cell["cell_id"] for cell in arm["cells"] if not cell["assigned"]}
         for name in decision._RATES:
             _check_rate(name, _rate(arm["rates"][name]), {
                 cell["cell_id"]: _rate(cell["rates"][name]) for cell in arm["cells"]},
-                shown.weights)
+                shown.weights, empty)
         for cell in arm["cells"]:
             count, rate = counts[arm["arm_id"], cell["cell_id"]], cell["rates"]["acceptance"]
             _require(rate["value"] is None or "outcome_differs" in shown.flags
@@ -2646,12 +2656,21 @@ def _check_outcomes_shown(shown: _Shown) -> None:
                      "an acceptance contradicts the ledger without a flag")
 
 
-def _check_rate(name: str, whole: Any, cells: dict[str, Any], weights: Json) -> None:
-    """Require the weighted mean of the cells, or a value between them if their base is open."""
+def _check_rate(name: str, whole: Any, cells: dict[str, Any], weights: Json,
+                unassigned: set[str]) -> None:
+    """Require the weighted mean of the cells, or a value between them if their base is open.
+
+    A rate is undefined exactly in the cells without a task, and then also in the whole arm.
+    """
     known = {cell: rate for cell, rate in cells.items() if isinstance(rate, Fraction)}
     reasons, empty = set(cells.values()) - set(known.values()), decision._RATES[name].empty
+    _require({cell for cell, rate in cells.items() if rate == decision._UNASSIGNED} == unassigned,
+             "a rate has another reason")
+    reasons -= {decision._UNASSIGNED}
     _require(reasons <= {"measure_unknown", empty} - {""}, "a rate has another reason")
-    if "measure_unknown" in reasons:
+    if unassigned:
+        _require(whole == decision._UNASSIGNED, "a rate without its cells")
+    elif "measure_unknown" in reasons:
         _require(whole == "measure_unknown", "a rate hides an unknown cell")
     elif not known:
         _require(whole == empty, "a rate without its cells")
