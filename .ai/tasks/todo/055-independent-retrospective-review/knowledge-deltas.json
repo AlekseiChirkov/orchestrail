@@ -94,13 +94,37 @@
       "source_step": "discovery-finalize"
     },
     {
-      "after": "| `scripts/retro_review.py` | (planned) Optional local review operations and command over finished records. The journal proves the order of cohort, seal, draft, forecast, trial and audit. It reads no run log and grants nothing. |",
+      "after": "| `scripts/retro_review.py` | Guarded review operations over one policy, one journal and finished foreign records. `Review(read_policy, verify=None)` offers each operation, and every one returns `status`, `reasons`, `result`, `escalations` and `head`. The journal proves the order of cohort, seal, draft, hypothesis, trial, decision and audit. A record is saved only behind the head that its guards have read. It reads no run log and grants nothing. `scripts/check-retro-review.py` is the standalone suite of the three review modules. |",
       "anchor": {
         "key": "`scripts/retro_review.py`",
         "section": "### Layer 5 — scripts"
       },
       "before": null,
       "id": "055-independent-retrospective-review-review",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_review_records.py` | Policy, readers of the foreign records, state folded from the journal, order guards and the saving step of the review operations. It names every trial that opens a decided finding again. If another writer has saved a record that no guard has read, the operation starts again from a new reading. |",
+      "anchor": {
+        "key": "`scripts/retro_review_records.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "055-independent-retrospective-review-review-records",
+      "operation": "upsert-entry",
+      "path": ".ai/memory/architecture.md",
+      "source_step": "discovery-finalize"
+    },
+    {
+      "after": "| `scripts/retro_review_results.py` | The one reader of stated losses, the recomputation of an economic result with a verifier of the caller, the verdict of each trial and the facts of a decision. Without a verifier every trial stays undecided, and only a stated loss is reported. |",
+      "anchor": {
+        "key": "`scripts/retro_review_results.py`",
+        "section": "### Layer 5 — scripts"
+      },
+      "before": null,
+      "id": "055-independent-retrospective-review-review-results",
       "operation": "upsert-entry",
       "path": ".ai/memory/architecture.md",
       "source_step": "discovery-finalize"
