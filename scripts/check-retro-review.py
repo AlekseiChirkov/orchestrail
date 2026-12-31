@@ -366,12 +366,31 @@ def write_tree(folder: Path, content: dict[Path, bytes | None]) -> None:
                 file.write(data)
 
 
+def parse_once(parse: Callable[[bytes], Json]) -> Callable[[bytes], Json]:
+    """Check the canonical form of equal record bytes only once in a run, to save its time."""
+    accepted: set[bytes] = set()
+
+    def parsed(data: bytes) -> Json:
+        if data in accepted:
+            return json.loads(data)
+        record = parse(data)
+        accepted.add(data)
+        return record
+
+    return parsed
+
+
+_parsing = mock.patch.object(retro_journal, "_parsed", parse_once(retro_journal._parsed))
+
+
 def setUpModule() -> None:
     global _folder
     _folder = TemporaryDirectory()
+    _parsing.start()
 
 
 def tearDownModule() -> None:
+    _parsing.stop()
     _folder.cleanup()
     _stages.clear()
 
@@ -2892,6 +2911,167 @@ class ClaimTests(LossTests):
         self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
         facts = self.conclude()["conclusion"]["facts"]
         self.assertEqual(facts["used_inputs"], [])
+
+
+class DisputeTests(LossTests):
+    """An open conflict of a trial opens every decision again that rests on this trial."""
+
+    # The tests of the base class run once.
+    locals().update({name: None for name in vars(LossTests) if name.startswith("test_")})
+
+    def dispute(self, **changes: Any) -> tuple[Json, Json]:
+        """Bring a differing copy of the first trial and return the own row and this copy."""
+        mine = self.rows()[trial_name(self.kept["trial"]["plan"])]
+        other = {**mine, **(changes or {"outcome_digest": sha("another outcome")})}
+        self.assertEqual(self.do("import_trials", rows=[other], origin="register-b")["result"][
+            "conflicted"], [mine["trial_id"]])
+        return mine, other
+
+    def rule(self, row: Json) -> None:
+        self.done("reconcile_trial", trial_id=row["trial_id"], row_digest=trials.row_digest(row),
+                  evidence_digest=sha("ruling"))
+
+    def gaps(self) -> list[str]:
+        """Return the gaps of the listed trials, which open their finding in every listing."""
+        found = self.done("status")
+        listed = found["undecided_results"]
+        self.assertEqual(found["undecided"], [
+            {"event_id": event_name(), "finding_ids": ["finding-1"]}] if listed else [])
+        scanned = self.done("scan")
+        self.assertEqual(scanned["undecided_results"], listed)
+        self.assertEqual([row["undecided"] for row in scanned["closures"]
+                          if row["task_id"] == "task-1"], [["finding-1"]] if listed else [])
+        return [row["gap"] for row in listed]
+
+    def decide(self, revision: int) -> str:
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": revision})
+        return self.conclude()["decision"]["status"]
+
+    def withheld(self, reason: str) -> None:
+        answer = self.do("summarize", **self.scope(scope_id="scope-2"))
+        self.assertEqual((answer["status"], answer["reasons"]), ("refused", [reason]))
+        self.assertEqual([row["task_id"] for row in answer["result"]["withheld"]], ["task-1"])
+        self.assertEqual([row["gap"] for row in answer["result"]["undecided_results"]], [reason])
+
+    def test_disputed_success_is_not_counted_until_its_own_result_is_confirmed(self) -> None:
+        self.at_stage("settled")
+        self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+        first = self.done("summarize", **self.scope(scope_id="scope-2"))
+        mine, _ = self.dispute()
+        self.assertEqual(self.gaps(), ["trial_conflicted"])
+        self.withheld("trial_conflicted")
+        self.rule(mine)
+        self.assertEqual(self.gaps(), [])
+        self.assertEqual(self.do("summarize", **self.scope(scope_id="scope-2"))["result"], first)
+        self.assertEqual(len(self.records("review_decision")), 1)
+
+    def test_replaced_evidence_needs_a_new_decision(self) -> None:
+        for name, changes, expected in (
+                ("outcome", {"outcome_digest": sha("another outcome")}, "missing_data"),
+                ("plan", {"plan_digest": sha("another plan")}, "missing_data"),
+                ("open again", {"state": "started", "held": money(5), "outcome_digest": None,
+                                "expense_ids": []}, "unresolved_investigation")):
+            with self.subTest(name):
+                self.at_stage("started")
+                self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=0))
+                self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+                _, other = self.dispute(**changes)
+                self.rule(other)
+                self.assertEqual(self.gaps(), ["result_replaced"])
+                self.withheld("result_replaced")
+                self.assertEqual(self.decide(2), expected)
+                self.assertEqual(self.gaps(), [])
+                self.done("summarize", **self.scope(scope_id="scope-2"))
+
+    def test_decision_during_a_conflict_is_followed_by_one_after_it(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        mine, _ = self.dispute()
+        self.assertEqual(self.decide(2), "unresolved_investigation")
+        self.assertEqual(self.gaps(), ["trial_conflicted"])
+        self.rule(mine)
+        self.assertEqual(self.gaps(), ["result_not_decided"])
+        self.assertEqual(self.decide(3), "conditional_success")
+        self.assertEqual(self.gaps(), [])
+
+    def test_conflict_of_another_trial_that_the_decision_names_holds_it_back(self) -> None:
+        for stage in ("settled", "started"):
+            with self.subTest(stage):
+                self.at_stage(stage)
+                self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+                trial = self.trial_parts("own", self.changed(), "second task")
+                self.run_trial(trial, self.settlement_parts(trial, "own"))
+                self.assertEqual(self.conclude()["decision"]["status"], "conditional_success")
+                mine, _ = self.dispute(cap=money(6), **(
+                    {"held": money(6)} if stage == "started" else {}))
+                self.assertEqual(self.gaps(), ["trial_conflicted"])
+                self.withheld("trial_conflicted")
+                self.rule(mine)
+                self.assertEqual(self.gaps(), [])
+                self.done("summarize", **self.scope(scope_id="scope-2"))
+
+    def test_disputed_rejection_stays_a_rejection_with_its_loss(self) -> None:
+        self.at_stage("started")
+        self.settle()
+        self.assertEqual(self.conclude()["decision"]["status"], "refuted")
+        mine, _ = self.dispute()
+        self.assertEqual(self.gaps(), ["trial_conflicted"])
+        for operation, parts in (("status", {}), ("scan", {}), ("summarize", self.scope())):
+            with self.subTest(operation):
+                answer = self.do(operation, **parts)
+                self.assertEqual((answer["status"], self.warnings(answer)), ("done", self.LOSS))
+                [row] = answer["result"]["undecided_results"]
+                self.assertEqual((row["gap"], bool(row["losses"])), ("trial_conflicted", True))
+        self.done("propose", **self.key("finding-1"),
+                  hypothesis={**self.kept["hypothesis"], "revision": 2})
+        answer = self.do("conclude", **self.key("finding-1"))
+        self.assertEqual((answer["result"]["decision"]["status"], self.warnings(answer)),
+                         ("unresolved_investigation", self.LOSS))
+        self.rule(mine)
+        self.assertEqual(self.decide(3), "refuted")
+        self.assertEqual(self.gaps(), [])
+
+    def test_loss_of_an_undecided_result_stays_warned_during_a_conflict(self) -> None:
+        for is_decided in (False, True):
+            with self.subTest(is_decided):
+                self.at_stage("started")
+                if is_decided:
+                    self.conclude()
+                self.settle()
+                self.dispute()
+                answer = self.do("status")
+                self.assertEqual(self.warnings(answer), self.LOSS)
+                self.assertEqual(self.gaps(), [
+                    "trial_conflicted" if is_decided else "result_not_decided"])
+
+    def test_loss_of_a_result_that_an_open_copy_replaced_stays_warned(self) -> None:
+        self.at_stage("started")
+        self.settle(amount=0)
+        _, other = self.dispute(state="started", held=money(5), outcome_digest=None,
+                                expense_ids=[])
+        self.rule(other)
+        answer = self.do("status")
+        self.assertEqual(self.warnings(answer), self.LOSS)
+        self.assertEqual(self.gaps(), ["result_not_decided"])
+        self.assertEqual(self.warnings(self.do("conclude", **self.key("finding-1"))), self.LOSS)
+        self.assertEqual(self.gaps(), [])
+
+    def test_conflict_of_a_later_trial_leaves_the_earlier_decision(self) -> None:
+        settled = {"state": "settled", "held": money(0), "outcome_digest": sha("outcome")}
+        for changes, gaps in (({"cap": money(6), "held": money(6)}, []),
+                              (settled, ["result_not_decided"])):
+            with self.subTest(gaps):
+                self.at_stage("settled")
+                self.rule(self.dispute()[0])
+                self.conclude()
+                self.done("propose", **self.key("finding-1"),
+                          hypothesis={**self.kept["hypothesis"], "revision": 2})
+                self.kept["trial"] = self.trial_parts("2", task="fresh task", role="replication")
+                self.done("reserve_trial", **self.kept["trial"])
+                self.dispute(**changes)
+                found = self.done("summarize", **self.scope(scope_id="scope-2"))
+                self.assertEqual([row["gap"] for row in found["undecided_results"]], gaps)
 
 
 class ClosedKeyTests(ReviewCase):
