@@ -1,0 +1,45 @@
+.ai/adr/0077-task-055-independent-retrospective-review.md
+  s_63be9490b4856b::t_0d89dec1dbf019 1-133
+.ai/tasks/todo/055-independent-retrospective-review/T-01-depth-triage/description.md
+  s_63be9490b4856b::t_fad8aaf009a8a9 1-53
+.ai/tasks/todo/055-independent-retrospective-review/T-02-sealed-assessment/description.md
+  s_63be9490b4856b::t_a6155319009a32 1-47
+.ai/tasks/todo/055-independent-retrospective-review/T-03-trial-register/description.md
+  s_63be9490b4856b::t_97a9a67f46cd90 1-61
+.ai/tasks/todo/055-independent-retrospective-review/T-04-low-priority-audit/description.md
+  s_63be9490b4856b::t_0a269006a2171e 1-42
+.ai/tasks/todo/055-independent-retrospective-review/T-05-scope-summary/description.md
+  s_63be9490b4856b::t_5846bcd0334487 1-40
+.ai/tasks/todo/055-independent-retrospective-review/T-06-review-journal/description.md
+  s_63be9490b4856b::t_0c44c0f818ce90 1-44
+.ai/tasks/todo/055-independent-retrospective-review/T-07-review-operations/description.md
+  s_63be9490b4856b::t_b6e6a97275b9ef 1-110
+.ai/tasks/todo/055-independent-retrospective-review/T-08-command-workflow-and-guide/description.md
+  s_63be9490b4856b::t_1d0180e007deee 1-50
+.ai/tasks/todo/055-independent-retrospective-review/knowledge-deltas.json
+  s_63be9490b4856b::t_af610c35a08692 1-119
+.ai/tasks/todo/055-independent-retrospective-review/parallel-plan.json
+  s_63be9490b4856b::t_8bd0180b7f91cb 1-462
+.ai/tasks/todo/055-independent-retrospective-review/plan.md
+  s_63be9490b4856b::t_e88c943778f0a9 1-79
+.ai/tasks/todo/055-independent-retrospective-review/state-archive.md
+  s_63be9490b4856b::t_a2d11411f22499 1-48
+.ai/tasks/todo/055-independent-retrospective-review/state.md
+  s_63be9490b4856b::t_ab9f1e6c8f227d 1-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e18e2a2cd80cb04aa6365a5b1cba7e02c12f92e",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "unknown"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
