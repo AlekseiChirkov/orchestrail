@@ -80,11 +80,11 @@ PART_NAMES = ("economics_view", "economics_protocol", "economics_ledger", "econo
               "economics_planning", "economics_decision", "obligation_coverage")
 REPORT_FIELDS = (
     "schema_version", "kind", "series_id", "project_id", "revision", "stage", "plan_digest",
-    "register_digest", "input_digest", "cutoff", "basis", "unit", "populations",
-    "exposure_groups", "ledger", "estimate", "planning", "safeguards", "diagnostics", "feedback",
-    "realized", "channel", "facts", "outcome", "reasons", "failed_arms", "adoption_scope",
-    "component", "portability", "export_allowed", "export_blockers", "broad_claim",
-    "denominators", "exclusions")
+    "register_digest", "input_digest", "cutoff", "basis", "unit", "comparison",
+    "comparison_digest", "populations", "exposure_groups", "ledger", "estimate", "planning",
+    "safeguards", "diagnostics", "feedback", "realized", "channel", "facts", "outcome", "reasons",
+    "failed_arms", "adoption_scope", "component", "portability", "export_allowed",
+    "export_blockers", "broad_claim", "denominators", "exclusions")
 VERDICT_FIELDS = REPORT_FIELDS[REPORT_FIELDS.index("outcome"):REPORT_FIELDS.index("denominators")]
 SUPPORTED = ("local_only", "eligible_for_owner_review")
 # Prices of six blocks. Every saving is near 4 and the recorded pairs are close together.
@@ -781,10 +781,14 @@ class ShapeTest(ViewCase):
         cell = request["plan"]["cells"][0]
         key = {name: cell[name] for name in ("task_class", "cache", "source_family", "difficulty",
                                              "model", "load_band")}
+        control = plans.arm_of(request["plan"], CONTROL)
 
         self.assertEqual(report["facts"]["subject"], {
             "project_id": "project-1", "authority_digest": sha("authority"),
-            "candidate_digest": sha("release candidate"), "cells": [content_digest(key)]})
+            "candidate_digest": sha("release candidate"), "cells": [content_digest(key)],
+            "holdout_family": "family-new", "earlier_families": ["family-old"],
+            "control_digest": control["release_digest"],
+            "comparison_digest": report["comparison_digest"]})
 
     def test_tasks_of_the_archived_blocks_come_from_the_register(self) -> None:
         request, report = winning()
@@ -2889,6 +2893,9 @@ class ReplicationTest(ViewCase):
             "authority_digest": sha("authority 2"), "managed": True,
             "candidate_digest": sha("release candidate"), "stage": "replication",
             "prior_uses": [], "cells": trial["facts"]["subject"]["cells"],
+            "holdout_family": "family-2", "earlier_families": ["family-old"],
+            "comparison_digest": trial["comparison_digest"],
+            "control_digest": trial["facts"]["subject"]["control_digest"],
             "report": known({"outcome": "local_only", "reasons": ["replication_missing"],
                              "evidence_complete": True, "failed_arms": []})})
 
@@ -2928,6 +2935,278 @@ class ReplicationTest(ViewCase):
         for name, change in cases.items():
             with self.subTest(name):
                 self.assertRefused({**request, "replications": [{**trial, **change}]})
+
+
+# What decides support. A trial counts as a replication only with the same values.
+SAFEGUARD_TERMS = ("safeguard_id", "outcome", "hard", "claim", "margin", "confidence", "unit",
+                   "follow_up_ms", "multiplicity", "look", "interval_method", "minimum_units")
+COMPARISON_TERMS = ("basis", "unit", "look", "safeguards", "max_mean_delay_ms", "follow_up_ms",
+                    "draws", "simulations", "target_power")
+
+
+def trial_of(plan: Json, edit: Callable[[Json], Any] = lambda request: None) -> Json:
+    """Register the finished trial of a plan. The edit changes its records first."""
+    names = {arm["arm_id"]: name for name, role in zip(ARMS, ("control", "shadow", "candidate"))
+             for arm in plan["arms"] if arm["role"] == role}
+    costs = costs_by_block({name: WINNING[own] for name, own in names.items()})
+    text = canonical(make_request(plan, costs)).decode()
+    for name in ("basis", "unit"):
+        text = text.replace(f'"{name}-1"', f'"{plan["contrast"][name]}"')
+    request = json.loads(text)
+    edit(request)
+    report = view(confirmed(request))
+    subject = report["facts"]["subject"]
+    return replication(plan=known(plan), report=known(report), project_id=subject["project_id"],
+                       authority_digest=subject["authority_digest"])
+
+
+def edited_plan(*path: Any, value: Any) -> Json:
+    return changed(replication_plan(), *path, value=value)
+
+
+def other_comparisons() -> Iterator[tuple[str, Json]]:
+    """Freeze every replication that differs from the subject in exactly one term."""
+    yield "basis", edited_plan("contrast", "basis", value="tokens")
+    yield "unit", edited_plan("contrast", "unit", value="tok")
+    for name, value in (("claim", "comparative"), ("margin", "0.98"), ("hard", True),
+                        ("confidence", "0.9"), ("minimum_units", 5), ("outcome", "harm-9"),
+                        ("unit", "session"), ("follow_up_ms", 999), ("safeguard_id", "other")):
+        yield f"{name} of a safeguard", edited_plan("safeguards", 1, name, value=value)
+    safeguards = replication_plan()["safeguards"]
+    yield "fewer safeguards", edited_plan("safeguards", value=safeguards[:1])
+    yield "more safeguards", edited_plan("safeguards", value=[
+        *safeguards, {**safeguards[1], "safeguard_id": "safeguard-3"}])
+    yield "delay limit", edited_plan("limits", "max_mean_delay_ms", value=known(999_999))
+    yield "follow-up", edited_plan("follow_up", "duration_ms", value=1001)
+    for name, value in (("draws", 9), ("simulations", 11), ("target_power", "0.7")):
+        yield name, edited_plan("statistics", name, value=value)
+
+
+def free_plan() -> Json:
+    """Freeze the same comparison with everything else that another project may choose."""
+    plan = make_plan("replication", 6, series_id="series-2", project_id="project-2", revision=4,
+                     frozen_at="2030-01-01T06:00:00Z")
+    text = canonical(plan).decode()
+    for old, new in ((CONTROL, "ordinary-x"), (SHADOW, "shadow-x"), (CANDIDATE, "changed-x")):
+        text = text.replace(f'"{old}"', f'"{new}"')
+    plan = json.loads(re.sub(r'"task-(\d)-simple"', r'"work-\1"', text))
+    plans.arm_of(plan, "ordinary-x")["release_digest"] = sha("ordinary release elsewhere")
+    plan["contrast"].update(effect="2.9", forecast="Less.", falsifier="More.")
+    plan["statistics"]["seed"] = 11
+    plan["statistics"]["sizes"][0].update(size_id="own-size", contrast_cost="7")
+    plan["economics"].update(risk_reserve="1", acceptance_forecast=known(30), horizon="One year")
+    plan["minimum_blocks"] = {"simple": 3}
+    plan["limits"].update(budget="90", max_attempts=2)
+    plan["holdout"].update(family="family-2", custodian="custodian-2")
+    plan["authority"].update(authority_id="authority-2", digest=sha("authority 2"), budget="45")
+    plan["safeguards"].reverse()
+    return plan
+
+
+class ComparisonTest(ViewCase):
+    """A replication repeats the comparison that was frozen, and nothing else counts."""
+
+    def report_with(self, *items: Json, **changes: Any) -> Json:
+        request, _ = winning()
+        return view(confirmed_events({**request, "replications": list(items), **changes}))
+
+    def assertExcluded(self, item: Json, *reasons: str, **changes: Any) -> None:
+        """Require the same verdict as without the trial."""
+        report, alone = self.report_with(item, **changes), self.report_with(**changes)
+        self.assertEqual((report["portability"]["state"], report["portability"]["rows"][0]["state"],
+                          report["portability"]["rows"][0]["reasons"]),
+                         ("missing", "excluded", list(reasons)))
+        for name in ("outcome", "reasons", "adoption_scope", "export_allowed"):
+            self.assertEqual(report[name], alone[name])
+        self.assertEqual(report["outcome"], "local_only")
+
+    def test_report_shows_the_frozen_comparison_and_its_digest(self) -> None:
+        request, report = winning()
+        plan = request["plan"]
+        self.assertEqual(report["comparison"], {
+            "basis": "basis-1", "unit": "unit-1", "look": "single",
+            "safeguards": [{name: item[name] for name in SAFEGUARD_TERMS}
+                           for item in plan["safeguards"]],
+            "max_mean_delay_ms": known(500), "follow_up_ms": 1000, "draws": 8, "simulations": 10,
+            "target_power": "0.8"})
+        self.assertEqual(set(report["comparison"]), set(COMPARISON_TERMS))
+        self.assertEqual(report["comparison_digest"], content_digest(report["comparison"]))
+
+    def test_each_single_difference_excludes_a_supported_trial(self) -> None:
+        digests = set()
+        for name, plan in other_comparisons():
+            with self.subTest(name):
+                item = trial_of(plan)
+                self.assertEqual(item["report"]["value"]["outcome"], "local_only")
+                self.assertExcluded(item, "comparison_differs")
+                digests.add(item["report"]["value"]["comparison_digest"])
+        self.assertEqual(len(digests), len(list(other_comparisons())))
+
+    def test_trial_with_own_free_choices_counts(self) -> None:
+        item = trial_of(free_plan())
+        self.assertEqual(item["report"]["value"]["outcome"], "local_only")
+
+        report = self.report_with(item)
+
+        self.assertEqual((report["outcome"], report["portability"]["rows"]), (
+            "eligible_for_owner_review", [{
+                "replication_id": "replication-2", "project_id": "project-2", "managed": True,
+                "control_digest": sha("ordinary release elsewhere"), "state": "successful",
+                "reasons": []}]))
+        self.assertNotEqual(report["facts"]["subject"]["control_digest"],
+                            sha("ordinary release elsewhere"))
+
+    def test_reserve_of_the_subject_or_of_a_counted_trial_never_counts_again(self) -> None:
+        self.assertExcluded(trial_of(edited_plan("holdout", "family", value="family-new")),
+                            "holdout_used")
+        plan = changed(replication_plan("3"), "holdout", "family", value="family-2")
+        again = {**trial_of(plan), "replication_id": "replication-3"}
+        for items in ((replication(), again), (again, replication())):
+            report = self.report_with(*items)
+            self.assertEqual([(row["state"], row["reasons"])
+                              for row in report["portability"]["rows"]],
+                             [("successful", []), ("excluded", ["holdout_used"])])
+            self.assertEqual(report["adoption_scope"], "project")
+
+    def test_reserve_of_an_earlier_trial_of_the_subject_never_counts(self) -> None:
+        self.assertExcluded(trial_of(edited_plan("holdout", "family", value="family-tuned")),
+                            "holdout_used", history=[
+            earlier_trial(), earlier_trial(series_id="series-t", stage="calibration",
+                                           treatment_factors=[], component="not_applicable",
+                                           holdout_family="family-tuned",
+                                           report_digest=sha("tuning"))])
+
+    def test_families_of_the_history_are_sorted_and_named_once(self) -> None:
+        request, _ = winning()
+        request["history"] = [earlier_trial(series_id=f"series-{name}", report_digest=sha(name),
+                                            holdout_family=f"family-{name}")
+                              for name in ("z", "a")]
+        request["history"].append({**request["history"][0], "report_digest": sha("again")})
+        report = view(confirmed_events(request))
+        self.assertEqual(report["facts"]["subject"]["earlier_families"], ["family-a", "family-z"])
+
+    def test_used_reserve_of_a_report_contradicts_its_passed_gate(self) -> None:
+        report = winning()[1]
+        for value in (["family-new"], ["family-new", "family-old"]):
+            facts = changed(report["facts"], "subject", "earlier_families", value=value)
+            with self.subTest(value), self.assertRaisesRegex(ValueError, "holdout"):
+                golden.validate_savings_view({**report, "facts": facts, **decision.decide(facts)})
+        request, _ = winning()
+        request["history"].append(earlier_trial(series_id="series-t", holdout_family="family-new",
+                                                report_digest=sha("tuning")))
+        used = view(request)
+        self.assertGate(used, "holdout", "holdout_used")
+        self.assertIs(golden.validate_savings_view(used), used)
+
+    def test_adverse_trial_of_another_comparison_still_counts(self) -> None:
+        def worse(request: Json) -> None:
+            for row in request["outcomes"]["rows"]:
+                if row["arm_id"] == CANDIDATE:
+                    row["rework"] = known(3)
+
+        item = trial_of(edited_plan("limits", "max_mean_delay_ms", value=known(999_999)), worse)
+        report = self.report_with(item)
+        self.assertEqual((report["portability"]["rows"][0]["state"],
+                          report["portability"]["rows"][0]["reasons"]),
+                         ("failed", ["safeguard_worse"]))
+        self.assertEqual((report["outcome"], report["reasons"], report["export_allowed"],
+                          report["export_blockers"]),
+                         ("local_only", ["replication_failed"], False, ["replication-2"]))
+
+    def test_order_of_the_safeguards_gives_one_comparison(self) -> None:
+        plan = make_plan()
+        plan["safeguards"].reverse()
+        report, expected = view(confirmed(make_request(plan))), winning()[1]
+        for name in ("comparison", "comparison_digest"):
+            self.assertEqual(report[name], expected[name])
+
+    def test_another_spelling_of_an_equal_amount_is_refused(self) -> None:
+        for path, value in ((("safeguards", 0, "margin"), "0.990"),
+                            (("safeguards", 0, "confidence"), "19/20"),
+                            (("statistics", "target_power"), "0.80"),
+                            (("statistics", "draws"), 8.0)):
+            with self.subTest(path):
+                request, _ = winning()
+                self.assertRefused(changed(request, "plan", *path, value=value))
+
+    def test_trial_without_a_report_has_no_known_comparison(self) -> None:
+        for change, control in (({}, winning()[1]["facts"]["subject"]["control_digest"]),
+                                ({"plan": unknown("running")}, None)):
+            report = self.report_with(replication(reason="running", **change))
+            row = report["facts"]["replications"][0]
+            self.assertEqual((row["comparison_digest"], row["control_digest"],
+                              row["earlier_families"]), (None, control, None))
+            self.assertEqual(report["portability"]["rows"][0]["reasons"], ["running"])
+
+    def test_report_without_its_plan_names_its_comparison_and_control(self) -> None:
+        report = self.report_with(replication(plan=unknown("unavailable")))
+        row, subject = report["facts"]["replications"][0], report["facts"]["subject"]
+        self.assertEqual((row["comparison_digest"], row["control_digest"], row["holdout_family"]),
+                         (subject["comparison_digest"], subject["control_digest"], None))
+        self.assertEqual(report["portability"]["rows"][0]["reasons"],
+                         ["cells_unsupported", "stage_not_replication"])
+
+    def resealed(self, report: Json, *path: Any, value: Any) -> Json:
+        """Change a term of the comparison and every digest of it."""
+        report = changed(report, "comparison", *path, value=value)
+        digest = content_digest(report["comparison"])
+        report = changed(report, "comparison_digest", value=digest)
+        report = changed(report, "facts", "subject", "comparison_digest", value=digest)
+        return {**report, **decision.decide(report["facts"])}
+
+    def test_finished_report_with_other_terms_is_refused(self) -> None:
+        report = winning()[1]
+        golden.validate_savings_view(self.resealed(report, "look", value="single"))
+        safeguards = report["comparison"]["safeguards"]
+        for path, value in (
+                (("basis",), "tokens"), (("unit",), "tok"), (("look",), "repeated"),
+                (("draws",), 9), (("simulations",), 11), (("target_power",), "0.7"),
+                (("target_power",), "0.80"), (("max_mean_delay_ms",), known(501)),
+                (("max_mean_delay_ms",), unknown("not_set")), (("follow_up_ms",), 0),
+                (("safeguards",), safeguards[:1]), (("safeguards",), safeguards[::-1]),
+                (("safeguards",), []), (("safeguards", 0, "safeguard_id"), "safeguard-0"),
+                (("safeguards", 0, "claim"), "comparative"),
+                (("safeguards", 0, "margin"), "0.98"), (("safeguards", 0, "margin"), "0.990"),
+                (("safeguards", 0, "confidence"), "0.9"),
+                (("safeguards", 0, "minimum_units"), 5), (("safeguards", 0, "hard"), 1),
+                (("safeguards", 0, "look"), "repeated"),
+                (("safeguards", 0, "follow_up_ms"), True)):
+            with self.subTest(path, value=value), self.assertRaises(ValueError):
+                golden.validate_savings_view(self.resealed(report, *path, value=value))
+
+    def test_digest_that_does_not_name_the_shown_comparison_is_refused(self) -> None:
+        report = winning()[1]
+        for paths in ((("comparison_digest",),), (("facts", "subject", "comparison_digest"),),
+                      (("comparison_digest",), ("facts", "subject", "comparison_digest"))):
+            other = report
+            for path in paths:
+                other = changed(other, *path, value=sha("other"))
+            with self.subTest(paths), self.assertRaises(ValueError):
+                golden.validate_savings_view({**other, **decision.decide(other["facts"])})
+
+    def test_report_that_contradicts_the_frozen_terms_of_its_plan_is_refused(self) -> None:
+        item = replication()
+        report = self.resealed(item["report"]["value"], "safeguards", 1, "hard", value=True)
+        subject = item["report"]["value"]
+        forged = {"terms": report}
+        for name, value in (("holdout_family", "family-9"), ("control_digest", sha("other")),
+                            ("cells", [sha("other cell")])):
+            forged[name] = changed(subject, "facts", "subject", name, value=value)
+        for name, value in forged.items():
+            with self.subTest(name):
+                golden.validate_savings_view(value)
+                request, _ = winning()
+                request["replications"] = [{**item, "report": known(value)}]
+                self.assertRefused(request, "a replication contradicts its plan")
+
+    def test_series_without_a_known_cost_still_shows_its_comparison(self) -> None:
+        plan, expected = make_plan("calibration"), winning()[1]
+        plan["statistics"]["calibration_digest"] = None
+        request = make_request(plan, lambda row: 9)
+        report = view(request, refusing(request["ledger_input"]["expenses"][0]))
+        self.assertIsNone(report["planning"]["sizing"]["simulated"])
+        self.assertEqual(report["comparison_digest"], expected["comparison_digest"])
+        self.assertIs(golden.validate_savings_view(report), report)
 
 
 class ChannelTest(ViewCase):
@@ -3191,16 +3470,18 @@ def other_values(value: Any) -> list[Any]:
 OPEN_FIELDS = (
     "channel.qualification_digest.value", "denominators.minimum_blocks.simple",
     "diagnostics.controls.controls.*.control_id", "diagnostics.exposure.*.position.value",
-    "facts.replications.*.authority_digest", "facts.subject.authority_digest", "feedback.basis",
+    "facts.replications.*.authority_digest", "facts.replications.*.earlier_families.*",
+    "facts.replications.*.earlier_families[]", "facts.replications.*.holdout_family",
+    "facts.subject.authority_digest", "facts.subject.control_digest",
+    "facts.subject.earlier_families.*", "facts.subject.earlier_families[]",
+    "facts.subject.holdout_family", "feedback.basis",
     "feedback.level_costs.*.level", "feedback.level_costs[]", "feedback.unit", "input_digest",
     "ledger.rows.*.decisions.procedural.evidence.*", "ledger.rows.*.decisions.technical.evidence.*",
     "plan_digest", "planning.calibration.gaps.*.value",
-    "planning.precision.safeguards.*.minimum_units",
     "planning.sensitivity.cases.*.interval.value.upper", "planning.sizing.selection.budget",
-    "planning.sizing.selection.sizes.*.cost", "planning.sizing.selection.target_power",
+    "planning.sizing.selection.sizes.*.cost",
     "planning.sizing.simulated.effect", "realized.effect_ids.*", "realized.effect_ids[]",
     "realized.expense_ids.*", "realized.expense_ids[]", "register_digest", "revision",
-    "safeguards.comparison.max_mean_delay_ms.value",
     "safeguards.harm.safeguards.*.arms.*.harmed")
 
 OPEN_TROUBLED_FIELDS = (
@@ -5156,6 +5437,23 @@ class GuideTest(CommandCase):
                       "keeps the names and roles of its arms"):
             with self.subTest(words):
                 self.assertIn(words, text)
+
+    def test_guide_lists_the_bound_and_the_free_choices_of_a_replication(self) -> None:
+        part = self.text.split("\n## Replications\n")[-1].split("\n## ")[0]
+        self.assertIn("**Bound.**", part)
+        bound, _, free = part.partition("**Free.**")
+        for name in ("contrast.basis", "contrast.unit", "contrast.look", "safeguards",
+                     "limits.max_mean_delay_ms", "follow_up.duration_ms", "statistics.draws",
+                     "statistics.simulations", "statistics.target_power", *SAFEGUARD_TERMS):
+            with self.subTest(name):
+                self.assertIn(f"`{name}`", bound)
+        for name in ("project_id", "blocks", "minimum_blocks", "arm_id", "statistics.seed",
+                     "statistics.sizes", "contrast.effect", "economics", "limits.budget",
+                     "frozen_at", "release_digest", "cells", "contrast.treatment_factors"):
+            with self.subTest(name):
+                self.assertIn(f"`{name}`", free)
+        self.assertIn("`comparison_differs`", part)
+        self.assertRegex(part, r"earlier trial in the `history`[^.]*`holdout_used`")
 
     def test_guide_is_linked_from_the_manuals(self) -> None:
         for path, target in (("docs/README.md", "(WORKFLOW-ECONOMICS.md)"),
