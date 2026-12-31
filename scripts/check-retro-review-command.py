@@ -154,6 +154,13 @@ class CommandCase(project.ReviewCase):
         self.assertEqual(project.read_tree(self.base), before)
         return answer
 
+    def two_registers(self) -> tuple[Json, Json]:
+        """Copy the journal, and return the policies of the old review and the later register."""
+        shutil.copytree(self.base / "journal", self.base / "later")
+        return (project.make_policy(
+            self.base, trial_budget=project.make_budget(revision=2, max_trials=0)),
+            project.make_policy(self.base, journal=str(self.base / "later")))
+
     def critical(self, **changes: Any) -> Json:
         return self.intake_parts(project.observation(critical="yes"), **changes)
 
@@ -1333,10 +1340,7 @@ class OperatingTests(CommandCase):
     def test_trial_of_the_later_register_is_accepted_and_judged_in_the_old_review(self) -> None:
         """Two journals of one project stand for the old review and the later register."""
         self.at_stage("proposed")
-        shutil.copytree(self.base / "journal", self.base / "later")
-        later = project.make_policy(self.base, journal=str(self.base / "later"))
-        old = project.make_policy(
-            self.base, trial_budget=project.make_budget(revision=2, max_trials=0))
+        old, later = self.two_registers()
 
         def run(policy: Json, operation: str, **parts: Any) -> Answer:
             self.policy = policy
@@ -1821,6 +1825,46 @@ class ObserverTests(CommandCase):
                          (1, "unchanged"))
         self.assertEqual(self.run_command("status").code, FINISHED)
 
+    def test_effect_of_a_foreign_trial_lies_between_acceptance_and_start(self) -> None:
+        self.at_stage("proposed")
+        self.claim()
+        old, later = self.two_registers()
+
+        def run(policy: Json, operation: str, code: int = FINISHED, **parts: Any) -> Json:
+            self.policy = policy
+            answer = self.run_command(operation, **parts)
+            self.assertEqual(answer.code, code, answer.record)
+            return answer.record["result"]
+
+        def taken() -> Json:
+            return run(old, "import_trials", origin="register-b",
+                       rows=run(later, "export_trials")["rows"])
+
+        trial, release = self.trial_parts(), {
+            "trial_id": self.trial, "proof_digest": sha("proof"), "reason": "Not accepted."}
+        run(later, "reserve_trial", **trial)
+        taken()
+        waiting, minute = project.read_tree(self.base), self.minute
+        run(old, "reserve_trial", UNFINISHED, **{**trial, "grant": None})
+        run(later, "release_trial", **release)
+        self.assertEqual(self.settle_effect(), (1, "not_pending"))
+        self.assertEqual([row["state"] for row in self.expire()["recovered"]], ["pending"])
+
+        project.write_tree(self.base, waiting)
+        self.minute = minute
+        run(old, "reserve_trial", **trial)
+        self.assertEqual(self.observe("start-effect", **self.held, effect=self.trial)[:2],
+                         (0, "saved"))
+        run(later, "start_trial", **self.start_parts(trial))
+        self.assertEqual(self.expire()["held"], [self.event["event"]])
+        run(later, "settle_trial", **self.settlement_parts(trial))
+        [copied] = [row for row in taken()["copies"] if row["row"]["state"] == "settled"]
+        run(old, "reconcile_trial", trial_id=self.trial, row_digest=copied["row_digest"],
+            evidence_digest=sha("ruling"))
+        run(old, "settle_trial", **self.settlement_parts(trial))
+        self.assertEqual(self.settle_effect(), (0, "settled"))
+        self.assertEqual([row["state"] for row in self.expire()["recovered"]], ["pending"])
+
     def test_lost_answer_of_a_start(self) -> None:
         start = self.start_parts(self.kept["trial"])
         self.assertEqual(self.run_command("start_trial", **start).summary(),
@@ -1984,13 +2028,26 @@ class WorkflowTests(TextCase):
         self.assertNotIn(-1, places)
         self.assertEqual(places, sorted(places))
 
-    def test_accepted_trial_is_left_to_the_later_register(self) -> None:
+    def test_every_trial_is_left_to_the_later_register(self) -> None:
         self.assert_named(
             section(self.text, "## Step 4 — Test one hypothesis"),
+            "If another register has taken over, the end of this step replaces items 3 to 5.",
             "(../docs/RETROSPECTIVE-REVIEW.md#handing-over-the-register)",
-            "Never run `start-trial` or `release-trial` here for a trial of the later register")
-        self.assert_named(section(self.text, "## End early with a claimed event"),
-                          "leave it to that register")
+            "every trial, also one that was reserved here before the handover",
+            "Never run `start-trial` or `release-trial` here",
+            "`settle-trial` only for the equal settlement",
+            "Go on only after `reserve-trial` has answered `done` or `unchanged`. After any other "
+            "answer run no `start-effect`.",
+            "run `start-effect` next, before that register starts the trial. Only its exit code 0 "
+            "permits the start.",
+            "In every other case that register must not start the trial and has to release it.",
+            "Item 6 applies after the trial has ended there.")
+        self.assert_named(
+            section(self.text, "## End early with a claimed event"),
+            "If another register has taken over, leave every trial to it, also one that was "
+            "reserved here before",
+            "Release nothing here, and settle nothing except for the equal settlement",
+            "Settle the effect only after the trial has ended.")
 
     def test_limits_of_the_workflow_are_stated(self) -> None:
         self.assert_named(
@@ -2148,7 +2205,9 @@ class GuideTests(TextCase):
         self.assert_named(
             takeover, "can no longer accept the trial", "statement of the later register",
             "Only the later register watches the start", "with `grant_mismatch`",
-            "closes the event until the owner rules", "every own reservation and every start")
+            "closes the event until the owner rules", "every own reservation and every start",
+            "The old review never releases such a trial",
+            "A renewed grant with the same operator does no harm")
         self.assert_named(section(self.text, "## Trials and budget"),
                           "`limit`, `max_trials` and an open debt do not refuse it")
 
