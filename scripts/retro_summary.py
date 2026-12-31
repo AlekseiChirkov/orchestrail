@@ -21,6 +21,26 @@ Rules that keep a summary from saying more than its records:
   finding that has vanished from one whose new assessment is still under way.
 - An unknown amount is never zero, and a saved amount that is unknown now is not used again.
 
+A scope stays withheld until a record outside of this part changes:
+
+- `task_missing`, `review_missing`, `acceptance_missing` and `receipt_missing` end when the named
+  record arrives. A review has to be the latest one, with a critic and for a verified closure.
+- `task_unlisted` ends when the foreign record is no longer passed, because an inventory is
+  frozen. A larger scope is another one.
+- `closure_unverified` for the latest closure ends when it is verified, or when a later version
+  or generation is. A closure that no summary has stated can also be removed from the scope.
+- `closure_unverified` for an earlier version ends only when this version is verified, because
+  a judgment claims that it was, or a summary has stated it. A judgment that calls its closure
+  not verified withholds nothing and stays history.
+- `closure_unverified` for a reopened result without an earlier summary ends with a new verified
+  closure. For an event that is not listed it ends when the closure is listed.
+- `conflict_open` ends when only one content of the record is passed. If the previous summary has
+  stated the record, this has to be the stated content, and a lost record has to come back. A
+  judgment also needs the closure version with its evidence and the judgment that it names.
+- A withheld total does not hold the summary back. It ends as described above for amounts, with
+  a known amount for an unknown one.
+- The highest revision has no end. It needs a new scope.
+
 Limits, because the records cannot show it, and duties of the caller:
 
 - All records belong to one project. They name none, so a mixture cannot be recognized here.
@@ -455,11 +475,16 @@ class _Review:
             self._check_current(standing.row, task, rows)
 
     def _compare(self, subject: Json, task: str) -> None:
-        """Compare a judgment with the closure of its own version."""
+        """Compare a judgment with the closure of its own version.
+
+        A judgment that calls its closure not verified agrees with such a row. It can only be
+        history, because the latest review has to be one of a verified closure.
+        """
         closure = self.closures.version(subject["event_id"], subject["version"])
         if closure is None or _has_other_evidence(subject, closure):
             self.reasons.add(CONFLICT_OPEN, task, subject["event_id"])
-        if closure is not None and closure["closure"] != "verified":
+        if (closure is not None and closure["closure"] != "verified"
+                and subject["closure"] == "verified"):
             self.reasons.add(CLOSURE_UNVERIFIED, task, subject["event_id"])
 
     def _count(self, task: str, rows: dict[str, Json]) -> None:
