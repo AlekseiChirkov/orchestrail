@@ -293,6 +293,17 @@ class PopulationTests(AuditCase):
             with self.subTest(f"{label} after the interval"):
                 self.assertEqual(self.identifiers([outside, first]), [identity(first)])
 
+    def test_only_the_latest_input_revision_of_an_event_counts(self) -> None:
+        first = make_judgment(1)
+        other = make_judgment(1, 2, finding_id="finding-other")
+        for depth, eligible in ((2, True), (5, False)):
+            later = make_judgment(1, depth, input_revision=2)
+            for rows in ([first, other, later], [later, other, first]):
+                with self.subTest(depth=depth):
+                    self.assertEqual(self.identifiers(rows), [identity(later)] if eligible else [])
+        outside = make_judgment(1, 2, input_revision=2, recorded_at=END)
+        self.assertEqual(self.identifiers([first, outside]), [identity(first)])
+
     def test_two_findings_of_one_event_are_two_judgments(self) -> None:
         rows = [make_judgment(1, 2), make_judgment(1, 2, finding_id="finding-other")]
         self.assertEqual(self.identifiers(rows), sorted(map(identity, rows)))
@@ -427,6 +438,32 @@ class ShapeTests(AuditCase):
             self.refused(f"packet {value!r}"[:60],
                          lambda: call("packet", example.plan, example.judgments, value, 1, AUDITOR))
 
+    def test_deeply_nested_draw_is_refused(self) -> None:
+        example = worked_example()
+        assert example.record is not None
+        nested: list[Any] = []
+        for _ in range(100_000):
+            nested = [nested]
+        example.record = {**example.record, "cases": nested}
+        self.refused("nested", example.result)
+
+    def test_amount_above_the_length_limit_is_refused(self) -> None:
+        longest = "9" * 512
+        for basis in ("billed", "list_price"):
+            for value, is_valid in ((longest, True), (longest + "9", False)):
+                example = Audit((1,))
+                example.pay(1, costs=[{"basis": basis, "unit": "EUR", "value": value,
+                                       "reason": None}])
+                if is_valid:
+                    call("validate_report", example.report())
+                else:
+                    self.refused(basis, example.result)
+        for value in (longest, "0." + "1" * 510):
+            call("validate_plan", make_plan(budget={"amount": value, "basis": "billed",
+                                                    "unit": "EUR"}))
+            self.refused("budget", lambda: call("validate_plan", make_plan(
+                budget={"amount": value + "1", "basis": "billed", "unit": "EUR"})))
+
     def test_draw_of_other_judgments_is_refused(self) -> None:
         example = worked_example()
         example.judgments = [row for row in example.judgments if row != example.original(1)]
@@ -491,6 +528,16 @@ class PacketTests(AuditCase):
                 with self.subTest(str(changes), reviewer=reviewer["worker_id"]):
                     self.assertEqual(call("packet", make_plan(), rows, record, 1,
                                           reviewer)["status"], status)
+
+    def test_reviewer_of_a_judgment_outside_the_interval_gets_no_packet(self) -> None:
+        inside = make_judgment(1, 2, revision=2)
+        for changes in ({"revision": 1, "recorded_at": FROZEN},
+                        {"revision": 3, "recorded_at": END}):
+            rows = [inside, {**inside, **changes, "reviewer": AUDITOR}]
+            record = call("draw", make_plan(), rows, LATER)["draw"]
+            with self.subTest(str(changes)):
+                self.assertEqual(call("packet", make_plan(), rows, record, 1, AUDITOR)["reasons"],
+                                 ["reviewer_not_independent"])
 
     def test_invalid_reviewer_or_missing_draw_is_refused(self) -> None:
         example = Audit()
@@ -613,6 +660,58 @@ class ReportTests(AuditCase):
         for _ in range(2):
             self.assertEqual(example.report()["miss_rate"], known("0/1"))
             example.reassessments.reverse()
+
+    def test_answer_that_is_deeper_than_the_confirmed_one_keeps_the_case_open(self) -> None:
+        doubts: dict[str, Json] = {
+            "not confirmed": {"confirmation_digest": None},
+            "other packet": {"packet_digest": digest("other")},
+            "original reviewer": {"reviewer": make_judgment(1)["reviewer"]}}
+        for label, changes in doubts.items():
+            for settled in (1, 3):
+                for depth in range(1, 6):
+                    example = Audit((1,))
+                    example.answer(1, settled)
+                    example.answer(1, depth, **changes)
+                    is_open = depth > settled
+                    for _ in range(2):
+                        result = example.result()
+                        report = result["report"]
+                        with self.subTest(label, settled=settled, depth=depth):
+                            self.assertEqual((report["audited"], report["unresolved"]),
+                                             (int(not is_open), int(is_open)))
+                            self.assertEqual(
+                                report["miss_rate"], unknown("audit_incomplete") if is_open
+                                else known("1/1" if settled == 3 else "0/1"))
+                            self.assertEqual([row["confirmed"] for row in result["escalations"]],
+                                             [False] if depth == 5 else [])
+                            call("validate_report", report)
+                        example.reassessments.reverse()
+
+    def test_deeper_doubt_ends_when_it_is_withdrawn_or_confirmed(self) -> None:
+        example = Audit((1,))
+        example.answer(1, 1)
+        doubt = example.answer(1, 5, confirmation_digest=None)
+        self.assertEqual(example.report()["miss_rate"], unknown("audit_incomplete"))
+        withdrawn = [row for row in example.reassessments if row is not doubt]
+        example.reassessments = withdrawn
+        self.assertEqual(example.report()["miss_rate"], known("0/1"))
+        example.reassessments = [doubt, {**doubt, "confirmation_digest": digest("confirmed")}]
+        result = example.result()
+        self.assertEqual(result["report"]["miss_rate"], known("1/1"))
+        self.assertEqual([row["confirmed"] for row in result["escalations"]], [True])
+
+    def test_answer_without_a_known_depth_adds_no_doubt(self) -> None:
+        example = Audit((1,))
+        example.answer(1)
+        example.answer(1, depth=None, confirmation_digest=None)["depth"] = unknown("no_evidence")
+        self.assertEqual(example.report()["miss_rate"], known("0/1"))
+
+    def test_auditor_who_later_judges_the_finding_no_longer_counts(self) -> None:
+        example = Audit((1,))
+        example.answer(1)
+        self.assertEqual(example.report()["miss_rate"], known("0/1"))
+        example.judgments.append(make_judgment(1, revision=2, reviewer=AUDITOR, recorded_at=LATER))
+        self.assertEqual(example.report()["miss_rate"], unknown("audit_incomplete"))
 
     def test_critical_indication_is_escalated_while_the_audit_is_incomplete(self) -> None:
         for label, changes, confirmed in (
@@ -747,6 +846,14 @@ class CostTests(AuditCase):
                 example.expenses.reverse()
 
 
+    def test_different_copies_within_one_case_are_a_conflict_too(self) -> None:
+        example = Audit((1,))
+        example.answer(1)
+        example.pay(1, "1", expense_id="same")
+        example.pay(1, "2", expense_id="same")
+        self.assertEqual(costs(example.report())[1], (None, "expense_conflict"))
+
+
 class IndependenceTests(AuditCase):
     def test_order_of_the_input_changes_nothing(self) -> None:
         example = worked_example()
@@ -866,13 +973,43 @@ class FinishedReportTests(AuditCase):
             self.refused(f"{label}: {changes}", lambda: call(
                 "validate_report", {**reports[label], **changes}))
 
+    def test_forged_cost_or_exhausted_budget_is_refused(self) -> None:
+        example = Audit((1,))
+        example.answer(1)
+        example.pay(1)
+        report = example.report()
+        first, second = report["cost_by_depth"]
+        missing = {**first, "value": None, "reason": "expense_missing"}
+        for label, changes in (
+                ("cost at two depths", {"cost_by_depth": [first, {**second, "value": "1",
+                                                                  "reason": None}]}),
+                ("unknown cost at the other depth", {"cost_by_depth": [
+                    first, {**second, "reason": "expense_missing"}]}),
+                ("exhausted without an expense", {
+                    "expense_ids": [], "cost_by_depth": [missing, second],
+                    "miss_rate": unknown("audit_budget_exhausted")}),
+                ("boolean depth", {"cost_by_depth": [{**first, "depth": True}, second]}),
+                ("depth as float", {"cost_by_depth": [{**first, "depth": 1.0}, second]})):
+            self.refused(label, lambda: call("validate_report", {**report, **changes}))
+        empty = Audit(())
+        empty.record = None
+        self.refused("nothing eligible without a draw", lambda: call(
+            "validate_report", {**empty.report(), "miss_rate": unknown("no_eligible")}))
+
+    def test_budget_of_zero_is_exhausted_by_an_open_case_without_an_expense(self) -> None:
+        example = Audit((1,), budget={"amount": "0", "basis": "billed", "unit": "EUR"})
+        report = example.report()
+        self.assertEqual((report["miss_rate"], report["expense_ids"]),
+                         (unknown("audit_budget_exhausted"), []))
+        call("validate_report", report)
+
     def test_sum_with_very_many_digits_is_exact_and_passes_the_check(self) -> None:
         example = Audit((1, 1))
-        example.pay(1, "9" * 600)
-        example.pay(2, "0." + "0" * 600 + "1")
+        example.pay(1, "9" * 512)
+        example.pay(2, "0." + "0" * 509 + "1")
         report = example.report()
         call("validate_report", report)
-        self.assertEqual(costs(report)[1], ("9" * 600 + "." + "0" * 600 + "1", None))
+        self.assertEqual(costs(report)[1], ("9" * 512 + "." + "0" * 509 + "1", None))
 
 
 if __name__ == "__main__":
