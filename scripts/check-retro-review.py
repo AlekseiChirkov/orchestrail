@@ -3417,6 +3417,93 @@ class ReopenedTests(DisputeTests):
                                  "refuted")
                 self.assertEqual(self.gaps(), [])
 
+    def test_opened_finding_of_another_nature_takes_its_last_hypothesis_again(self) -> None:
+        for vanishes in (False, True):
+            for name, request in (("good", make_request()), ("harmful", self.harmed())):
+                with self.subTest(name, vanishes=vanishes):
+                    self.at_stage("started")
+                    seal = self.next_input(observation(nature="problem"))
+                    self.conclude(input_revision=2)
+                    if vanishes:
+                        self.done("intake", **{**self.kept["intake"], "input_revision": 3,
+                                               "observations": [observation(value="10")]})
+                        self.conclude("event", input_revision=3, without_critic=True)
+                    self.settle(request)
+                    self.spend_budget()
+                    key = self.key("finding-1", revision=2)
+                    other = make_hypothesis(seal, checks={
+                        **self.kept["hypothesis"]["checks"], **PROBLEM["checks"]})
+                    self.refused("propose", "hypothesis_not_repeated" if vanishes
+                                 else "no_distinguishing_test", **key, hypothesis=other)
+                    found = self.done("propose", **key, hypothesis=make_hypothesis(seal))
+                    self.assertEqual(found["open_checks"], ["cache"])
+                    decision = self.conclude(input_revision=2)["decision"]
+                    self.assertEqual(decision["status"], "missing_data")
+                    self.assertIn("trial_basis_changed", decision["gaps"])
+                    self.assertEqual("candidate_loss_stated" in decision["gaps"],
+                                     name == "harmful")
+                    self.assertEqual(self.gaps(), [])
+        self.dispute()
+        self.done("propose", **key, hypothesis=make_hypothesis(seal, revision=2))
+        self.conclude(input_revision=2)
+
+    def test_repeated_hypothesis_without_the_checks_of_the_new_nature_gets_no_trial(self) -> None:
+        self.at_stage("started")
+        waiting = self.trial_parts(task="another task", role="replication")
+        self.done("reserve_trial", **waiting)
+        seal = self.next_input(observation(nature="problem"))
+        self.refused("start_trial", "signal_vanished", **self.start_parts(waiting))
+        self.settle(make_request())
+        key = self.key("finding-1", revision=2)
+        self.done("propose", **key, hypothesis=make_hypothesis(seal))
+        self.refused("start_trial", "signal_vanished", **self.start_parts(waiting))
+        for role in ("original", "replication"):
+            trial = {**self.trial_parts(hypothesis=make_hypothesis(seal), task="third task",
+                                        role=role), **key}
+            self.refused("reserve_trial", "check_missing", **trial)
+        unknown_cause = {"symptom": "reproduced", "earliest_cause": "unknown"}
+        self.refused("propose", "check_unknown", **key, hypothesis=make_hypothesis(
+            seal, revision=2, checks=unknown_cause))
+        self.done("propose", **key, hypothesis=make_hypothesis(seal, revision=2, **PROBLEM))
+        self.done("reserve_trial", **trial)
+        self.done("start_trial", **self.start_parts(trial))
+
+    def test_reserved_replication_starts_after_the_repeated_hypothesis(self) -> None:
+        self.at_stage("started")
+        waiting = self.trial_parts(task="another task", role="replication")
+        self.done("reserve_trial", **waiting)
+        self.conclude()
+        self.settle(make_request())
+        self.policy["trial_budget"] = make_budget(8, revision=2)
+        self.refused("start_trial", "decision_exists", **self.start_parts(waiting))
+        self.done("propose", **self.key("finding-1"), hypothesis=self.repeated())
+        self.refused("reserve_trial", "budget_exhausted", **self.trial_parts(
+            task="third task", role="replication"))
+        start = self.start_parts(waiting)
+        self.assertEqual(self.do("start_trial", **{**start, "grant": {
+            **start["grant"], "expires_at": later(1)}})["status"], "refused")
+        self.done("start_trial", **start)
+
+    def test_result_of_an_earlier_hypothesis_is_named_but_not_judged(self) -> None:
+        self.at_stage("started")
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed())
+        self.conclude()
+        self.settle()
+        self.spend_budget()
+        self.done("propose", **self.key("finding-1"), hypothesis=self.changed(3))
+        decision = self.conclude()["decision"]
+        self.assertEqual(decision["status"], "missing_data")
+        self.assertLessEqual({"candidate_loss_stated", "other_hypothesis_tried",
+                              "trial_missing"}, set(decision["gaps"]))
+
+    def test_summary_names_a_finding_that_waits_beside_a_decided_one(self) -> None:
+        self.at_stage("settled")
+        self.conclude()
+        self.done("summarize", **self.scope(scope_id="scope-2"))
+        self.next_input(observation("finding-0"), observation())
+        self.conclude("finding-0", input_revision=2)
+        self.assertEqual(self.counted(), (["finding-0"], [("finding_not_repeated", "finding-1")]))
+
     def test_repeated_hypothesis_gives_no_right_to_a_trial(self) -> None:
         self.at_stage("started")
         waiting = self.trial_parts(task="another task", role="replication")
