@@ -21,7 +21,7 @@ Avoid redundant safe checks while preventing repeated external effects and retai
 
 Reproduce input invalidation, checkpoint interruption and repair exhaustion independently. Extend only a demonstrated gap in the relevant helper or manual route.
 
-Use [050](completed/050-delivery-cost-report.md) and [051](completed/051-role-obligation-coverage.md). Independent of [052](completed/052-targeted-context-requests.md). Preserve the existing sequential repair policy.
+Use [050](050-delivery-cost-report.md) and [051](051-role-obligation-coverage.md). Independent of [052](052-targeted-context-requests.md). Preserve the existing sequential repair policy.
 
 Delivery order — Characterize the existing helper, verify invalidation, inject interruptions around external effects and check remaining repair slots on resume.
 
@@ -76,7 +76,7 @@ The proposed recovery decision takes the current input snapshot, existing receip
 
 Use scripts/delivery_controller.py and workflows/spec-run.md as the sole mutation and resume path. Attach release pin, policy generation, lineage and reserved cost reference to the checkpoint. Freeze on limit, timeout or unknown provider state. On wake reacquire ownership and verify current authority, effective inputs, consumed attempts and actual postconditions. Preserve live-owner recovery and abandonment rules in `rules/contract-delivery-recovery.md:8–30`.
 
-[Shared contract and scenarios](../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
+[Shared contract and scenarios](../../../docs/analysis/2026-12-29-continuous-improvement.md) apply to this increment. All new paths and v1 records below are proposals. Start disabled on a fresh private namespace. Legacy callers keep their previous behavior. Import only explicitly verified mappings, preserve old bytes read-only and hold unknown versions for review. Use the same operation key on restart. Serialize by expected revision, reconcile pending effects before retry and quarantine conflicting bytes. Record reason, revision, coverage, duration and disjoint expense references locally. Compare enabled and disabled fixtures under the same guarantees using 058. A missing grant, stale evidence or exhausted reservation stops new research. Recovery and protective stops remain available under independent authority.
 
 ### Residual risk controls
 
@@ -151,7 +151,7 @@ The owner requested a design only. The new boundary governs optional automation 
 
 ### Session 2026-12-29 — Risk review
 
-The owner requested independent critique and correction of the [residual risks](../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
+The owner requested independent critique and correction of the [residual risks](../../../docs/analysis/2026-12-29-improvement-risk-review.md). Use deterministic fixtures for development. Operational thresholds and permissions require separate approval.
 
 ## Open Questions
 

@@ -12,7 +12,7 @@ authorize a release, deployment or paid comparison.
 
 ## Continuous improvement
 
-Specifications 050, 051, 052 and 054 are delivered and archived. Ten active design
+Specifications 050 through 054 are delivered and archived. Nine active design
 specifications remain without implementation acceptance. See the
 [architecture, audit, authority matrix, scenarios and review](../../docs/analysis/2026-12-29-continuous-improvement.md)
 and [provisional ADR-0070](../adr/0070-task-unknown-bounded-improvement.md).
@@ -26,7 +26,7 @@ The archived workstreams below are historical foundations.
 | 051 | [Role and phase obligation coverage](completed/051-role-obligation-coverage.md) | 050. Delivered 2026-12-30 |
 | 054 | [Recoverable events for completed finalizations](completed/054-finalization-event-recovery.md) | 050. Delivered 2026-12-30 |
 | 052 | [Targeted requests for supplemental context](completed/052-targeted-context-requests.md) | 050, 051. Delivered 2026-12-30 |
-| 053 | [Verified recovery and reuse of checks](053-verified-resume-and-reuse.md) | 050, 051 |
+| 053 | [Verified recovery and reuse of checks](completed/053-verified-resume-and-reuse.md) | 050, 051. Delivered 2026-12-31 |
 | 058 | [Controlled pilot for workflow economics](058-workflow-economics-pilot.md) | 050, 051 |
 | 055 | [Independent retrospective review of completed work](055-independent-retrospective-review.md) | 050, 054, 058 |
 | 056 | [Cost and quality of roles and task boundaries](056-role-cost-evaluation.md) | 052, 053, 055, 058 |
@@ -45,7 +45,7 @@ The [risk study](../../docs/analysis/2026-12-29-improvement-risk-review.md) supp
 |---|---|
 | Accounting and quality evidence | [050](completed/050-delivery-cost-report.md#acceptance-criteria) AC-19 through AC-21, [051](completed/051-role-obligation-coverage.md#acceptance-criteria) AC-14, [054](completed/054-finalization-event-recovery.md#acceptance-criteria) AC-15 |
 | Triage and independent review | [055](055-independent-retrospective-review.md#acceptance-criteria) AC-17 through AC-18 |
-| Recovery, dispatch and release safety | [053](053-verified-resume-and-reuse.md#acceptance-criteria) AC-14, [060](060-delegated-improvement-delivery.md#acceptance-criteria) AC-10 through AC-12, [061](061-staged-release-rollback.md#acceptance-criteria) AC-10 through AC-12 |
+| Recovery, dispatch and release safety | [053](completed/053-verified-resume-and-reuse.md#acceptance-criteria) AC-14, [060](060-delegated-improvement-delivery.md#acceptance-criteria) AC-10 through AC-12, [061](061-staged-release-rollback.md#acceptance-criteria) AC-10 through AC-12 |
 | Economic and workload comparisons | [056](056-role-cost-evaluation.md#acceptance-criteria) AC-14, [058](058-workflow-economics-pilot.md#acceptance-criteria) AC-22 through AC-29 |
 | Scope, disclosure and recall | [057](057-improvement-decision-registry.md#acceptance-criteria) AC-17 through AC-20, [059](059-consented-evidence-transfer.md#acceptance-criteria) AC-08 through AC-09, [062](062-scoped-practice-recall.md#acceptance-criteria) AC-07 through AC-09 |
 | Research capacity and loss limits | [063](063-research-budget-control.md#acceptance-criteria) AC-09 through AC-14 |
@@ -58,7 +58,7 @@ The [risk study](../../docs/analysis/2026-12-29-improvement-risk-review.md) supp
 
 ## Current implementation status
 
-The archive contains 53 specifications. See the [first 35](../memory/progress.md#2026-12-27--specification-and-task-archive-review)
+The archive contains 54 specifications. See the [first 35](../memory/progress.md#2026-12-27--specification-and-task-archive-review)
 and the [eight integrated on December 28](../memory/progress.md#2026-12-28--integrated-specification-archive).
 Their rows distinguish source integration, operating restrictions and release gates.
 The follow-ups for 029, 031 and 032 are archived alongside the original specifications.

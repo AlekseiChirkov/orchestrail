@@ -12,7 +12,7 @@ Accepted
 
 - Task: 053-verified-resume-and-reuse
 - Related pull request: none
-- Related files: [specification](../specs/053-verified-resume-and-reuse.md)
+- Related files: [specification](../specs/completed/053-verified-resume-and-reuse.md)
 
 ## Summary
 
