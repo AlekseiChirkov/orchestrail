@@ -17,13 +17,17 @@ refuses gives fixed reason codes. A conclusion is evidence and grants nothing.
 Limits, because the records cannot show it or the recorded rules decide so:
 
 - The packet checks only what it shows. The caller validates the whole review input.
-- Metrics and IDs of safeguards are shown as they are, because they are the criteria. A short
-  phrase that is written like a gap code cannot be told from one.
+- Metrics and IDs of safeguards are shown as they are, because they are the criteria. A name of
+  a gap or an unknown value that is no lowercase code is replaced, and `withheld` says where. A
+  short phrase that is written like a code cannot be told from one.
 - Equal digests prove equal content. That a seal came before a draft, a hypothesis or a result
   is proven only by the order of the records that the caller keeps.
 - Names and sessions of workers, stated exposure, states of checks and IDs of evidence are
   statements. Two names of one person look like two persons.
 - Texts are not understood. A rival in other words than the mechanism counts as a rival.
+- A replication counts only when no other listed trial used its task or its holdout, because
+  the order of trials is unknown. A trial that the caller leaves out is not discovered, and the
+  holdout of a trial without a subject cannot be compared.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, NamedTuple
+import unicodedata
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +110,7 @@ _CONCLUSION_FIELDS = ("status", "verification", "reasons", "gaps", "escalations"
 _VOID_REASONS = {"plan_mismatch", "recomputation_conflict"}
 _SAFEGUARD_LOST = "mandatory_safeguard_lost"
 _LOSS_STATED = "candidate_loss_stated"
+_REJECTED = "verdict_rejected"
 _SEAL_MISSING = "seal_missing"
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")
 
@@ -122,10 +128,6 @@ def _choice(value: Any, choices: Iterable[str]) -> None:
 
 def _flag(value: Any) -> None:
     _refuse(type(value) is not bool, "invalid flag")
-
-
-def _code(value: Any) -> None:
-    _refuse(not isinstance(value, str) or _CODE.match(value) is None, "invalid code")
 
 
 def _text(value: Any) -> None:
@@ -159,8 +161,6 @@ def _number(value: Any) -> Fraction:
 def _observed(observation: Any, check: Callable[[Any], Any]) -> None:
     if delivery._is_known_observation(observation):
         check(observation["value"])
-    else:
-        _code(observation["reason"])
 
 
 def _amount(value: Any) -> Fraction:
@@ -192,7 +192,30 @@ def _check_range(value: Any) -> None:
     _refuse(_number(ends[0]) > _number(ends[1]), "invalid range")
 
 
-def _cohort_bounds(digest: Any, cohort: Any) -> Json:
+def _shown_value(observation: Any, check: Callable[[Any], Any], place: str,
+                 replaced: set[str]) -> Json:
+    """Check one observation and replace a reason that could carry more than a code.
+
+    The place of a replaced reason is added to `replaced`.
+    """
+    _observed(observation, check)
+    if observation["reason"] is None or _CODE.match(observation["reason"]):
+        return observation
+    replaced.add(f"{place}.reason")
+    return {"value": None, "reason": "unnamed_reason"}
+
+
+def _shown_gaps(gaps: Any, replaced: set[str]) -> set[str]:
+    """Return the gaps with one fixed code in place of every name that is no code."""
+    _distinct(gaps, contract._identifier)
+    codes = {gap for gap in gaps if _CODE.match(gap)}
+    if len(codes) == len(gaps):
+        return codes
+    replaced.add("evidence.gaps.name")
+    return codes | {"unnamed_gap"}
+
+
+def _cohort_bounds(digest: Any, cohort: Any, replaced: set[str]) -> Json:
     """Return the bounds of exactly the named cohort, or an unknown value without one."""
     _optional(digest, contract._hash)
     if cohort is None:
@@ -202,10 +225,11 @@ def _cohort_bounds(digest: Any, cohort: Any) -> Json:
     _refuse(digest is None or contract.content_id(cohort) != digest, "cohort_mismatch")
     contract._identifier(cohort["unit"])
     _choice(cohort["direction"], DIRECTIONS)
-    _observed(cohort["reference"], _number)
-    _observed(cohort["noise"], _number)
-    _observed(cohort["range"], _check_range)
-    return {"value": {name: cohort[name] for name in _COHORT_SHOWN}, "reason": None}
+    measured = {name: _shown_value(cohort[name], check, f"cohort.{name}", replaced)
+                for name, check in (("reference", _number), ("noise", _number),
+                                    ("range", _check_range))}
+    return {"value": {"unit": cohort["unit"], "direction": cohort["direction"], **measured},
+            "reason": None}
 
 
 def _check_safeguard(row: Any) -> None:
@@ -217,7 +241,6 @@ def _check_safeguard(row: Any) -> None:
 def _check_observation(row: Any) -> None:
     contract._fields(row, {*_OBSERVATION_SHOWN, *_OBSERVATION_WITHHELD})
     contract._identifier(row["metric"])
-    _observed(row["value"], _number)
 
 
 def _check_expense(row: Any) -> None:
@@ -225,11 +248,12 @@ def _check_expense(row: Any) -> None:
     delivery._validate_costs(row["costs"])
 
 
-def _shown_observations(rows: Any) -> list[Json]:
+def _shown_observations(rows: Any, replaced: set[str]) -> list[Json]:
     """Order the values by their content, so that a label says nothing about its source."""
     _named(rows, "finding_id", _check_observation)
-    shown = sorted(({name: row[name] for name in _OBSERVATION_SHOWN} for row in rows),
-                   key=contract.canonical_bytes)
+    shown = sorted(({"metric": row["metric"], "value": _shown_value(
+        row["value"], _number, "observations.value", replaced)} for row in rows),
+        key=contract.canonical_bytes)
     return [{"label": f"observation-{number}", **row} for number, row in enumerate(shown, 1)]
 
 
@@ -266,15 +290,17 @@ def facts_packet(review_input: Any, cohort: Any) -> Json:
     evidence = review_input["evidence"]
     contract._fields(evidence, {"state", "gaps"})
     _choice(evidence["state"], EVIDENCE_STATES)
-    _distinct(evidence["gaps"], _code)
-    bounds = _cohort_bounds(review_input["cohort_digest"], cohort)
-    gaps = {*evidence["gaps"], bounds["reason"]} - {None}
+    replaced: set[str] = set()
+    bounds = _cohort_bounds(review_input["cohort_digest"], cohort, replaced)
+    gaps = (_shown_gaps(evidence["gaps"], replaced) | {bounds["reason"]}) - {None}
+    observations = _shown_observations(review_input["observations"], replaced)
     return copy.deepcopy({
         "schema_version": 1, "kind": "facts_packet", "cohort": bounds,
-        "observations": _shown_observations(review_input["observations"]),
+        "observations": observations,
         "safeguards": _shown_safeguards(review_input["safeguards"]),
         "evidence": {"state": evidence["state"], "gaps": sorted(gaps)},
-        "expenses": _expense_totals(review_input["expenses"]), "withheld": _WITHHELD})
+        "expenses": _expense_totals(review_input["expenses"]),
+        "withheld": sorted((*_WITHHELD, *replaced))})
 
 
 # Sealed judgment, disclosure and rebuttal
@@ -290,7 +316,7 @@ def validate_seal(seal: Any) -> None:
     _header(seal, "critic_seal", _SEAL_FIELDS)
     contract._hash(seal["packet_digest"])
     _check_worker(seal["critic"])
-    _distinct(seal["exposure"], _code)
+    _distinct(seal["exposure"], contract._identifier)
     _text(seal["objection"])
     judgment = seal["judgment"]
     contract._fields(judgment, {"cost", "quality", "text"})
@@ -446,7 +472,9 @@ def select_test(hypothesis: Any, remaining: Any) -> Json:
 
 
 def _plain(text: str) -> str:
-    return text.strip().casefold()
+    """Return a text without case, white space and punctuation."""
+    return "".join(char for char in text.casefold()
+                   if not char.isspace() and not unicodedata.category(char).startswith("P"))
 
 
 def check_hypothesis(hypothesis: Any, *, nature: Any, seal: Any, packet_digest: Any, roles: Any,
@@ -511,6 +539,7 @@ def check_generality(first: Any, other: Any, across_projects: Any) -> Json:
         "candidate_differs": first["candidate_digest"] != other["candidate_digest"],
         "comparison_differs": first["comparison_digest"] != other["comparison_digest"],
         "cells_unsupported": not set(first["cells"]) <= set(other["cells"]),
+        "evidence_missing": not first["evidence_ids"] or not other["evidence_ids"],
         "evidence_shared": not set(first["evidence_ids"]).isdisjoint(other["evidence_ids"]),
         "holdout_used": _is_used_reserve(first, other),
         "project_not_independent": across_projects and any(
@@ -534,15 +563,16 @@ def _is_second_project(first: Json, other: Json) -> bool:
 def check_claim(first: Any, other: Any, *, used_inputs: Any, across_projects: Any) -> Json:
     """Tell whether a second trial ran on an untouched task and in an authorized project.
 
-    `other` is None without a second trial. `used_inputs` lists the task inputs that were used
-    before the second trial, without its own ones.
+    `other` is None without a second trial. `used_inputs` lists the task inputs of every other
+    trial that was not released, whatever its verdict or order, and all inputs that were used
+    before. A first trial without a named task cannot show that the second task is another one.
     """
     _check_task(first)
     _optional(other, _check_task)
     _distinct(used_inputs, contract._hash)
     _flag(across_projects)
-    is_untouched = other is not None and bool(other["inputs"]) and set(
-        other["inputs"]).isdisjoint((*first["inputs"], *used_inputs))
+    is_untouched = (other is not None and bool(first["inputs"]) and bool(other["inputs"])
+                    and set(other["inputs"]).isdisjoint((*first["inputs"], *used_inputs)))
     reasons = _applying({
         "untouched_task_missing": not is_untouched,
         "second_project_missing": across_projects and (
@@ -556,7 +586,7 @@ def _check_result(result: Any) -> None:
     contract._fields(result, {"complete", "reasons", "recomputation_digest", "verdict",
                               "subject", "broad", "stated_losses"})
     _flag(result["complete"])
-    _distinct(result["reasons"], _code)
+    _distinct(result["reasons"], contract._identifier)
     _optional(result["recomputation_digest"], contract._hash)
     _choice(result["verdict"], VERDICTS)
     _optional(result["subject"], _check_subject)
@@ -582,13 +612,18 @@ def _check_trial(trial: Any) -> None:
 def _check_seal_answer(answer: Any) -> None:
     contract._fields(answer, {"accepted", "reasons", "seal_digest"})
     _flag(answer["accepted"])
-    _distinct(answer["reasons"], _code)
+    _distinct(answer["reasons"], contract._identifier)
     contract._hash(answer["seal_digest"])
     _refuse(answer["accepted"] == bool(answer["reasons"]), "exactly a refused seal has reasons")
 
 
 def _is_safeguard_lost(facts: Json) -> bool:
     return any(row["mandatory"] and row["state"] == "lost" for row in facts["safeguards"])
+
+
+def _is_safeguard_unproven(facts: Json) -> bool:
+    return any(row["mandatory"] and (row["state"] == "unknown" or row["evidence_digest"] is None)
+               for row in facts["safeguards"])
 
 
 def _check_facts(facts: Any) -> None:
@@ -608,7 +643,10 @@ def _check_facts(facts: Any) -> None:
             "more than one original trial")
     _refuse(facts["depth"] == 1 and (
         facts["closure"] != "verified" or facts["evidence"] != "complete"
-        or _is_safeguard_lost(facts)), "the facts contradict an ordinary depth")
+        or _is_safeguard_lost(facts) or _is_safeguard_unproven(facts)),
+        "the facts contradict an ordinary depth")
+    _refuse(facts["depth"] == 5 and facts["positive_allowed"],
+            "a critical depth permits no positive conclusion")
 
 
 def _ordered_result(result: Json | None) -> Json | None:
@@ -669,13 +707,16 @@ def _open_reasons(facts: Json) -> set[str]:
 
 
 def _standing_gaps(facts: Json) -> set[str]:
-    """Return what is missing whatever the trials show."""
+    """Return what is missing or speaks against the finding, whichever row matches."""
     refusals = facts["seal"]["reasons"] if facts["seal"] else []
     return _applying({
         "closure_not_verified": facts["closure"] != "verified",
         "provisional": facts["provisional"],
         "evidence_incomplete": facts["evidence"] != "complete",
         "critic_missing": not _is_sealed(facts),
+        _SAFEGUARD_LOST: _is_safeguard_lost(facts),
+        "safeguard_unproven": _is_safeguard_unproven(facts),
+        _REJECTED: any(_verdict(trial) == "rejected" for trial in _kept(facts)),
         _LOSS_STATED: bool(_escalations(facts))}).union(refusals)
 
 
@@ -694,8 +735,7 @@ def _result_gaps(trial: Json | None) -> set[str]:
 
 def _missing(facts: Json, original: Json | None) -> set[str]:
     return _standing_gaps(facts) | _result_gaps(original) | _applying({
-        "positive_not_allowed": not facts["positive_allowed"],
-        _SAFEGUARD_LOST: _is_safeguard_lost(facts)})
+        "positive_not_allowed": not facts["positive_allowed"]})
 
 
 def _compare_trials(original: Json, other: Json, across_projects: bool) -> Json:
@@ -712,31 +752,52 @@ def _compare_trials(original: Json, other: Json, across_projects: bool) -> Json:
     return {"reasons": reasons.union(compared["reasons"]), "gaps": compared["gaps"]}
 
 
+def _family(trial: Json) -> str | None:
+    subject = trial["result"] and trial["result"]["subject"]
+    return subject["holdout_family"] if subject else None
+
+
+def _reuse_reasons(facts: Json, original: Json, trial: Json, across_projects: bool) -> set[str]:
+    """Return why the task, the project or the holdout of a replication is not a fresh one."""
+    others = [other for other in _kept(facts) if other["trial_id"] != trial["trial_id"]]
+    used = {*facts["used_inputs"], *(name for other in others for name in other["inputs"])}
+    claim = check_claim(_task(original), _task(trial), used_inputs=sorted(used),
+                        across_projects=across_projects)
+    return _applying({
+        # A trial without a named task could have used any task.
+        "untouched_task_missing": not all(other["inputs"] for other in others),
+        "holdout_used": _family(trial) is not None
+        and _family(trial) in map(_family, others)}).union(claim["reasons"])
+
+
 class _Support(NamedTuple):
     is_reached: bool
     gaps: set[str]
 
 
 def _support(facts: Json, original: Json, across_projects: bool) -> _Support:
-    """Tell whether one replication supports the claim. One that does is enough."""
-    def claim(other: Json | None) -> list[str]:
-        return check_claim(_task(original), other and _task(other),
-                           used_inputs=facts["used_inputs"],
-                           across_projects=across_projects)["reasons"]
+    """Tell whether one replication supports the claim. One that does is enough.
 
-    supporting, refused = [], set()
-    for trial in _kept(facts):
-        if trial["role"] == "original":
-            continue
+    A gap of a supporting one is closed by another supporting one without it. The reasons of
+    every refused one stay visible.
+    """
+    supporting, refused, refused_gaps = [], set(), set()
+    replications = [trial for trial in _kept(facts) if trial["role"] == "replication"]
+    for trial in replications:
         compared = _compare_trials(original, trial, across_projects)
-        reasons = {*claim(trial), *compared["reasons"]}
+        reasons = _reuse_reasons(facts, original, trial, across_projects).union(
+            compared["reasons"])
         if reasons:
-            refused |= reasons.union(compared["gaps"])
+            refused |= reasons
+            refused_gaps.update(compared["gaps"])
         else:
             supporting.append(set(compared["gaps"]))
-    if supporting:  # Every gap that one of them does not have is closed.
-        return _Support(True, set.intersection(*supporting))
-    return _Support(False, refused or set(claim(None)))
+    if not replications:
+        refused = set(check_claim(_task(original), None, used_inputs=[],
+                                  across_projects=across_projects)["reasons"])
+    if supporting:
+        return _Support(True, refused | set.intersection(*supporting))
+    return _Support(False, refused | refused_gaps)
 
 
 class _Row(NamedTuple):
@@ -768,7 +829,7 @@ def _first_row(facts: Json) -> _Row:
         return _Row("unresolved_investigation", open_reasons)
     if rejected:
         return _Row("ineffective_remedy" if facts["remedy"] else "refuted",
-                    {"verdict_rejected"}.union(*(result["reasons"] for result in rejected)))
+                    {_REJECTED}.union(*(result["reasons"] for result in rejected)))
     if facts["nature"] == "problem" and facts["cause"] == "reproduced":
         return _Row("local_problem", {"earliest_cause_reproduced"})
     if missing := _missing(facts, original):
