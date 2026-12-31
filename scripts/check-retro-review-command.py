@@ -229,10 +229,13 @@ class OperationTests(CommandCase):
         self.assertEqual(set(seen), set(review.OPERATIONS))
 
     def test_first_run_of_every_operation_that_can_write_saves_nothing(self) -> None:
-        """The first run ends at the second question for the policy, right before a record."""
+        """The first run ends at the second question for the policy, right before a record.
+
+        The second run saves. Before each of its records one more run only looks for escalations.
+        """
         runs: list[str] = []
         saves: list[int] = []
-        seen: dict[str, tuple[int, set[int]]] = {}
+        seen: dict[str, tuple[int, list[int]]] = {}
         real_run, real_append = self.run_command, retro_journal.Journal.append
 
         class Counted(review.Review):
@@ -248,15 +251,17 @@ class OperationTests(CommandCase):
             runs.clear()
             saves.clear()
             answer = real_run(operation, *arguments, **options)
-            seen.setdefault(operation, (len(runs), set(saves)))
+            seen.setdefault(operation, (len(runs), list(saves)))
             return answer
 
         self.run_command = run_command
         with mock.patch.object(review, "Review", Counted), \
                 mock.patch.object(retro_journal.Journal, "append", append):
             self.test_every_operation_is_the_direct_call()
-        self.assertEqual(seen, {name: (2, {2}) if kinds else (1, set())
-                                for name, kinds in review.OPERATIONS.items()})
+        two = {"reserve_trial", "conclude"}  # These save two records here.
+        self.assertEqual(seen, {
+            name: (1, []) if not kinds else (4, [3, 4]) if name in two else (3, [3])
+            for name, kinds in review.OPERATIONS.items()})
 
     def test_refusals_are_the_direct_ones_and_name_their_exit_code(self) -> None:
         self.at_stage("taken")
@@ -385,6 +390,13 @@ class PolicyTests(CommandCase):
                 self.assertEqual((answer.code, answer.record["reasons"]), (code, [reason]))
                 self.assertEqual(project.read_tree(self.base), before)
 
+    def test_policy_removed_before_the_second_run_is_a_known_refusal(self) -> None:
+        self.at_stage("cohort")
+        with EscalationTests.rival(self, self.policy_file.unlink):
+            answer = self.silent_command("intake", **self.intake_parts())
+        self.assertEqual(answer.summary(), (UNFINISHED, "refused", ["policy_missing"]))
+        self.assertEqual(answer.record["head"], NOT_READ)
+
     def test_policy_withdrawn_between_two_records_leaves_an_unknown_effect(self) -> None:
         self.at_stage("proposed")
         real, off = retro_journal.Journal.append, project.make_policy(self.base, enabled=False)
@@ -495,6 +507,124 @@ class EscalationTests(CommandCase):
         self.assertEqual(answer.summary(), (UNKNOWN_EFFECT, "refused", ["stale_head"]))
         self.assertEqual(self.records("review_input"), [])
 
+    def rival(self, act: Callable[[], Any]) -> Any:
+        """Let another caller act after the first run and before the run that saves."""
+        real, acted = review.Call.commit, []
+
+        def commit(call: Any, *steps: Any) -> None:
+            if not acted:
+                acted.append(True)
+                act()
+            real(call, *steps)
+
+        return mock.patch.object(review.Call, "commit", commit)
+
+    def watched(self, output: io.BytesIO, saved: list[tuple[str, list[str]]],
+                before: Callable[[str], None] = lambda kind: None) -> Any:
+        """Keep the kind of each saved record with the lines that were printed before it."""
+        real = retro_journal.Journal.append
+
+        def append(journal: Any, kind: str, *arguments: Any, **options: Any) -> Json:
+            shown = [json.loads(line).get("reason") for line in output.getvalue().splitlines()]
+            before(kind)
+            answer = real(journal, kind, *arguments, **options)
+            if answer["status"] == "appended":
+                saved.append((kind, shown))
+            return answer
+
+        return mock.patch.object(retro_journal.Journal, "append", append)
+
+    def harmful(self) -> Json:
+        """Return the settlement of the started trial with a loss of the candidate."""
+        self.at_stage("started")
+        self.write("policy.json", self.policy)
+        return self.settlement_parts(self.kept["trial"], request=project.series.with_harm(
+            project.make_request(), {"arm-c": (1, 2)}))
+
+    def test_loss_that_a_rival_brings_is_printed_before_the_record(self) -> None:
+        loss = "candidate_loss_stated"
+        for moment in ("between the runs", "right before the record"):
+            with self.subTest(moment):
+                parts, output, saved, settled = self.harmful(), io.BytesIO(), [], []
+
+                def settle(*arguments: Any) -> None:
+                    if not settled:
+                        settled.append(True)
+                        self.done("settle_trial", now=project.later(100), **parts)
+
+                arguments = self.arguments("conclude", self.key("finding-1"))
+                hooks = (self.rival(settle), self.watched(output, saved)) \
+                    if moment == "between the runs" else (self.watched(output, saved, settle),)
+                for hook in hooks:
+                    hook.start()
+                try:
+                    code = command.main(arguments, output, io.StringIO(),
+                                        lambda: project.later(100))
+                finally:
+                    for hook in reversed(hooks):
+                        hook.stop()
+                self.assertEqual(code, ESCALATED)
+                own = [(kind, shown) for kind, shown in saved if kind != "trial_settlement"]
+                self.assertEqual(own, [("trial_recomputation", [loss]),
+                                       ("review_decision", [loss])])
+                self.assertEqual(len(output.getvalue().splitlines()), 2)
+
+    def test_no_record_follows_a_late_loss_that_cannot_be_printed(self) -> None:
+        parts, note = self.harmful(), io.StringIO()
+        arguments = self.arguments("conclude", self.key("finding-1"))
+        with self.rival(lambda: self.done("settle_trial", now=project.later(100), **parts)):
+            code = command.main(arguments, OutputTests.broken(self, 0), note,
+                                lambda: project.later(100))
+        self.assertEqual((code, self.records("trial_recomputation"),
+                          self.records("review_decision")), (UNKNOWN_EFFECT, [], []))
+        self.assertIn("candidate_loss_stated", note.getvalue())
+        self.assertIn("output_failed", note.getvalue())
+
+    def test_new_route_is_printed_before_the_record(self) -> None:
+        other = project.make_policy(
+            self.base, revision=2, escalation={"owner": "owner-2", "route": "desk-9"})
+        for allowed, code, count in ((9, ESCALATED, 1), (1, UNKNOWN_EFFECT, 0)):
+            with self.subTest(allowed=allowed):
+                self.at_stage("cohort")
+                self.write("policy.json", self.policy)
+                arguments, note = self.arguments("intake", self.critical()), io.StringIO()
+                with self.rival(lambda: self.write("policy.json", other)):
+                    self.assertEqual(command.main(arguments, OutputTests.broken(self, allowed),
+                                                  note, lambda: project.later(100)), code)
+                self.assertEqual(len(self.records("review_input")), count)
+                self.assertEqual(note.getvalue().count("critical_risk"), 2)
+
+    def test_second_record_waits_for_an_escalation_too(self) -> None:
+        """The first record stays, and the second one is not saved under another policy."""
+        for allowed, lines in ((9, 3), (1, 1)):
+            with self.subTest(allowed=allowed):
+                self.done_harm()
+                other = copy.deepcopy(self.policy)
+                other["revision"], other["escalation"]["route"] = 2, "desk-9"
+                arguments, note = self.arguments("conclude", self.key("finding-1")), io.StringIO()
+                real, written = retro_journal.Journal.append, []
+
+                def append(journal: Any, *given: Any, **options: Any) -> Json:
+                    answer = real(journal, *given, **options)
+                    self.write("policy.json", other)
+                    return answer
+
+                class Output(type(OutputTests.broken(self, allowed))):
+                    def write(self, data: Any) -> int:
+                        size = super().write(data)
+                        written.append(bytes(data))
+                        return size
+
+                with mock.patch.object(retro_journal.Journal, "append", append):
+                    code = command.main(arguments, Output(), note, lambda: project.later(200))
+                self.assertEqual((code, len(self.records("trial_recomputation")),
+                                  self.records("review_decision")), (UNKNOWN_EFFECT, 1, []))
+                self.assertEqual((len(written), note.getvalue().count("candidate_loss_stated")),
+                                 (lines, 2))
+
+    def done_harm(self) -> None:
+        self.done("settle_trial", **self.harmful())
+
     def test_reading_operation_names_a_lost_journal_as_a_gap(self) -> None:
         """It cannot have written, so its effect is known."""
         self.at_stage("cohort")
@@ -543,11 +673,12 @@ class EscalationTests(CommandCase):
 
     def test_escalation_of_a_part_beside_a_reserved_name_is_kept(self) -> None:
         self.at_stage("cohort")
-        for name in ("now", "expected_head", "self"):
-            with self.subTest(name):
+        for name, value in (("now", project.later(5)), ("expected_head", project.later(5)),
+                            ("expected_head", self.head()), ("self", project.later(5))):
+            with self.subTest(name, value=value):
                 before = project.read_tree(self.base)
                 self.write("policy.json", self.policy)
-                self.write("input.json", {**self.critical(), name: project.later(5)})
+                self.write("input.json", {**self.critical(), name: value})
                 arguments = ["intake", "--policy", str(self.policy_file),
                              "--input", str(self.private / "input.json")]
                 answer = self.start(arguments)
@@ -731,6 +862,19 @@ class OutputTests(CommandCase):
                             lambda: project.later(100))
         self.assertEqual((code, json.loads(output.taken)["status"]), (FINISHED, "done"))
 
+    def test_output_that_takes_nothing_has_failed(self) -> None:
+        class Full(io.RawIOBase):
+            def write(self, data: Any) -> int:
+                return 0
+
+        self.at_stage("cohort")
+        self.write("policy.json", self.policy)
+        note = io.StringIO()
+        code = command.main(self.arguments("status", {}), Full(), note,
+                            lambda: project.later(100))
+        self.assertEqual((code, note.getvalue()),
+                         (UNKNOWN_EFFECT, "retro-review: output_failed\n"))
+
     def test_closed_error_stream_changes_no_result(self) -> None:
         self.at_stage("cohort")
         self.write("policy.json", self.policy)
@@ -750,6 +894,35 @@ class OutputTests(CommandCase):
                 self.assertIn("unexpected_failure", answer.note)
                 self.assertNotIn("private", answer.note)
 
+    def test_all_runs_of_a_call_have_one_time(self) -> None:
+        self.at_stage("cohort")
+        self.write("policy.json", self.policy)
+        times = iter([project.later(100)])
+        code = command.main(self.arguments("intake", self.critical()), io.BytesIO(),
+                            io.StringIO(), lambda: next(times))
+        self.assertEqual((code, self.records("review_input")[0]["recorded_at"]),
+                         (ESCALATED, project.later(100)))
+
+    def test_interrupt_shows_no_private_text(self) -> None:
+        self.write("policy.json", self.policy)
+        script = ("import runpy, sys\n"
+                  "sys.path.insert(0, sys.argv.pop(1))\n"
+                  "def stop(*arguments, **options): raise KeyboardInterrupt('private text')\n"
+                  "{}\n"
+                  "sys.argv = sys.argv[1:]\n"
+                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        for moment, line in (
+                ("operation", "import retro_review; retro_review.Review.status = stop"),
+                ("import", "def find(name, *rest): return stop() if name == 'retro_observer' "
+                           "else None\nsys.meta_path.insert(0, type('F', (), {'find_spec': find}))"
+                 )):
+            with self.subTest(moment):
+                done = subprocess.run(
+                    [sys.executable, "-I", "-B", "-c", script.replace("{}", line),
+                     str(SCRIPTS), str(COMMAND), "status", "--policy", str(self.policy_file)],
+                    capture_output=True, timeout=60)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (130, b"", b""))
+
     def test_program_with_a_closed_output_or_a_missing_module(self) -> None:
         self.at_stage("taken")
         self.write("policy.json", self.policy)
@@ -761,6 +934,11 @@ class OutputTests(CommandCase):
         closed = subprocess.run(["bash", "-c", '"$@" >&-', "bash", *arguments],
                                 capture_output=True, timeout=60)
         self.assertEqual(closed.returncode, UNKNOWN_EFFECT)
+        for stream in ("<&-", "2>&-"):
+            with self.subTest(stream):
+                closed = subprocess.run(["bash", "-c", f'"$@" {stream}', "bash", *arguments],
+                                        capture_output=True, timeout=60)
+                self.assertEqual((closed.returncode, closed.stdout), (UNKNOWN_EFFECT, b""))
         alone = shutil.copy(COMMAND, self.private / "alone.py")
         done = subprocess.run([sys.executable, "-I", "-B", alone, *arguments[4:]],
                               capture_output=True, timeout=60)
@@ -786,6 +964,63 @@ class OperatingTests(CommandCase):
         again = self.run_command("intake", head=head, **self.intake_parts())
         self.assertEqual(again.summary(), (FINISHED, "unchanged", []))
         self.assertEqual(len(self.records("review_input")), 1)
+
+    def test_way_on_after_an_unknown_effect_and_records_of_others(self) -> None:
+        real = retro_journal.Journal.append
+        for was_saved, last in ((True, "unchanged"), (False, "done")):
+            with self.subTest(was_saved=was_saved):
+                self.at_stage("cohort")
+                head = self.head()
+
+                def lose(journal: Any, *arguments: Any, **options: Any) -> Json:
+                    if was_saved:
+                        real(journal, *arguments, **options)
+                    return {"status": "journal_unavailable"}
+
+                with mock.patch.object(retro_journal.Journal, "append", lose):
+                    self.assertEqual(self.run_command(
+                        "intake", head=head, **self.intake_parts()).code, UNKNOWN_EFFECT)
+                self.done("route", notices=[project.make_notice()])
+                self.assertEqual(
+                    self.run_command("intake", head=head, **self.intake_parts()).summary(),
+                    (UNFINISHED, "refused", ["stale_head"]))
+                head = self.run_command("status").record["head"]["value"]
+                self.assertEqual(
+                    self.run_command("intake", head=head, **self.intake_parts()).summary(),
+                    (FINISHED, last, []))
+                self.assertEqual(len(self.records("review_input")), 1)
+
+    def test_damaged_journal(self) -> None:
+        self.at_stage("cohort")
+        [record] = (self.base / "journal").glob("*.json")
+        record.write_bytes(record.read_bytes()[:-9])
+        answer = self.silent_command("intake", **self.intake_parts())
+        self.assertEqual((answer.code, answer.record["reasons"][0]),
+                         (UNKNOWN_EFFECT, "journal_damaged"))
+        self.assertEqual(self.silent_command("status").code, UNFINISHED)
+
+    def test_record_has_a_limit_of_size(self) -> None:
+        self.at_stage("taken")
+        seal = project.make_seal(self.kept["packet_digest"])
+        seal["objection"] = "x" * (1024 * 1024)
+        self.assertEqual(self.silent_command("seal", **self.key(), seal=seal).summary(),
+                         (INVALID, "invalid", ["input_invalid"]))
+
+    def test_conflict_after_a_saved_recomputation(self) -> None:
+        self.at_stage("settled")
+        real, rivals = retro_journal.Journal.append, []
+
+        def append(journal: Any, kind: str, *arguments: Any, **options: Any) -> Json:
+            answer = real(journal, kind, *arguments, **options)
+            if kind == "trial_recomputation" and not rivals:
+                rivals.append(self.plain.conclude(
+                    now=project.later(self.minute), **self.key("finding-1"), remedy=True))
+            return answer
+
+        with mock.patch.object(retro_journal.Journal, "append", append):
+            answer = self.run_command("conclude", **self.key("finding-1"))
+        self.assertEqual(answer.summary(), (UNFINISHED, "conflict", ["record_conflict"]))
+        self.assertEqual(len(self.records("trial_recomputation")), 1)
 
     def test_known_head_finds_a_replaced_directory_and_an_empty_one_does_not(self) -> None:
         self.at_stage("cohort")
@@ -815,6 +1050,26 @@ class OperatingTests(CommandCase):
                                           origin="register-a").code, FINISHED)
         self.assertEqual(self.silent_command("start_trial", **start).summary(),
                          (UNFINISHED, "refused", ["trial_not_local"]))
+
+    def test_takeover_leaves_one_register_that_changes_a_trial(self) -> None:
+        self.at_stage("reserved")
+        self.run_command("start_trial", **self.start_parts(self.kept["trial"]))
+        settlement = self.settlement_parts(self.kept["trial"])
+        self.policy["trial_budget"] = project.make_budget(revision=2, max_trials=0)
+        started = self.run_command("export_trials").record["result"]["rows"]
+        self.assertEqual(self.run_command("settle_trial", **settlement).code, FINISHED)
+        settled = self.run_command("export_trials").record["result"]["rows"]
+        self.assertEqual(self.run_command("conclude", **self.key("finding-1")).code, FINISHED)
+        for rows, conflicts in ((None, 0), (settled, 1)):
+            with self.subTest(conflicts=conflicts):
+                self.policy = project.make_policy(self.base)
+                self.at_stage("proposed")
+                self.run_command("import_trials", rows=started, origin="register-a")
+                if rows is None:
+                    self.assertEqual(self.run_command("settle_trial", **settlement).code, FINISHED)
+                else:
+                    found = self.run_command("import_trials", rows=rows, origin="register-a")
+                    self.assertEqual(len(found.record["result"]["conflicted"]), conflicts)
 
     def test_late_repeat_of_a_withdrawal_needs_the_expected_head(self) -> None:
         OperationTests.judged(self)
@@ -867,8 +1122,193 @@ class OperatingTests(CommandCase):
         self.assertEqual(project.read_tree(self.base), before)
 
 
+class ShapeTests(CommandCase):
+    """The command accepts every shape of the guide.
+
+    The project of this suite has complete evidence, which a trial needs. So only the digests
+    that belong to its own records are replaced.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        found = dict(re.findall(r"^Save this as `([a-z-]+)\.json`[^\n]*\n\n```json\n(.*?)^```$",
+                                GUIDE.read_text(encoding="utf-8"), re.DOTALL | re.MULTILINE))
+        self.assertLessEqual(set(SHAPES), set(found))
+        self.shapes = {name: json.loads(found[name]) for name in SHAPES}
+
+    def accepted(self, operation: str, parts: Json, code: int = FINISHED) -> Json:
+        answer = self.run_command(operation, **parts)
+        self.assertEqual(answer.summary(), (code, "done", []), operation)
+        return answer.record["result"]
+
+    def reserve(self) -> str:
+        """Propose and reserve with the shapes of the guide, and return the trial ID."""
+        self.at_stage("disclosed")
+        proposed = self.shapes["hypothesis"]
+        proposed["hypothesis"]["seal_digest"] = content_id(self.kept["seal"])
+        digest = self.accepted("propose", proposed)["hypothesis_digest"]
+        trial = self.shapes["trial"]
+        self.assertEqual(trial["plan"]["hypothesis_digest"], digest)
+        [cohort] = self.records("review_cohort")
+        trial["plan"]["cohort_digest"] = cohort["body"]["cohort_digest"]
+        name = project.trial_name(trial["plan"])
+        trial["grant"].update(trial_id=name, plan_digest=content_id(trial["plan"]))
+        self.accepted("reserve_trial", trial)
+        for shape in ("settle", "nothing-ran", "release"):
+            self.shapes[shape]["trial_id"] = name
+        self.shapes["settle"]["experiment"]["value"]["trial_id"] = name
+        return name
+
+    def start_reserved(self, name: str) -> None:
+        self.accepted("start_trial", {"trial_id": name, "grant": self.shapes["trial"]["grant"]})
+
+    def test_trial_with_a_result(self) -> None:
+        self.start_reserved(self.reserve())
+        self.assertEqual(self.accepted("settle_trial", self.shapes["settle"])["gaps"],
+                         ["losses_incomplete"])
+        rebuttal = self.shapes["rebuttal"]
+        rebuttal["rebuttal"]["seal_digest"] = content_id(self.kept["seal"])
+        self.accepted("rebut", rebuttal)
+        decision = self.accepted("conclude", self.key("finding-1"))["decision"]
+        self.assertEqual(decision["status"], "missing_data")
+        self.accepted("summarize", self.shapes["scope"])
+
+    def test_trial_that_did_not_run(self) -> None:
+        self.reserve()
+        row = self.accepted("release_trial", self.shapes["release"])["row"]
+        self.assertEqual((row["state"], row["held"]["amount"]), ("released", "0"))
+        name = self.reserve()
+        self.start_reserved(name)
+        self.accepted("settle_trial", {"trial_id": name, "outcome": "unresolved",
+                                       "reason": "Nobody knows.", "evidence_digest": None})
+        row = self.accepted("settle_trial", self.shapes["nothing-ran"])["row"]
+        self.assertEqual((row["state"], row["held"]["amount"], row["spent"]["amount"]),
+                         ("settled", "0", "0"))
+
+    def test_notice_audit_and_answer(self) -> None:
+        self.at_stage("empty")
+        self.assertEqual(self.accepted("route", self.shapes["notices"])["refused"], [])
+        self.accepted("freeze_audit", self.shapes["audit"])
+        OperationTests.judged(self)
+        packet = self.done("draw_audit", audit_id="audit-1",
+                           reviewer=self.shapes["answer"]["answer"]["reviewer"])["packets"][0]
+        given = self.shapes["answer"]
+        given["answer"]["packet_digest"] = content_id(packet["packet"])
+        self.assertEqual(given["answer"]["case"], packet["case"])
+        given["expenses"] = [{**self.shapes["settle"]["expenses"][0], "case": packet["case"]}]
+        self.accepted("record_audit", given)
+        self.accepted("record_audit", {"audit_id": "audit-1", "confirmed_by": "owner-1",
+                                       "withdrawn": content_id(given["answer"])})
+
+    def test_unfinished_work_as_a_source(self) -> None:
+        self.at_stage("cohort")
+        text = section(GUIDE.read_text(encoding="utf-8"), "### Input, seal and rebuttal")
+        lists = {name: [] for name in review.records._INTERRUPTED}
+        for name in lists:
+            self.assertIn(f"`{name}`", text)
+        self.accepted("intake", self.intake_parts(sources={
+            "envelope": None, "report": None, "coverage": None,
+            "interrupted": {**lists, "inventory": None}}))
+
+
+class ObserverTests(CommandCase):
+    """The ways on that the workflow names for an event that the observer has leased."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        checkout = self.private / "checkout"
+        checkout.mkdir()
+        self.at_stage("reserved")
+        self.event = {"event": project.event_name()}
+        self.trial = project.trial_name(self.kept["trial"]["plan"])
+        self.write("observer.json", {
+            "schema_version": 1, "kind": "observer_policy", "policy_id": "observer-1",
+            "revision": 1, "enabled": True, "project_id": project.PROJECT,
+            "registry": str(self.base / "registry"), "checkouts": [str(checkout)], "tasks": [],
+            "closures": [], "roster": None, "hints": False,
+            "retention": {"confirmed": True, "reference": "rule-1"}, "interval_seconds": 3600,
+            "lease_seconds": 600, "deadline_seconds": 3600})
+        self.minute = 50
+        self.claim()
+        self.assertEqual(self.observe("start-effect", **self.held, effect=self.trial)[:2],
+                         (0, "saved"))
+
+    def observe(self, name: str, **options: Any) -> tuple[int, str, Json]:
+        self.minute += 1
+        output = io.StringIO()
+        arguments = [name, "--policy", str(self.private / "observer.json")]
+        for option, value in options.items():
+            arguments += ["--" + option.replace("_", "-"), str(value)]
+        code = retro_observer.main(arguments, output,
+                                   clock=lambda: project.later(self.minute))
+        answer = json.loads(output.getvalue())
+        return code, answer["status"], answer
+
+    def claim(self) -> None:
+        code, status, answer = self.observe("claim", **self.event, version=1)
+        self.assertEqual((code, status), (0, "leased"))
+        self.held = {**self.event, "version": 1, "token": answer["token"]}
+
+    def expire(self) -> Json:
+        """Let the lease end and run a pass."""
+        self.minute += 20
+        return self.observe("reconcile")[2]
+
+    def settle_effect(self) -> tuple[int, str]:
+        return self.observe("settle-effect", **self.event, effect=self.trial,
+                            evidence_digest=sha("proof"))[:2]
+
+    def test_refused_start_is_released_and_its_effect_settled(self) -> None:
+        self.policy["trial_budget"] = project.make_budget(revision=2, max_trials=0)
+        self.assertEqual(self.silent_command(
+            "start_trial", **self.start_parts(self.kept["trial"])).code, UNFINISHED)
+        self.assertEqual(self.expire()["held"], [self.event["event"]])
+        self.assertEqual(self.run_command(
+            "release_trial", trial_id=self.trial, proof_digest=sha("proof"),
+            reason="The start was refused.").code, FINISHED)
+        self.assertEqual(self.settle_effect(), (0, "settled"))
+        [row] = self.expire()["recovered"]
+        self.assertEqual((row["event_id"], row["state"]), (self.event["event"], "pending"))
+        self.claim()
+        self.assertEqual(self.observe("start-effect", **self.held, effect=self.trial)[:2],
+                         (1, "unchanged"))
+        self.assertEqual(self.run_command("status").code, FINISHED)
+
+    def test_lost_answer_of_a_start(self) -> None:
+        start = self.start_parts(self.kept["trial"])
+        self.assertEqual(self.run_command("start_trial", **start).summary(),
+                         (FINISHED, "done", []))
+        self.assertEqual(self.silent_command("start_trial", **start).summary(),
+                         (FINISHED, "unchanged", []))
+        self.assertEqual(self.silent_command(
+            "release_trial", trial_id=self.trial, proof_digest=sha("proof"),
+            reason="Nothing ran.").summary(), (UNFINISHED, "refused", ["trial_started"]))
+        self.assertEqual(self.run_command(
+            "settle_trial", trial_id=self.trial, outcome="settled", reason="nothing_ran",
+            evidence_digest=sha("proof"), expenses=[], shared_expenses=[],
+            experiment={"value": None, "reason": "nothing_ran"}).code, FINISHED)
+        self.assertEqual(self.settle_effect(), (0, "settled"))
+
+    def test_expired_lease(self) -> None:
+        self.minute += 20
+        self.assertEqual(self.observe("start-effect", **self.held, effect="other")[:2],
+                         (1, "stale_token"))
+        self.assertEqual(self.observe("settle-effect", **self.event, effect="other",
+                                      evidence_digest=sha("proof"))[:2], (1, "not_pending"))
+        self.assertEqual(self.settle_effect(), (0, "settled"))
+        self.assertEqual(self.observe("claim", **self.event, version=1)[:2], (1, "not_pending"))
+        self.expire()
+        self.claim()
+        result = self.write("result.json", {"decision": "missing_data"})
+        self.assertEqual(self.observe("save-result", **self.held, result=result)[0], 0)
+        [row] = self.expire()["recovered"]
+        self.assertEqual(row["state"], "done")
+
+
 # Texts
 
+SHAPES = ("rebuttal", "hypothesis", "trial", "settle", "nothing-ran", "release", "notices",
+          "scope", "audit", "answer")
 PLANNING = (r"\b(T-\d+|(AC|REQ|ADR)-?\d+|\d{3}-[a-z]+-[a-z-]+)\b"
             r"|(?i:\b(task|spec|specification) \d+)")
 
@@ -934,6 +1374,19 @@ class WorkflowTests(TextCase):
         self.assertEqual(self.text.count("**stop**"),
                          len(re.findall(r'\*\*stop\*\*: "[A-Z][^"\n]+\."$', self.text, re.M)))
 
+    def test_every_claimed_event_has_a_way_on(self) -> None:
+        early = section(self.text, "## End early with a claimed event")
+        self.assert_named(early, "`stale_token`", "`reconcile`", "`claim`", "`recovered`", "`held`",
+                          "Do not save a result", "never permits a second start",
+                          "take a new input with the next revision")
+        trial = section(self.text, "## Step 4 — Test one hypothesis")
+        self.assert_named(trial, "`release-trial` with proof that nothing began", "`nothing_ran`",
+                          "`unresolved`", "works after the lease", "`not_pending`")
+        guard = section(self.text, "## Guard")
+        self.assert_named(guard, "A stop after `claim`", "(../docs/FINALIZATION-EVENTS.md#start)",
+                          "If the repeat gives `stale_head`", "`unchanged` means", "`done` that")
+        self.assert_named(self.text, "It cannot be renewed")
+
     def test_limits_of_the_workflow_are_stated(self) -> None:
         self.assert_named(
             self.text, "never opens the run log", "stays unverified", "no verifier of economic evidence",
@@ -966,7 +1419,8 @@ class GuideTests(TextCase):
         blocks = re.findall(r"^```bash\n(.*?)^```$", self.text, re.DOTALL | re.MULTILINE)
         self.assertEqual(self.text.count("```json"), len(files))
         self.assertEqual({name for name, _ in files}, {
-            "cohort.json", "intake.json", "seal.json", "draft.json", "conclude.json", "rows.json"})
+            "cohort.json", "intake.json", "seal.json", "draft.json", "conclude.json", "rows.json",
+            *(f"{name}.json" for name in SHAPES)})
         with TemporaryDirectory() as folder:
             work, programs = Path(folder).resolve() / "work", Path(folder).resolve() / "bin"
             work.mkdir(mode=0o700)
@@ -979,12 +1433,34 @@ class GuideTests(TextCase):
                 timeout=120, text=True, env={"PATH": f"{programs}:{os.defpath}",
                                              "ORCHESTRAIL_HOME": str(ROOT)})
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
-        answers = [json.loads(line) for line in done.stdout.splitlines()]
+        *answers, digests = [json.loads(line) for line in done.stdout.splitlines()]
+        grant = json.loads(dict(files)["trial.json"])["grant"]
+        self.assertEqual(digests, {name: grant[name] for name in ("plan_digest", "trial_id")})
         self.assertEqual([(row["status"], row["reasons"]) for row in answers], [("done", [])] * 9)
         [event] = answers[1]["result"]["closures"]
         self.assertEqual(event["event_id"], json.loads(dict(files)["intake.json"])["event_id"])
         self.assertEqual(answers[6]["result"]["decision"]["status"], "missing_data")
+        self.assertEqual(answers[6]["result"]["conclusion"]["reasons"],
+                         ["evidence_incomplete", "positive_not_allowed", "trial_missing"])
         self.assertTrue(answers[8]["result"]["is_final"])
+
+    def test_the_reasons_of_the_first_example_are_the_ones_of_the_guide(self) -> None:
+        example = section(self.text, "## Example")
+        named = re.search(r"The decision is `missing_data` for three reasons.*", example, re.S)
+        self.assertEqual(re.findall(r"`([a-z_]+)`", named[0] if named else "")[1:4], [
+            "evidence_incomplete", "positive_not_allowed", "trial_missing"])
+
+    def test_shapes_come_after_the_operating_sections(self) -> None:
+        found = re.findall(r"(?m)^## (.*)$", self.text)
+        self.assertLess(found.index("Example"), found.index("Depth"))
+        self.assertGreater(found.index("Shapes of the inputs"),
+                           found.index("Journal and expected head"))
+        self.assert_named(section(self.text, "## Shapes of the inputs"),
+                          "gives only `input_invalid`", "does not name the field",
+                          "`confirmed`, `doubtful`, `unknown`", "The coordinator chooses both")
+        self.assert_named(section(self.text, "## Command"), "at most 1 MiB",
+                          "An absent policy file is `policy_missing`",
+                          "`conclude` can save a recomputation", "(#shapes-of-the-inputs)")
 
     def test_table_of_the_operations_is_complete(self) -> None:
         table = section(self.text, "## Command")

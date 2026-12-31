@@ -901,7 +901,7 @@ class DeliveredDefinitionTest(unittest.TestCase):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         for unit_id, seconds in (("retro-triage", 1), ("retro-assessment", 1), ("retro-trials", 3),
                                  ("retro-audit", 1), ("retro-summary", 2), ("retro-journal", 7),
-                                 ("retro-review", 25), ("retro-review-command", 9)):
+                                 ("retro-review", 25), ("retro-review-command", 11)):
             starting_overrides[unit_id] = {"memory_mib": 96, "expected_seconds": seconds}
         starting_overrides["finalization-worktree"] = {"memory_mib": 96, "expected_seconds": 60}
         starting_overrides["delivery-rebuild"] = {"memory_mib": 96, "expected_seconds": 900}
