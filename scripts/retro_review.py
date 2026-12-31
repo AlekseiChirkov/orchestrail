@@ -36,13 +36,22 @@ earlier input does the same with `input_not_decided` until the latest input has 
 Only the latest input of an event is decided, with one exception. If a trial opens a finding
 again that the latest input does not name, `seal`, `disclose`, `propose` and `conclude` accept the
 last input that names it. The latest input still has to be current. A summary does not count such
-a decision after a later input was decided. It names the finding as `finding_not_repeated`.
+a decision after a later input was decided. It names the finding as `finding_not_repeated`, and
+also one that the latest input names and that waits there while another finding is decided.
 
 If an opened finding is decided already with this input and hypothesis revision, it first needs a
 further revision. Its last hypothesis is accepted once more without a look at the budget, also with
-a later input if it names the seal there. Only the revision and the seal may differ. This gives no
-right to a trial. Any other hypothesis needs a test within the budget, and it is refused as
-`hypothesis_not_repeated` if the latest input does not name the finding.
+a later input if it names the seal there. Only the revision and the seal may differ. It is judged
+by the nature that the finding had when this hypothesis was new. Any other hypothesis needs a test
+within the budget, and it is refused as `hypothesis_not_repeated` if the latest input does not name
+the finding. So the result of a hypothesis before the last one may stay without a judgment. The
+decision is then `missing_data` with `other_hypothesis_tried` and `trial_missing`, and it names a
+stated loss.
+
+A repeated hypothesis gives no new reservation. That needs the budget, and every check that the
+present nature of the finding asks for. A trial that is already reserved, and whose start the decision
+had refused, can start again within its own hold and with a checked grant. A trial that was
+reserved for an earlier input never starts, whatever has changed since.
 
 Limits, because the records cannot show it:
 
@@ -459,18 +468,22 @@ def _remaining(call: Call) -> Json:
                          (budget["basis"], budget["unit"]))
 
 
-def _is_repeated(call: Call, event_id: str, finding_id: str, hypothesis: Json) -> bool:
-    """Tell whether an opened finding gets its last hypothesis again, maybe with a later input.
+def _repeated(call: Call, event_id: str, finding_id: str, hypothesis: Json) -> Saved | None:
+    """Return where the last hypothesis of an opened finding was new, if this one is equal to it.
 
-    The seal may differ here, because a hypothesis has to name the seal of its own input.
+    The seal may differ, because a hypothesis has to name the seal of its own input.
     """
     def content(item: Json) -> Json:
         return {name: value for name, value in item.items()
                 if name not in ("revision", "seal_digest")}
 
-    saved = [row.body["hypothesis"] for row in call.records.of("review_hypothesis")
-             if (row.body["event_id"], row.body["finding_id"]) == (event_id, finding_id)]
-    return finding_id in call.records.opened(event_id) and content(hypothesis) == content(saved[-1])
+    first = None
+    for row in reversed(call.records.of("review_hypothesis")):
+        if (row.body["event_id"], row.body["finding_id"]) == (event_id, finding_id):
+            if content(row.body["hypothesis"]) != content(hypothesis):
+                break
+            first = row
+    return first if finding_id in call.records.opened(event_id) else None
 
 
 @_operation("review_hypothesis")
@@ -479,7 +492,8 @@ def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
     """Save the next revision of the hypothesis of one finding.
 
     If a trial has opened the finding again, its last hypothesis is accepted once more without a
-    look at the budget. This only gives the next decision about the earlier trials its own key.
+    look at the budget, and with the nature that the finding had when this hypothesis was new.
+    This only gives the next decision about the earlier trials its own key.
     No trial can follow for a finding that the latest input does not name, so no other
     hypothesis is accepted there.
     """
@@ -492,13 +506,14 @@ def _propose(call: Call, event_id: Any, input_revision: Any, finding_id: Any,
                                 request):
         return saved
     call.require_decidable_input(event_id, input_revision, finding_id, is_new=True)
-    is_repeated = _is_repeated(call, event_id, finding_id, hypothesis)
-    refuse(not is_repeated and call.records.can_follow(event_id, input_revision, finding_id),
+    first = _repeated(call, event_id, finding_id, hypothesis)
+    refuse(first is None and call.records.can_follow(event_id, input_revision, finding_id),
            HYPOTHESIS_NOT_REPEATED)
+    source = first and call.records.input(event_id, first.body["input_revision"])
     answer = assessment.check_hypothesis(
-        hypothesis, nature=results.nature(body, finding_id), seal=seal, roles=call.policy["roles"],
-        packet_digest=body["packet_digest"],
-        remaining=hypothesis["cap"] if is_repeated else _remaining(call))
+        hypothesis, nature=results.nature(source or body, finding_id), seal=seal,
+        roles=call.policy["roles"], packet_digest=body["packet_digest"],
+        remaining=hypothesis["cap"] if first else _remaining(call))
     refuse(not answer["accepted"], *answer["reasons"])
     return _append(call, "review_hypothesis", name, request=request, event_id=event_id,
                    input_revision=input_revision, finding_id=finding_id, hypothesis=hypothesis,
@@ -613,6 +628,11 @@ def _reserve_trial(call: Call, event_id: Any, input_revision: Any, finding_id: A
     hypothesis = _require_plan(call, body, finding_id, plan)
     _require_undecided(call, event_id, input_revision, finding_id, hypothesis["revision"])
     seal = call.require_seal(records.event_key(event_id, input_revision))
+    # A repeated hypothesis can lack the checks that the present nature of its finding needs.
+    asked = assessment.check_hypothesis(
+        hypothesis, nature=results.nature(body, finding_id), seal=seal, roles=call.policy["roles"],
+        packet_digest=body["packet_digest"], remaining=hypothesis["cap"])
+    refuse(not asked["accepted"], *asked["reasons"])
     is_current = call.is_current(body)
     budget = _budget_step(call)
     answer = trials.admit_trial(
