@@ -5531,6 +5531,13 @@ class GuideTest(CommandCase):
                 self.assertIn(f"`{name}`", free)
         self.assertIn("`comparison_differs`", part)
         self.assertRegex(part, r"earlier trial in the `history`[^.]*`holdout_used`")
+        text = " ".join(part.split())
+        for words in ("lowest `replication_id` counts", "independent of each other",
+                      "another naming can change how many count",
+                      "family of this series in its own history"):
+            with self.subTest(words):
+                self.assertIn(words, text)
+        self.assertRegex(text, r"Compare [^.]*forecast[^.]*reserve[^.]*adverse cases[^.]*before")
 
     def test_guide_is_linked_from_the_manuals(self) -> None:
         for path, target in (("docs/README.md", "(WORKFLOW-ECONOMICS.md)"),

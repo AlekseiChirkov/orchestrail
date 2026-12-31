@@ -255,7 +255,9 @@ def plain_row(row: Json, subject: Json, used: list[Json]) -> tuple[str, list[str
     if row["comparison_digest"] != subject["comparison_digest"]:
         weak.append("comparison_differs")
     spent = [name for item in taken for name in (item["holdout_family"], *item["earlier_families"])]
-    if row["prior_uses"] or row["holdout_family"] in [*spent, *(row["earlier_families"] or [])]:
+    own = row["earlier_families"] or []
+    if (row["prior_uses"] or row["holdout_family"] in [*spent, *own]
+            or [item for item in used if item["holdout_family"] in own]):
         weak.append("holdout_used")
     if (row["project_id"] in [item["project_id"] for item in taken]
             or row["authority_digest"] in [item["authority_digest"] for item in taken]
@@ -1071,6 +1073,55 @@ class ReplicationTest(DecisionCase):
         result = self.judge(replication("r1"), replication("r2", holdout_family="family-before-r1"))
         self.assertEqual([(row["state"], row["reasons"]) for row in result["rows"]],
                          [("successful", []), ("excluded", ["holdout_used"])])
+
+    def test_two_trials_with_one_reserve_conflict_under_every_naming(self) -> None:
+        for first, second in itertools.permutations(("r1", "r2")):
+            result = self.judge(
+                replication(first, holdout_family="hold-x"),
+                replication(second, holdout_family="hold-y", earlier_families=["hold-x"]))
+            with self.subTest(first):
+                self.assertEqual([(row["state"], row["reasons"]) for row in result["rows"]],
+                                 [("successful", []), ("excluded", ["holdout_used"])])
+
+    def test_reserve_of_the_subject_in_the_history_of_a_trial_is_permitted(self) -> None:
+        self.assert_row(replication(earlier_families=["family-0"]), "successful")
+
+    def test_no_two_counted_trials_conflict_and_no_selection_is_smaller(self) -> None:
+        def conflict(one: Json, other: Json) -> bool:
+            return (one["holdout_family"] == other["holdout_family"]
+                    or one["holdout_family"] in other["earlier_families"]
+                    or other["holdout_family"] in one["earlier_families"])
+
+        def is_free(rows: Iterable[Json]) -> bool:
+            return not any(itertools.starmap(conflict, itertools.combinations(rows, 2)))
+
+        source, subject = random.Random(41), make_subject(earlier_families=["f-9"])
+        families, sizes, differs = [f"f-{number}" for number in range(6)], set(), False
+        for _ in range(150):
+            given = [{"holdout_family": family, "earlier_families": source.sample(
+                [name for name in families if name != family], source.randrange(3))}
+                for family in source.choices(families, k=4)]
+            best = max(len(chosen) for size in range(5)
+                       for chosen in itertools.combinations(given, size) if is_free(chosen))
+            counts = set()
+            for naming in itertools.permutations(range(4)):
+                rows = {f"r{number}": replication(f"r{number}", **facts)
+                        for number, facts in zip(naming, given)}
+                judged = decision.judge_replication(list(rows.values()), subject)["rows"]
+                counted = [rows[row["replication_id"]] for row in judged
+                           if row["state"] == "successful"]
+                self.assertTrue(is_free(counted), given)
+                self.assertTrue(1 <= len(counted) <= best)
+                for row in judged:
+                    if row["state"] != "successful":
+                        self.assertEqual(row["reasons"], ["holdout_used"])
+                        self.assertTrue(any(conflict(rows[row["replication_id"]], other)
+                                            for other in counted))
+                counts.add(len(counted))
+            sizes |= counts
+            differs |= len(counts) > 1
+        self.assertGreater(len(sizes), 2)
+        self.assertTrue(differs)
 
     def test_own_reserve_counts_beside_a_shared_history(self) -> None:
         result = self.judge(replication("r1"), replication("r2"))
