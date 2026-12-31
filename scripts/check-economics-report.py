@@ -4097,6 +4097,57 @@ class AuthorityTest(CommandCase):
                         self.assertRefusedWith(answer, reason)
                         self.assertEqual(self.saved(), before)
 
+    def test_no_calculation_starts_without_permission(self) -> None:
+        calculations = {"plan": (protocol, "build_register"), "size": (planning, "calibrate"),
+                        "evaluate": (golden, "absolute_savings_view")}
+        for operation, value, plan in self.values():
+            arguments = self.prepare(operation, value)
+            stopped = "critical_failure" if operation != "evaluate" else "stale_rule"
+            with (self.subTest(operation), mock.patch.object(
+                    *calculations[operation], side_effect=AssertionError("work has started"))):
+                self.assertRefusedWith(self.call(
+                    arguments, lambda: datetime(2100, 1, 1, tzinfo=timezone.utc)),
+                    "authority_expired")
+                self.write("continuation.json", may_continue(plan, **{stopped: known(True)}))
+                self.assertRefusedWith(self.call(arguments), "work_stopped")
+
+    def test_every_operation_checks_both_documents_again_before_its_result(self) -> None:
+        end = datetime(2100, 1, 1, tzinfo=timezone.utc)
+        moments = [NOW]
+
+        def stop(**changes: Any) -> None:
+            path = self.base / "continuation.json"
+            self.write(path.name, {**json.loads(path.read_bytes()), **changes})
+
+        actions: dict[str, tuple[Callable[[], object], str]] = {
+            "expired": (lambda: moments.append(end), "authority_expired"),
+            "revoked": (lambda: (self.base / "authority.json").unlink(), "input_unavailable"),
+            "replaced": (lambda: self.write("authority.json", authorize(make_plan(), budget="49")),
+                         "authority_rejected"),
+            "withdrawn": (lambda: (self.base / "continuation.json").unlink(), "input_unavailable"),
+            "stopped": (lambda: stop(missed_approval=known(True)), "work_stopped"),
+            "failed": (lambda: stop(critical_failure=known(True)), "work_stopped"),
+            "spent": (lambda: stop(spent=known("50")), "work_stopped")}
+        calculations = {"plan": (protocol, "build_register"), "size": (planning, "select_size"),
+                        "evaluate": (golden, "absolute_savings_view")}
+        self.assertEqual(set(calculations), set(self.command.OPERATIONS))
+        for operation, value, plan in self.values():
+            module, name = calculations[operation]
+            for case, (action, reason) in actions.items():
+                with self.subTest(operation, meanwhile=case):
+                    moments[:] = [NOW]
+                    arguments = self.prepare(operation, value)
+                    calculate = getattr(module, name)
+
+                    def calculated(*given: Any, **options: Any) -> Any:
+                        result = calculate(*given, **options)
+                        action()
+                        return result
+
+                    with mock.patch.object(module, name, calculated):
+                        answer = self.call(arguments, lambda: moments[-1])
+                    self.assertRefusedWith(answer, reason)
+
 
 class RevisionTest(CommandCase):
     def test_revisions_are_private_files_linked_to_their_predecessors(self) -> None:
@@ -4162,6 +4213,36 @@ class RevisionTest(CommandCase):
         before = self.saved()
         self.assertRefusedWith(self.evaluate(self.request(3)), "predecessor_missing")
         self.assertEqual(self.saved(), before)
+
+    def test_removed_revision_is_not_replaced_while_a_later_one_exists(self) -> None:
+        for number in (1, 2, 3):
+            self.assertEqual(self.evaluate(self.request(number)).code, 0)
+        for number, options in ((3, {}), (2, {"channel": unknown("failed")}), (1, {}),
+                                (1, {"channel": unknown("failed")})):
+            path = self.reports / self.name_of(number)
+            data = path.read_bytes()
+            path.unlink()
+            before = self.saved()
+            with self.subTest(number, options=options):
+                answer = self.evaluate(self.request(number, **options))
+                if number == 3:
+                    self.assertEqual(answer.code, 0)
+                else:
+                    self.assertRefusedWith(answer, "revision_conflict")
+                    self.assertEqual(self.saved(), before)
+            path.write_bytes(data)
+            path.chmod(0o600)
+
+    def test_new_revision_has_a_size_limit(self) -> None:
+        self.assertEqual(self.evaluate(self.request()).code, 0)
+        path = self.reports / self.name_of()
+        size = path.stat().st_size
+        path.unlink()
+        with mock.patch.object(self.command, "REVISION_LIMIT", size - 1):
+            self.assertRefusedWith(self.evaluate(self.request()), "work_limit")
+            self.assertEqual(self.saved(), {})
+        with mock.patch.object(self.command, "REVISION_LIMIT", size):
+            self.assertEqual(self.evaluate(self.request()).code, 0)
 
     def test_changed_or_foreign_predecessor_is_refused(self) -> None:
         for number in (1, 2):
@@ -4262,6 +4343,34 @@ def _trial_report(name: str, kind: str) -> bytes:
     return canonical(view(confirmed(request), verify))
 
 
+@functools.cache
+def _renamed_report(names: tuple[str, str, str], failed: str | None) -> bytes:
+    """Report on one trial whose control, shadow and candidate have these names."""
+    text = canonical(replication_plan()).decode()
+    for number, name in enumerate((CONTROL, SHADOW, CANDIDATE)):
+        text = text.replace(f'"{name}"', f'"new-{number}"')
+    for number, name in enumerate(names):
+        text = text.replace(f'"new-{number}"', f'"{name}"')
+    plan = json.loads(text)
+    plan["arms"].sort(key=lambda arm: arm["arm_id"])
+    plan["contrast"]["required_arms"].sort()
+    request = make_request(plan, lambda row: 9)
+    if failed is not None:
+        row = next(row for row in planned_rows(request) if row["arm_id"] == failed)
+        request["outcomes"]["critical_failures"] = [
+            {"event_id": "event-1", "assignment_id": row["assignment_id"]}]
+    # More rework of the candidate is a second finding, which stays in every trial.
+    for row in request["outcomes"]["rows"]:
+        if row["arm_id"] == names[2]:
+            row["rework"] = known(3)
+    return canonical(view(confirmed(request)))
+
+
+def renamed(names: tuple[str, str, str], failed: str | None) -> Json:
+    return replication(report=known(json.loads(_renamed_report(names, failed))),
+                       plan=unknown("unavailable"))
+
+
 def trial(kind: str, name: str = "2") -> Json:
     return replication(name, report=known(json.loads(_trial_report(name, kind))))
 
@@ -4324,6 +4433,48 @@ class KeptFindingTest(CommandCase):
                 ("saving incomplete", f"saving {CONTROL}"), (f"saving {CONTROL}", CONTROL)):
             with self.subTest(before, after=after):
                 self.assertSecond([trial(before)], [trial(after)], "replication_finding_lost")
+
+    def test_finding_stays_with_the_name_and_the_role_of_its_arm(self) -> None:
+        names = (CONTROL, SHADOW, CANDIDATE)
+        swapped, other = (CANDIDATE, SHADOW, CONTROL), ("arm-x", "arm-y", "arm-z")
+        lost = "replication_finding_lost"
+        first = renamed(names, CANDIDATE)
+        for name, older, newer, reason in (
+                ("the failed arm is the control now", first, renamed(swapped, CANDIDATE), lost),
+                ("another arm failed", first, renamed(names, SHADOW), lost),
+                ("the control failed", renamed(names, CONTROL), renamed(swapped, CONTROL), lost),
+                ("no arm failed", first, renamed(other, None), lost),
+                ("only the names changed", first, renamed(other, "arm-z"), lost),
+                ("the names were swapped", first, renamed(swapped, CONTROL), lost),
+                ("the renamed control failed", renamed(names, CONTROL),
+                 renamed(other, "arm-x"), lost),
+                ("nothing changed", first, renamed(names, CANDIDATE), None),
+                ("arms without a finding have other names", renamed(names, None),
+                 renamed(other, None), None)):
+            with self.subTest(name):
+                self.assertIn("safeguard_worse", self.reasons(newer))
+                self.assertEqual(older["candidate_digest"], newer["candidate_digest"])
+                self.assertSecond([older], [newer], reason)
+
+    def test_failure_cannot_move_between_two_candidates(self) -> None:
+        def report(*arms: str) -> Json:
+            return {"value": {"outcome": "failure", "evidence_complete": True,
+                              "reasons": ["critical_failure", "stage_not_confirmatory"],
+                              "failed_arms": [{"arm_id": arm, "role": "candidate",
+                                               "reasons": ["critical_failure"]} for arm in arms]},
+                    "reason": None}
+
+        def has_lost(older: Json, newer: Json) -> bool:
+            row = {"project_id": "project-2", "candidate_digest": sha("candidate")}
+            return cast(bool, self.command._has_lost({**row, "report": older},
+                                                     {**row, "report": newer}))
+
+        both = report("arm-b", "arm-c")
+        self.assertTrue(has_lost(report("arm-b"), report("arm-c")))
+        self.assertTrue(has_lost(both, report("arm-c")))
+        self.assertTrue(has_lost(both, report("arm-x", "arm-y")))
+        self.assertFalse(has_lost(both, report("arm-c", "arm-b")))
+        self.assertFalse(has_lost(report("arm-b"), both))
 
     def test_trial_cannot_move_to_another_candidate_or_project(self) -> None:
         running = replication("2", reason="running", plan=unknown("unavailable"))
@@ -4435,6 +4586,14 @@ class StorageTest(CommandCase):
                 self.assertFalse(elsewhere.exists())
                 self.assertTrue(os.path.lexists(path))
             path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+
+    def test_socket_with_the_name_of_a_revision_is_a_conflict(self) -> None:
+        # The complete name is too long for the address of a socket.
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(self.base / "s"))
+            (self.base / "s").rename(self.reports / self.name_of())
+            self.assertRefusedWith(self.evaluate(self.request()), "revision_conflict")
+            self.assertRefusedWith(self.evaluate(self.request(2)), "predecessor_rejected")
 
     def test_link_that_appears_during_the_save_never_counts_as_saved(self) -> None:
         path, elsewhere = self.reports / self.name_of(), self.base / "elsewhere.json"
@@ -4731,6 +4890,15 @@ class GuideTest(CommandCase):
         # A coverage record that ends with the study leaves no time for the follow-up.
         self.assertRegex(self.text, r"coverage\s+record[^.]*cutoff[^.]*end\s+of\s+the\s+study"
                                     r"[^.]*`follow_up_incomplete`")
+
+    def test_guide_names_what_a_repeat_cannot_settle(self) -> None:
+        text = " ".join(self.text.split())
+        for words in ("extended access list", "every time", "exit code 130",
+                      "while the modules load", "from a missing saving to missing accepted results",
+                      "removed revision",
+                      "keeps the names and roles of its arms"):
+            with self.subTest(words):
+                self.assertIn(words, text)
 
     def test_guide_is_linked_from_the_manuals(self) -> None:
         for path, target in (("docs/README.md", "(WORKFLOW-ECONOMICS.md)"),
