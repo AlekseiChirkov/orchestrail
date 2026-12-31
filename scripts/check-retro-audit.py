@@ -849,6 +849,31 @@ class FinishedReportTests(AuditCase):
             self.refused(f"{label}: {changes}", lambda: call(
                 "validate_report", {**reports[label], **changes}))
 
+    def test_report_without_a_rate_still_agrees_with_its_own_counts(self) -> None:
+        reports = dict(self.reports())
+        rows = reports["nothing answered"]["cost_by_depth"]
+        no_cases = [{**row, "value": None, "reason": "no_cases"} for row in rows]
+        for label, changes in (
+                ("incomplete", {"missed": 2}),
+                ("incomplete", {"missed_critical": 1}),
+                ("nothing answered", {"cost_by_depth": no_cases}),
+                ("no draw", {"cost_by_depth": [{**row, "reason": "expense_missing"}
+                                               for row in no_cases]}),
+                ("nothing answered", {"cost_by_depth": [{**row, "reason": "expense_conflict"}
+                                                        for row in no_cases]}),
+                ("nothing answered", {"cost_by_depth": [{**row, "reason": "expense_unknown"}
+                                                        for row in no_cases]})):
+            self.refused(f"{label}: {changes}", lambda: call(
+                "validate_report", {**reports[label], **changes}))
+
+    def test_sum_with_very_many_digits_is_exact_and_passes_the_check(self) -> None:
+        example = Audit((1, 1))
+        example.pay(1, "9" * 600)
+        example.pay(2, "0." + "0" * 600 + "1")
+        report = example.report()
+        call("validate_report", report)
+        self.assertEqual(costs(report)[1], ("9" * 600 + "." + "0" * 600 + "1", None))
+
 
 if __name__ == "__main__":
     unittest.main()
