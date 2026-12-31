@@ -42,6 +42,7 @@ LOCAL_WARNING = "local_warning"  # The route of an escalation without a route in
 UNSTATED: Any = object()  # An expected head that the caller did not name. Null is an empty journal.
 
 # Reason codes that more than one rule can give
+AUDIT_MISS = "audit_miss_confirmed"
 AUTHORITY_MISSING = "authority_missing"
 INPUTS_CHANGED = "inputs_changed"
 INPUT_INVALID = "input_invalid"
@@ -425,6 +426,19 @@ def decided_key(saved: Saved) -> tuple[Any, ...]:
         "event_id", "input_revision", "finding_id", "hypothesis_revision"))
 
 
+def finding_names(body: Json) -> list[str]:
+    """Return the findings of an input. An ordinary one has only the event itself."""
+    return [item["finding_id"] for item in body["triage"]["findings"]] or [triage.EVENT_FINDING]
+
+
+class Answers(NamedTuple):
+    """The answers of an audit after every entry was applied in its order."""
+
+    active: list[Json]
+    withdrawn: list[Json]
+    expenses: list[Json]  # A withdrawn answer stays paid. The report counts equal copies once.
+
+
 class Records:
     """The verified records in their order, and what follows from them."""
 
@@ -456,6 +470,10 @@ class Records:
         found = self.of("review_input", event_id)
         return found[revision - 1].body if 0 < revision <= len(found) else None
 
+    def latest_inputs(self) -> dict[str, Json]:
+        """Return the body of the latest input of every event."""
+        return {row.key: row.body for row in self.of("review_input")}
+
     def cohort(self, digest: Any) -> Saved | None:
         return next((row for row in self.of("review_cohort")
                      if row.body["cohort_digest"] == digest), None)
@@ -468,6 +486,35 @@ class Records:
     def gives_rows(self, saved: Saved) -> bool:
         """Tell whether the register still holds the rows of a record."""
         return all(self.sources[row["trial_id"]] is saved for row in saved.body.get("rows", ()))
+
+    def cohort_trials(self, digest: str) -> list[Json]:
+        """Return the rows of all trials that were reserved or accepted here for a cohort.
+
+        A row that was only imported names no cohort, so it is not among them.
+        """
+        names = {row.key for row in self.of("trial_reservation")
+                 if row.body["plan"]["cohort_digest"] == digest}
+        return [self.register[name] for name in sorted(names)]
+
+    def trials_left(self, event_id: str, finding_id: str, hypothesis_digest: str) -> int:
+        """Return how many trials a saved hypothesis still permits for its finding.
+
+        Its number counts from the record that has stated it first. A later revision or input with
+        the same number renews nothing, and another number is a new statement. A trial that was
+        reserved or accepted since then is used, unless it was released.
+        """
+        def is_about(body: Json) -> bool:
+            return (body["event_id"], body["finding_id"], body["hypothesis_digest"]) == (
+                event_id, finding_id, hypothesis_digest)
+
+        stated = [(row.number, row.body["hypothesis"]["remaining_trials"])
+                  for row in self.of("review_hypothesis") if is_about(row.body)]
+        remaining = stated[-1][1]
+        first = next((number for number, value in reversed(stated) if value != remaining), 0)
+        first = min(number for number, _ in stated if number > first)
+        used = {row.key for row in self.of("trial_reservation")
+                if is_about(row.body) and row.number > first}
+        return remaining - sum(self.register[name]["state"] != "released" for name in used)
 
     def seal(self, key: str) -> Json | None:
         saved = self.last("critic_seal", key)
@@ -500,6 +547,51 @@ class Records:
                 "revision": counts[key], "recorded_at": saved.time,
                 **{name: saved.body["decision"][name] for name in ("depth", "reason")},
                 **{name: saved.body[name] for name in ("reviewer", "facts_digest")}})
+        return rows
+
+    def answers(self, audit_id: str) -> Answers:
+        active: dict[str, Json] = {}
+        withdrawn, paid = [], []
+        for saved in self.of("audit_answer", audit_id):
+            body = saved.body
+            paid += body["expenses"]
+            if body["answer"] is not None:
+                active[body["answer_digest"]] = body["answer"]
+            else:
+                answer = active.pop(body["withdrawn"])
+                withdrawn.append({
+                    "case": answer["case"], "depth": answer["depth"]["value"],
+                    "answer_digest": body["withdrawn"], "confirmed_by": body["confirmed_by"],
+                    "recorded_at": saved.time})
+        return Answers([*active.values()], withdrawn, paid)
+
+    def audit_misses(self) -> list[Json]:
+        """Return every confirmed answer that is deeper than its judgment and opens the event.
+
+        It does so until a later input revision of the event has a decision. It does not matter
+        whether the audit counts the answer, because its confirmation is enough to look again.
+        """
+        judged = {audit.judgment_id(*decided_key(row)[:3]): row.body["decision"]
+                  for row in self.decisions()}
+        reviewed: dict[str, int] = {}
+        for decision in judged.values():
+            event = decision["event_id"]
+            reviewed[event] = max(decision["input_revision"], reviewed.get(event, 0))
+        rows = []
+        for drawn in self.of("audit_draw"):
+            cases = {row["draw"]: judged[row["judgment_id"]]
+                     for row in drawn.body["draw"]["cases"]}
+            for answer in self.answers(drawn.key).active:
+                decision, depth = cases[answer["case"]], answer["depth"]["value"]
+                if (answer["confirmation_digest"] is not None and depth is not None
+                        and depth > decision["depth"]
+                        and reviewed[decision["event_id"]] == decision["input_revision"]):
+                    rows.append({
+                        "audit_id": drawn.key, "case": answer["case"],
+                        "answer_digest": contract.content_id(answer),
+                        **{name: decision[name] for name in (
+                            "event_id", "input_revision", "finding_id")},
+                        "judged_depth": decision["depth"], "depth": depth})
         return rows
 
     def open_conflicts(self) -> list[Saved]:
@@ -595,24 +687,32 @@ class Records:
 
         A new hypothesis revision opens its finding again, so an earlier decision never stands
         alone while a later trial of the same finding waits for its own. Each of the
-        `undecided_trials` does the same, also for a finding that the latest input does not have.
+        `undecided_trials` and of the `audit_misses` does the same, also for a finding that the
+        latest input does not have.
         """
         decided = {decided_key(row) for row in self.decisions()}
-        events = {row.key: row.body for row in self.of("review_input")}
-        found = {event: self._undecided(event, body, decided) for event, body in events.items()}
-        for reserved, _ in self.undecided_trials():
-            names, name = found[reserved.body["event_id"]], reserved.body["finding_id"]
+        found = {event: self._undecided(event, body, decided)
+                 for event, body in self.latest_inputs().items()}
+        opened = [*(row.body for row, _ in self.undecided_trials()), *self.audit_misses()]
+        for row in opened:
+            names, name = found[row["event_id"]], row["finding_id"]
             if name not in names:
                 names.append(name)
         return {event: names for event, names in sorted(found.items()) if names}
 
     def _undecided(self, event: str, body: Json, decided: set[tuple[Any, ...]]) -> list[str]:
         revision = body["input"]["input_revision"]
-        names = [item["finding_id"] for item in body["triage"]["findings"]]
-        return [name for name in names or [triage.EVENT_FINDING]
+        return [name for name in finding_names(body)
                 if (event, revision, name, len(self.of(
                     "review_hypothesis", audit.judgment_id(event, revision, name))) or None)
                 not in decided]
+
+    def unjudged(self) -> set[str]:
+        """Return the events whose latest input has a finding without any decision."""
+        decided = {decided_key(row)[:3] for row in self.decisions()}
+        return {event for event, body in self.latest_inputs().items()
+                if any((event, body["input"]["input_revision"], name) not in decided
+                       for name in finding_names(body))}
 
 
 # One run of one operation
@@ -755,6 +855,15 @@ class Call:
         refuse(seal is None, SEAL_MISSING)
         return seal
 
+    def role_reasons(self, worker: Any) -> list[str]:
+        """Tell why a worker may not judge, by the same check that a seal has to pass."""
+        packet = contract.content_id(None)
+        return assessment.check_seal({
+            "schema_version": 1, "kind": "critic_seal", "packet_digest": packet,
+            "critic": worker, "exposure": [], "objection": "none",
+            "judgment": {"cost": "unknown", "quality": "unknown", "text": "none"}},
+            packet_digest=packet, roles=self.policy["roles"])["reasons"]
+
     def trial_roles(self, seal: Json | None) -> Json:
         roles = self.policy["roles"]
         return {"critic": seal and seal["critic"]["worker_id"],
@@ -881,10 +990,14 @@ def closure_facts(row: Json, clock: str) -> Json:
             "evidence_digest": row["proof_digest"]}
 
 
-def _signal_facts(signal: Json, links: list[Json]) -> Json:
-    """Return the facts of a provisional notice, with its task if exactly one is linked."""
+def notice_task(signal: Json, links: list[Json]) -> str | None:
+    """Return the task of a provisional notice if exactly one is linked."""
     tasks = {link["task_id"] for link in links
              if link["result_id"] == signal["key"]["result_id"]}
+    return tasks.pop() if len(tasks) == 1 else None
+
+
+def _signal_facts(signal: Json, links: list[Json]) -> Json:
     return {"kind": "signal", "closure": "unverified", "delivery": "provisional",
-            "task_id": tasks.pop() if len(tasks) == 1 else None,
+            "task_id": notice_task(signal, links),
             "evidence_digest": signal["signal_digest"]}

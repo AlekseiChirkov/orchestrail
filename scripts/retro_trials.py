@@ -8,6 +8,8 @@ A changing function returns `status`, `reasons`, `row` and `debt`. The status `u
 answers an equal repeat and `withheld` a refusal, and both leave the row as it is.
 A malformed input raises `ValueError`.
 
+`cohort_reasons` compares the budget of one cohort, which lies inside the shared one.
+
 The trial ID covers settings and task input of both variants but not the IDs of their
 working copies. The same experiment on fresh copies is therefore the same trial. The plan
 digest covers the whole plan.
@@ -19,6 +21,7 @@ Statements that this module takes as given, because the records cannot show them
 
 - that evidence, proof, isolation and grant documents behind a digest are true
 - that the caller passes all rows, all known copies and the current budget
+- that the rows for `cohort_reasons` are all trials of the cohort. A row names no cohort
 - that the names in `roles` belong to different persons
 - that the list of expenses is complete when `evidence_digest` says so
 
@@ -83,6 +86,7 @@ _ANSWER_FIELDS = {"report_digest", "frozen_digest", "verdict", "reasons", "subje
 
 # Reason codes that more than one rule can give
 BASIS_MISMATCH = "basis_mismatch"
+COHORT_EXHAUSTED = "cohort_budget_exhausted"
 DUPLICATE_TRIAL = "duplicate_trial"
 EVIDENCE_MISSING = "evidence_missing"
 EXPENSE_KNOWN = "expense_known"
@@ -399,6 +403,22 @@ def _budget_reasons(known: Register, budget: Json, added: Json | None) -> set[st
     checks["trials_exhausted"] = (count >= budget["max_trials"] if added
                                   else not budget["max_trials"])
     return _applying(checks)
+
+
+def cohort_reasons(rows: Any, *, budget: Any, cap: Any) -> list[str]:
+    """Tell what the budget of a cohort refuses for a new trial with this cap.
+
+    `rows` are the known trials of the cohort. Amounts in another basis or unit are never compared.
+    """
+    known = _register(rows).values()
+    _check_amount(budget)
+    _check_amount(cap)
+    _refuse(not _number(cap), "a trial needs a positive cap")
+    amounts = [cap, *(row[name] for row in known for name in ("spent", "held"))]
+    if any(_basis(amount) != _basis(budget) for amount in amounts):
+        return [BASIS_MISMATCH]
+    total = sum(map(_number, amounts), Fraction(0))
+    return [COHORT_EXHAUSTED] if total > _number(budget) else []
 
 
 # Changes of one trial

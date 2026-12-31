@@ -348,7 +348,8 @@ def _counts_as_answer(plan: Json, answer: Json, case: _Case) -> bool:
                 _packet_record(plan, answer["case"], case)))
 
 
-def _settled_depths(plan: Json, answers: list[Json], cases: Cases) -> dict[int, int]:
+def _settled_depths(plan: Json, answers: list[Json], cases: Cases,
+                    uncounted: set[str]) -> dict[int, int]:
     """Return the new depth of each case whose counting answers agree and are the deepest."""
     counting: dict[int, set[int]] = {}
     deepest: dict[int, int] = {}
@@ -356,7 +357,8 @@ def _settled_depths(plan: Json, answers: list[Json], cases: Cases) -> dict[int, 
         case, depth = answer["case"], answer["depth"]["value"]
         if depth is not None:
             deepest[case] = max(depth, deepest.get(case, depth))
-        if _counts_as_answer(plan, answer, cases[case]):
+        if (contract.content_id(answer) not in uncounted
+                and _counts_as_answer(plan, answer, cases[case])):
             counting.setdefault(case, set()).add(depth)
     return {case: deepest[case] for case, found in counting.items() if found == {deepest[case]}}
 
@@ -426,19 +428,24 @@ def _rate(missed: int, audited: int, reason: str | None) -> Json:
 
 
 def audit_report(plan: Any, judgments: Any, record: Any, reassessments: Any,
-                 expenses: Any) -> Json:
+                 expenses: Any, *, uncounted: Any = ()) -> Json:
     """Compare the answers with the original judgments and return report and escalations.
 
     `record` is the stored draw, or None if there is none. Without a draw no answer and no
-    expense is accepted.
+    expense is accepted. `uncounted` are the digests of answers whose workers may not audit for a
+    reason that only the caller knows. Such an answer settles no case, but it still escalates, and
+    it keeps its case open while it is the deepest one.
     """
     validate_plan(plan)
+    _refuse(type(uncounted) not in (list, tuple), "expected a list of digests")
+    for digest in uncounted:
+        contract._hash(digest)
     population = _population(plan, judgments)
     cases = {} if record is None else _drawn_cases(plan, population, record)
     for answer in delivery._records(reassessments):
         _check_reassessment(answer, cases)
     paid = _joined_expenses(expenses, plan["budget"], cases)
-    settled = _settled_depths(plan, reassessments, cases)
+    settled = _settled_depths(plan, reassessments, cases, set(uncounted))
     missed = [depth for case, depth in settled.items() if depth > cases[case].judgment["depth"]]
     unresolved = len(cases) - len(settled)
     reasons = {PLAN_TOO_LATE: _is_late(plan), AUDIT_MISSING: record is None,
