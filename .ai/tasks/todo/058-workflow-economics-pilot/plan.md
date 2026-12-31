@@ -12,7 +12,8 @@
 | T-08 | Harm under a soft safeguard | reproduce support beside more harm → compare the candidate with the control → report an adverse reason → keep hard losses as failure | T-07 | reviewed | @session-default |
 | T-11 | Replication of the same comparison | reproduce success of another comparison → digest the frozen comparison → exclude another one → refuse a used holdout family | T-08 | reviewed | @session-default |
 | T-09 | Plan frozen after its results | reproduce support by a later plan → flag work before the freezing time → keep corrections possible → bind the frozen content between revisions | T-11 | reviewed | @session-default |
-| T-10 | Gaps of delivery reports in the verdict | reproduce lost flags → take the finished delivery sets into the request → withhold support for each gap → refuse one proof for two results | T-09 | not-started | @session-default |
+| T-10 | Gaps of delivery reports in the verdict | reproduce lost flags → take the finished delivery sets into the request → withhold support for each gap → refuse one proof for two results | T-09 | reviewed | @session-default |
+| T-12 | Shared evidence and harm by cell | reproduce central scope from copied evidence → exclude trials that share evidence → compare harm by cell → state what a finished report cannot prove | T-10 | not-started | @session-default |
 
 ## Execution Strategy
 
