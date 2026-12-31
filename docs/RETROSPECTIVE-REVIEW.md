@@ -24,24 +24,28 @@ last line break included.
 
 The last line of the output is the answer: `status`, `reasons`, `result`, `escalations` and `head`.
 Each escalation is also a line of its own before the answer, and one short warning on the error
-stream. The command first runs the operation up to its first record and prints the escalations. Only
-then it runs the operation again and saves. If an escalation line cannot be printed, nothing is
-saved.
+stream.
+
+The command first runs the operation up to its first record and prints the escalations. Then it runs
+the operation again to save. Right before each record it looks once more for escalations of the present
+policy and journal, and prints new ones. If this fails, the record is not saved. An earlier record
+of the same call stays.
 
 | Exit | Meaning |
 |---|---|
 | 0 | The operation finished. Its result can still name gaps, refused notices or an undecided trial |
-| 1 | It did not finish. `reasons` name the refusal, the conflict or the gap |
+| 1 | It did not finish. `reasons` name the refusal, the conflict or the gap. An absent policy file is `policy_missing` |
 | 2 | Invalid input: arguments, the input file, its parts or an unusable policy file |
-| 3 | The effect is not known. Repeat the same call with the last known head |
+| 3 | The effect is not known. Follow [the steps after code 3](#after-exit-code-3) |
 | 4 | It finished, and the answer has an escalation |
 
 If two of them apply, 3 comes before 2 and 1, and these come before 4. So 4 always means
 finished, and an escalation can also stand beside 1, 2 or 3. Read the lines, not only the code.
 Treat every other code as 3.
 
-Code 3 can also appear although this call saved nothing, for example if another caller wrote
-meanwhile. The repeated call shows what is saved.
+Code 1 does not always mean that nothing was saved. A conflict saves the digest of the other content.
+`conclude` can save a recomputation and then end with `record_conflict`, because another caller has
+saved a decision meanwhile.
 
 An input file that cannot be decoded gives no warning, because nothing was read from it.
 
@@ -71,7 +75,9 @@ An input file that cannot be decoded gives no warning, because nothing was read 
 | `reconcile` | `record_kind`, `key`, `offered_digest`, `evidence_digest`, `reconciled_by` | — | `reconciliation` |
 | `status` | — | — | — |
 
-An operation that meets other content under a saved key records a `conflict` instead.
+An operation that meets other content under a saved key records a `conflict` instead. A record has at
+most 1 MiB. A larger one is refused with `input_invalid`. The shapes of the parts are in the example
+and in [Shapes of the inputs](#shapes-of-the-inputs).
 
 `intake`, `route`, `settle-trial` and `record-audit` warn before they check their parts. So they
 name every part as optional here, but a call without the parts that it needs is still refused.
@@ -125,7 +131,7 @@ Registry(os.path.join(os.getcwd(), "registry"), project_id="project-1").register
 END
 ```
 
-Then write the policy and look at the empty journal and at the waiting finish:
+Now write the policy and look at the empty journal and at the waiting finish:
 
 ```bash
 cat > policy.json <<END
@@ -218,7 +224,10 @@ step disclose draft.json
 step conclude conclude.json
 ```
 
-The decision is `missing_data`, because the example gives neither a report nor a coverage record.
+The decision is `missing_data` for three reasons. `evidence_incomplete`: there is neither a report nor a
+coverage record. `positive_not_allowed`: this follows from the first one. `trial_missing`: no trial has
+tested the finding. With complete evidence `trial_missing` alone gives `missing_data` too.
+This is the end of the first example.
 
 ## Depth
 
@@ -299,7 +308,9 @@ Exactly one register may start trials. The order of a takeover is fixed:
 3. Import its `rows` into the later register with `import-trials`.
 
 An export before step 1 can miss a trial that starts afterwards. A row that came from another
-register is never started here. The old review can still settle, release and conclude.
+register is never started here. After the import only the later register changes a trial: it settles the
+trials that the old one had started. If the old review settles or releases such a trial as well, the next
+import finds another copy, and the trial is in conflict. The old review can still conclude its findings.
 
 Save this as `rows.json`:
 
@@ -367,16 +378,288 @@ check has limits:
 - The registry is no part of the journal. The next operation finds a closure that changes
   between the reading and the record.
 
-After `journal_unavailable` the record can already be saved. Repeat the same call with the last
-known head. Never pass `empty` for a journal that had records: if its directory was replaced by an
-empty one, the call would start a second journal there, while the known head is refused with
-`stale_head`.
-
 Pass `empty` only after an answer whose head has the reason `journal_empty`.
+
+### After exit code 3
+
+The record can already be saved, for example after `journal_unavailable`.
+
+1. Repeat the same call with the last known head. Never pass `empty` for a journal that had records: if
+   its directory was replaced by an empty one, the call would start a second journal there, while the
+   known head is refused with `stale_head`.
+2. If this gives `stale_head`, others have written since, or the directory was replaced. Run `status`.
+   If `records` is lower there than before, stop and tell the owner.
+3. Otherwise repeat the same call with the head of `status`. `unchanged` means that the first call had
+   saved it. `done` means that it is saved now.
+
+`start-trial` is special. Only `done` permits the work. After `unchanged` nobody begins, also if
+the answer `done` was lost. Settle the trial with `nothing_ran` if you can prove that no work began, and
+with the outcome `unresolved` if you cannot.
 
 If `journal_damaged` appears, stop, keep the directory unchanged and restore it from a copy. Nothing
 repairs it. After a conflict (`record_conflict`, `seal_exists`) the key is closed until the owner
 confirms the saved record with `reconcile`.
+
+## Shapes of the inputs
+
+This section is for the parts that the first example does not have. The examples belong together: they
+have the event and the seal of the first example. Take the names and digests of your own review. All
+fields that are shown are required, and no others are accepted.
+
+A malformed part gives only `input_invalid`. The command does not name the field, because the text of a
+part can be private. Compare the file with its example here.
+
+| Value | Where it comes from |
+|---|---|
+| Amount, for example `"5"` | A decimal number as text, with its `basis` and `unit`. Within a review use one pair of these |
+| `{"value": …, "reason": …}` | One of the two is null: a known value, or why there is none |
+| `evidence_digest`, `proof_digest`, `source_digest` and other digests of evidence | The SHA-256 of evidence that you keep. The command never reads this evidence |
+| `cohort_digest`, `packet_digest`, `seal_digest`, `hypothesis_digest` | The answers of `record-cohort`, `intake`, `seal` and `propose` |
+| `worker_id`, `session_digest` | A name for the worker, and the SHA-256 of any fixed name of the session. The coordinator chooses both, also those of the critic, and keeps them the same in the policy and in all records |
+
+### Input, seal and rebuttal
+
+| Field | Allowed values |
+|---|---|
+| `nature` of an observation | `saving`, `success`, `problem`, `claim` |
+| `critical`, `broad`, `mechanism`, `uncertainty` | `yes`, `no`, `unknown` |
+| `depends_on` of an observation | Names of safeguards from the coverage record, or an empty list |
+| `direction` of a cohort | `lower` or `higher` is better |
+| `sources` | The four names of the first example, each with a record or null. `envelope` and `report` are the two records of a [delivery report](USAGE-TELEMETRY.md#delivery-reports), and `coverage` is the [result](OBLIGATION-COVERAGE.md#result) of an obligation check after the action. `interrupted` holds the lists `signals`, `assignments`, `inventory`, `watermarks`, `captures` and `expenses` of unfinished work for `project_signals` in [this module](../scripts/usage_telemetry_outcomes.py). `inventory` can be null |
+| `cost` and `quality` of a judgment | `confirmed`, `doubtful`, `unknown` |
+| `exposure` of a seal | Names of everything about the case that the critic knew besides the packet. A list with entries is refused with `exposure_declared` |
+
+The critic gives `judgment`, `objection` and `exposure`. The coordinator adds the other fields of the seal.
+
+Save this as `rebuttal.json` for `rebut`:
+
+```json
+{"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
+ "input_revision": 1,
+ "rebuttal": {"schema_version": 1, "kind": "review_rebuttal",
+  "seal_digest": "a257b2b0a873434ad56986f033a0b6332e68e0bebf1f31828e0b2ebe7bb1df77",
+  "text": "The cache was cold in both runs.",
+  "evidence_digests": ["089b760b351bb31ebe8820048365e02fd68ac8787bd3036bba01267bacc7f318"]}}
+```
+
+### Hypothesis
+
+Save this as `hypothesis.json` for `propose`:
+
+```json
+{"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
+ "input_revision": 1, "finding_id": "finding-1",
+ "hypothesis": {"schema_version": 1, "kind": "review_hypothesis", "hypothesis_id": "hypothesis-1",
+  "revision": 1,
+  "seal_digest": "a257b2b0a873434ad56986f033a0b6332e68e0bebf1f31828e0b2ebe7bb1df77",
+  "factor": "effort", "mechanism": "The lower effort needs fewer tokens.",
+  "forecast": "The cost falls with a warm and with a cold cache.",
+  "rejection_condition": "The cost does not fall with a cold cache.",
+  "rival": "A warm cache made the run cheap.", "safeguards": ["review"],
+  "stop_rule": "Stop after the first pair.",
+  "tests": [{"test_id": "warm-cold", "cost": {"amount": "2", "basis": "billed", "unit": "USD"},
+    "predictions": {"author": {"warm": "lower", "cold": "lower"},
+     "rival": {"warm": "lower", "cold": "unchanged"}}}],
+  "cap": {"amount": "5", "basis": "billed", "unit": "USD"}, "remaining_trials": 2,
+  "checks": {"cache": "possible", "model": "excluded", "workload": "excluded", "omitted_duties": "excluded"},
+  "evidence_digests": []}}
+```
+
+| Field | Allowed values |
+|---|---|
+| `checks` | For the nature `problem`: `symptom` and `earliest_cause`, each `reproduced`, `suspected` or `unknown`. For every other nature: `cache`, `model`, `workload` and `omitted_duties`, each `excluded`, `possible` or `unknown`. A missing or unknown one is refused |
+| `predictions` | `lower`, `higher` or `unchanged` for each condition. Author and rival name the same conditions and differ in at least one. With `cache` as `possible` they differ for `warm` or `cold` |
+| `cap` | At least the cost of one such test |
+| `safeguards` | At least one name |
+| `revision` | 1, then one more for each new hypothesis of the finding |
+
+### Trial plan and grant
+
+A trial needs a finding whose `trial` in the answer of `intake` is `eligible`, or `safe_only` with the
+digest of a safe case in the grant. The finding of the first example has `none`, because its evidence is
+incomplete. So this example fits only a review with complete evidence.
+
+Save this as `trial.json` for `reserve-trial`:
+
+```json
+{"event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
+ "input_revision": 1, "finding_id": "finding-1",
+ "plan": {"schema_version": 1, "kind": "trial_plan",
+  "hypothesis_digest": "320fe3decb591d33f10370d3d89d2ff7657c21bdfdf677957f452e76912a6d94",
+  "cohort_digest": "b5a738ba59c6c4b402e571b56f5077f62e99080d86ebdfaca5d5ca36f24de494",
+  "variants": {"control": {"settings": {"effort": "high", "model": "model-1"},
+    "input_digest": "74f814157f9fc86953fb704512feedc99e25f851dc6e1d5eb98f83d31954a9e3",
+    "copy_id": "copy-1"},
+   "candidate": {"settings": {"effort": "low", "model": "model-1"},
+    "input_digest": "74f814157f9fc86953fb704512feedc99e25f851dc6e1d5eb98f83d31954a9e3",
+    "copy_id": "copy-2"}},
+  "isolation_digest": "5f5973b3ac17115e70b9c7aa62fe2f0fc6d0e27be03d0104e05412d66ed897ac",
+  "factor": "effort",
+  "criterion": {"rejection_condition": "The cost does not fall with a cold cache.",
+   "frozen_digest": "bfc0b2814baa2beb02058ea6b0ac2662e5fb6c5f08538980ebb10b5d4c130df4"},
+  "cap": {"amount": "5", "basis": "billed", "unit": "USD"},
+  "stop_rule": "Stop after the first pair.", "tasks": ["task-a"]},
+ "grant": {"schema_version": 1, "kind": "trial_grant", "grant_id": "grant-1",
+  "trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+  "plan_digest": "b3090695383b4e9de81d98d65326888cf1feca9b60224c3d62523c6177358a05",
+  "operator": "operator-1", "cap": {"amount": "5", "basis": "billed", "unit": "USD"},
+  "safe_case": null, "expires_at": "2099-01-01T00:00:00Z"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `variants` | They differ in exactly the setting that `factor` names. The `input_digest` is equal and the `copy_id` is not |
+| `isolation_digest` | Evidence that the two copies are isolated |
+| `rejection_condition`, `stop_rule`, `factor` | The same as in the hypothesis. The cap is not higher than there |
+| `frozen_digest` | The field with this name in the report of the [economics command](WORKFLOW-ECONOMICS.md#example) for the plan of the trial |
+| `operator` | The worker who runs the trial. Not the critic, the coordinator or the author |
+| `role` beside `plan` | `original`, which is the default, or `replication` |
+
+`start-trial` needs `trial_id` and the same `grant`. This prints the two digests of the grant:
+
+```bash
+python3 -I -B - trial.json <<'END'
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ["ORCHESTRAIL_HOME"], "scripts"))
+from retro_trials import trial_id
+from usage_telemetry_contract import content_id
+plan = json.load(open(sys.argv[1]))["plan"]
+variants = {name: {part: row[part] for part in ("settings", "input_digest")}
+            for name, row in plan["variants"].items()}
+print(json.dumps({"plan_digest": content_id(plan), "trial_id": trial_id(
+    plan["hypothesis_digest"], plan["cohort_digest"], content_id(variants),
+    content_id(plan["criterion"]))}))
+END
+```
+
+### Experiment and expenses
+
+Save this as `settle.json` for `settle-trial` with a result:
+
+```json
+{"trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+ "outcome": "settled", "reason": null,
+ "evidence_digest": "52f7827b790a745c878eb8705fbc6e5fb11f3267335c582b7d1214f8a1c88ae5",
+ "expenses": [{"expense_id": "trial-cost-1",
+   "source_digest": "3b97a2d0c858984c79027effbb8ff28bff5be56a0ff1a6c7bcce1da9c2985c4a",
+   "costs": [{"basis": "billed", "unit": "USD", "value": "3", "reason": null}]}],
+ "shared_expenses": [],
+ "experiment": {"reason": null,
+  "value": {"schema_version": 1, "kind": "experiment_result",
+   "trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+   "operator": "operator-1",
+   "settings": {"control": {"effort": "high", "model": "model-1"},
+    "candidate": {"effort": "low", "model": "model-1"}},
+   "commands": ["run the task"], "sample": ["task-a"],
+   "outcomes": [{"task_id": "task-a", "variant": "control", "value": "accepted", "reason": null},
+    {"task_id": "task-a", "variant": "candidate", "value": null, "reason": "not_run"}],
+   "expenses": [{"expense_id": "trial-cost-1",
+     "source_digest": "3b97a2d0c858984c79027effbb8ff28bff5be56a0ff1a6c7bcce1da9c2985c4a",
+     "costs": [{"basis": "billed", "unit": "USD", "value": "3", "reason": null}]}],
+   "shared_expenses": [], "request": {},
+   "reported_digest": "47f03061b2f4d21444d8eee0b3b858ec0c63198fcaf873c829651190bd478e7e"}}}
+```
+
+`request` is the complete [economics request](WORKFLOW-ECONOMICS.md#inputs) of the trial, and
+`reported_digest` is the `content_id` of its report. The empty request here only shows the place. It is accepted
+with the gap `losses_incomplete`, and a decision that rests on it is `missing_data`.
+
+| Field | Meaning |
+|---|---|
+| `expenses` | The same list inside and outside of the experiment. Each expense has a cost in the basis and unit of the cap |
+| `shared_expenses` | `expense_id` and `paid_by`, the ID of the settled trial that paid for it |
+| `reason` beside `outcome` | Null with a result. Without a result `experiment.value` is null, and `reason` stands in both places: `nothing_ran`, `stopped`, `result_lost` or `result_incomplete` |
+| `outcome` | `settled`, or `unresolved` if nobody knows whether the work began or how it ended. An unresolved trial has no `experiment` and no expenses, and its `reason` is free text |
+
+Save this as `nothing-ran.json` for `settle-trial` of a started trial with proof that no work began:
+
+```json
+{"trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+ "outcome": "settled", "reason": "nothing_ran",
+ "evidence_digest": "e6e8ad045d3f8f307c3a444c4041361993fd3e82843c8ee76ce3e9f9b099e5e0",
+ "expenses": [], "shared_expenses": [], "experiment": {"value": null, "reason": "nothing_ran"}}
+```
+
+Save this as `release.json` for `release-trial` of a reserved trial:
+
+```json
+{"trial_id": "64cbd0f8fbf069772b646a0d8eaabb05fd1b5cb03d2bf3b410adf8d9b23bdb83",
+ "proof_digest": "674ca09b01c08237fb321661156f86ceef2c667678a91e194f871a3c98aca190",
+ "reason": "The start was refused."}
+```
+
+### Notice
+
+Save this as `notices.json` for `route`:
+
+```json
+{"notices": [{"schema_version": 1, "kind": "review_notice", "notice_id": "notice-1",
+   "project_id": "project-1", "root_assignment": "root-1", "finding_id": "finding-1",
+   "evidence_revision": 1,
+   "evidence_digest": "578f08aee764d6205ac73a4177f7babdcee121c69388666da59e45152aa232ac",
+   "critical": "no", "duty": null, "references": ["report-1"]}]}
+```
+
+`critical` is `yes`, `no` or `unknown`. `duty` is null, or `kind` (`event`, `role` or `critic`) with a
+`duty_id`. `root_assignment` is null if the assignment is not known. Raise `evidence_revision` with new
+evidence.
+
+### Decision and summary
+
+`cause` of `conclude` is `reproduced`, `suspected` or `unknown`, which is the default. `remedy`,
+`across_projects` and `without_critic` are true or false. `used_inputs` are digests of inputs that were
+used before, and `duration_ms` is a whole number.
+
+Save this as `scope.json` for `summarize`:
+
+```json
+{"scope_id": "scope-1", "inventory": ["task-1"], "managed": true,
+ "receipts": [{"task_id": "task-1",
+   "event_id": "74fb2617810619773a4ad6e3fac810f13a4a64f4700390ced833b98248638f64",
+   "state": "terminal",
+   "evidence_digest": "be762e146bdd6e56a46af024581f63a1e6a9523bb64e3246b4d3a7b6ebbc6310"}],
+ "acceptance": {"state": "accepted",
+  "evidence_digest": "99d835570b0c4d9815cc7f1249ee50a21f8209c9ddcf253eda7ba65c604eab11"}}
+```
+
+`state` of the acceptance is `accepted`, `open` or `unknown`, and that of a receipt is `terminal`, `open`
+or `unknown`. With `managed` as false `receipts` is an empty list.
+
+### Audit plan and answer
+
+Save this as `audit.json` for `freeze-audit`:
+
+```json
+{"plan": {"schema_version": 1, "kind": "audit_plan", "audit_id": "audit-1", "depths": [1, 2],
+  "start": "2099-01-01T00:00:00Z", "end": "2099-02-01T00:00:00Z", "seed": 7, "sample_size": 2,
+  "budget": {"amount": "10", "basis": "billed", "unit": "USD"},
+  "frozen_at": "2026-01-02T00:00:00Z"}}
+```
+
+`depths` is always `[1, 2]`. `frozen_at` is not in the future, and `start` is.
+
+Save this as `answer.json` for `record-audit`:
+
+```json
+{"audit_id": "audit-1", "confirmed_by": "owner-1", "expenses": [],
+ "answer": {"schema_version": 1, "kind": "audit_reassessment", "case": 1,
+  "packet_digest": "d56bcd905eec2bf8418b6a220bbe286abd45b74ab2019f70b576b1eb2868f4cd",
+  "reviewer": {"worker_id": "auditor",
+   "session_digest": "396aff530dcd5d0c747a58e7637d95edbfe1ec42a087808aa25e81fd6032c83a"},
+  "depth": {"value": 2, "reason": null},
+  "confirmation_digest": "5686a62b122ba99e8fe9151e5421d17758ca960021dfb346a6bd19cbd6218eec"}}
+```
+
+`case` is the number of the packet in the answer of `draw-audit`. `packet_digest` is the `content_id` of
+its `packet`, built with the function that is imported above. An entry of `expenses` has the fields of a
+trial expense and also `case`. `confirmation_digest` can be null. With a digest `confirmed_by` is the
+owner or the coordinator. A withdrawal has `audit_id`, `withdrawn` with the digest of the answer, and
+`confirmed_by`.
+
+### Reconciliation
+
+`status` lists open conflicts with `record_kind`, `key` and `offered_digest` for `reconcile`. The
+answer of `import-trials` lists the copies of its trials with the `row_digest` for `reconcile-trial`.
 
 ## Limits of a local record
 
@@ -390,6 +673,11 @@ confirms the saved record with `reconcile`.
 - Without a readable policy nothing is read, so no loss is warned either. Under a disabled policy only
   `status` still warns about a loss that no decision names.
 - The command warns on this host only. It sends nothing.
+- The look before a record covers the policy and the journal. If the registry changes twice while a call
+  runs, the closing answer can have an escalation with a reason that was not printed before the record,
+  for example `critical_before_closure` instead of `critical_risk`.
+- A file with a second name (a hard link) outside of a log store is read, also if its first name is in the
+  store. The command cannot know the other name.
 
 The text at the start of [the operations](../scripts/retro_review.py) has the complete list.
 

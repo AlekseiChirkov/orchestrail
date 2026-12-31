@@ -45,8 +45,18 @@ Read every exit code before the next operation:
 - 1: read `reasons`. Correct what they name, or end with the open gap in the report.
 - 2 for an input file → correct the file and repeat the operation.
 - 3 → **stop**: "The effect of the last operation is not known. Repeat the same call with the last known head."
+  If the repeat gives `stale_head`, run `status` and repeat the same call with its head. `unchanged`
+  means that the first call had saved it, and `done` that it is saved now. See
+  [the guide](../docs/RETROSPECTIVE-REVIEW.md#after-exit-code-3).
 
 Show escalation lines to the owner also with the exit codes 1, 2 and 3.
+
+These codes belong to `scripts/retro-review.py`. The observer has
+[its own](../docs/FINALIZATION-EVENTS.md#start): 0 accepted, 1 refused or something is open, 2 invalid
+input, 3 busy or unavailable.
+
+A stop after `claim`, or an end with an open gap, leaves the event claimed. Then go through
+"End early with a claimed event".
 
 ## Roles
 
@@ -68,6 +78,8 @@ stays unverified and has no positive conclusion.
 2. With `--observer-policy` and a verified finish, run `claim` of `scripts/retro_observer.py` for the
    event and its version. A provisional notice has no lease, so skip the observer commands for it.
    Claim refused → **stop**: "Another consumer holds this event, or it is not ready. Run the observer status."
+   The lease ends at `expires_at` of the answer. It cannot be renewed, so the owner sets
+   `lease_seconds` of the observer policy long enough for the review.
    Keep the token private. Never put it into a review record or a report.
 
 Never review a report, summary, draft or decision of this review.
@@ -94,13 +106,20 @@ Skip this step without a finding, without a seal, or if `trial` of the finding i
 1. Run `propose` with one factor, a rival, a forecast and a rejection condition.
 2. No grant of the owner for exactly this plan → continue with Step 5. Nothing is reserved.
 3. Run `reserve-trial`. If the event is claimed, run `start-effect` of the observer with the trial ID
-   as effect. Only its exit code 0 permits the start.
+   as effect. Only its exit code 0 permits the start. After any other code run `release-trial` with
+   proof that nothing began. An effect that was saved stays open until it is settled.
 4. Run `start-trial`. Only the status `done` permits the experimenter to begin. After
-   `unchanged` nobody begins.
+   `unchanged` nobody begins, although the first answer can be lost.
+   - Refused with exit code 1: run `release-trial` with proof that nothing began.
+   - `unchanged` and proof that no work began: run `settle-trial` with the reason `nothing_ran`. Without
+     this proof use the outcome `unresolved`.
 5. The experimenter works outside this workflow and returns settings, commands, sample,
    outcomes, costs and the economic request. Run `settle-trial` with them. If nobody knows
    whether the work began or how it ended, settle it with the outcome `unresolved`.
-6. Run `settle-effect` of the observer with the digest of that evidence.
+6. Run `settle-effect` of the observer with the digest of that evidence, also after `release-trial` or
+   `nothing_ran`. It needs no token and works after the lease. While a trial is unresolved, leave its
+   effect open. It holds the event until somebody knows the outcome. The refusal `not_pending` means
+   that no effect of this name was saved.
 
 The command has no verifier of economic evidence. A settled trial therefore stays undecided,
 and only a loss that its evidence states is reported, as a warning.
@@ -112,6 +131,26 @@ and only a loss that its evidence states is reported, as a warning.
 3. If the event is claimed, save the decisions in a private file. Run `save-result` of the
    observer with it and then `acknowledge` with the digest of this result.
 4. Run `summarize` only after every task of its scope is closed and reviewed.
+
+## End early with a claimed event
+
+1. Release a reserved trial that did not start, and settle a started one as in Step 4. Then settle its
+   effect. If the review journal does not answer, leave the trial and the effect as they are.
+2. Do not save a result for a review that is not finished. After the lease a stored result closes the
+   event as done.
+3. Wait until the lease has ended and run `reconcile` of the observer. Without an open effect and
+   without a stored result the event is pending again, and anyone can claim it. `reconcile` can end with
+   1 for other open items, so look for the event under `recovered`. An event with an open effect is
+   under `held`.
+
+After `stale_token` the lease has ended, or a new version of the event exists. If the answer of `claim`
+was lost, the token is lost too, and the lease has to end first. In both cases:
+
+1. Settle the open effect of the event as above.
+2. Run `reconcile`, read the version with `status` of the observer, and run `claim` for it.
+3. If the version is the same, continue with the new token. The records of the review are still there. An
+   effect that was settled never permits a second start.
+4. If the version is new, take a new input with the next revision in Step 2.
 
 ## Report
 

@@ -9,9 +9,11 @@ adds the present time and holds no rule of the review. It runs no trial, calls n
 opens no connection, and it has no verifier of economic evidence, so it confirms no trial.
 
 The last line of the output is the answer of the operation as one canonical JSON record. Each
-escalation is a line of its own before it. These lines and a short warning on the error stream
-are written before the operation saves anything. For this the operation runs up to its first
-record, and it runs once more to save it. An answer that saves nothing comes from the first run.
+escalation is a line of its own before it, and a short warning on the error stream. For this the
+operation first runs up to its first record. If it wants to save, it runs again, and before each
+record one more run looks for escalations of the present policy and journal. A record is saved
+only after these are printed. If that fails, it is not saved. An answer that saves nothing comes
+from the first run.
 
 Exit codes. The first line that applies counts:
 
@@ -42,6 +44,8 @@ try:
     import usage_telemetry_contract as contract
 except ImportError:
     IS_COMPLETE = False
+except KeyboardInterrupt:
+    raise SystemExit(130) from None
 
 Json = dict[str, Any]
 Clock = Callable[[], str]
@@ -140,49 +144,6 @@ def _read_policy(path: str) -> Any:
         return None
 
 
-# Operation
-
-class _Run(NamedTuple):
-    answer: Json
-    wants_record: bool
-
-
-def _operate(options: argparse.Namespace, parts: Json, now: str, *, may_write: bool) -> _Run:
-    """Run the operation. Without `may_write` it ends directly before its first record.
-
-    This relies on how the operations read the policy: once at their start, and then again directly
-    before each record. The second question therefore marks the first record, and the first run
-    refuses it. The suite counts the runs and records of every operation to notice a change.
-    """
-    asked = 0
-
-    def read_policy() -> Any:
-        nonlocal asked
-        asked += 1
-        if asked > 1 and not may_write:
-            raise OSError("no record is permitted yet")
-        return _read_policy(options.policy)
-
-    head = {} if options.expected_head is None else {
-        "expected_head": None if options.expected_head == EMPTY_HEAD else options.expected_head}
-    answer = getattr(review.Review(read_policy), options.name)(now=now, **head, **parts)
-    return _Run(answer, asked > 1)
-
-
-def _exit_code(name: str, answer: Json, head: Json) -> int:
-    """Map an answer to its exit code. `head` is the head before the operation could write."""
-    status, reasons = answer["status"], set(answer["reasons"])
-    if status in ("done", "unchanged"):
-        return ESCALATED if answer["escalations"] else FINISHED
-    is_unread = answer["head"]["reason"] == "not_read"
-    has_moved = not is_unread and answer["head"] != head and status != "conflict"
-    if review.OPERATIONS[name] and (reasons & _JOURNAL_LOST or has_moved):
-        return UNKNOWN_EFFECT
-    if status == "invalid" or reasons & _POLICY_UNUSABLE:
-        return INVALID
-    return UNFINISHED
-
-
 # Output
 
 def _print(stdout: BinaryIO, record: Any) -> None:
@@ -206,13 +167,85 @@ def _note(stderr: TextIO, text: str) -> None:
         pass  # The output and the exit code still say it.
 
 
-def _escalate(stdout: BinaryIO, stderr: TextIO, escalations: list[Json]) -> None:
-    """Warn on the error stream first, because the output can be closed."""
-    for row in escalations:
-        _note(stderr, f"escalation {row['reason']}")
-    for row in escalations:
-        _print(stdout, row)
+class _Warnings:
+    """The escalations that were shown, each of them once."""
 
+    def __init__(self, stdout: BinaryIO, stderr: TextIO) -> None:
+        self.stdout, self.stderr = stdout, stderr
+        self.shown: list[Json] = []
+
+    def show(self, escalations: list[Json]) -> None:
+        """Warn on the error stream first, because the output can be closed."""
+        new = [row for row in escalations if row not in self.shown]
+        for row in new:
+            _note(self.stderr, f"escalation {row['reason']}")
+        for row in new:
+            _print(self.stdout, row)
+            self.shown.append(row)
+
+
+# Operation
+
+class _Run(NamedTuple):
+    answer: Json
+    wants_record: bool
+
+
+def _operate(options: argparse.Namespace, parts: Json, now: str, warnings: _Warnings, *,
+             may_write: bool, policy: Callable[[], Any]) -> _Run:
+    """Run the operation and show its escalations. Without `may_write` it saves nothing.
+
+    This relies on how the operations read the policy: once at their start, and then again directly
+    before each record. The second question therefore marks the first record, and a run that may
+    not write ends there. The suite counts the runs and records of every operation to notice a
+    change.
+
+    A run that may write answers such a question only after one more run that may not. That run
+    shows every escalation of the present policy and journal. A record follows only the head that
+    was read before it. So if another caller saves something in between, the operation reads
+    the journal and asks again.
+    """
+    asked = 0
+    failure: Exception | None = None
+
+    def read_policy() -> Any:
+        nonlocal asked, failure
+        asked += 1
+        if asked > 1 and not may_write:
+            raise OSError("no record is permitted yet")
+        present = policy()
+        if asked > 1:
+            try:
+                _operate(options, parts, now, warnings, may_write=False, policy=lambda: present)
+            except Exception as error:  # The operation hides it, but then saves no record.
+                failure = error
+                raise
+        return present
+
+    head = {} if options.expected_head is None else {
+        "expected_head": None if options.expected_head == EMPTY_HEAD else options.expected_head}
+    answer = getattr(review.Review(read_policy), options.name)(now=now, **head, **parts)
+    if failure is not None:
+        raise failure
+    warnings.show(answer["escalations"])
+    return _Run(answer, asked > 1)
+
+
+def _exit_code(name: str, answer: Json, head: Json) -> int:
+    """Map an answer to its exit code. `head` is the head before the operation could write."""
+    status, reasons = answer["status"], set(answer["reasons"])
+    if status in ("done", "unchanged"):
+        return ESCALATED if answer["escalations"] else FINISHED
+    is_unread = answer["head"]["reason"] == "not_read"
+    has_moved = not is_unread and answer["head"] != head and status != "conflict"
+    if review.OPERATIONS[name] and (reasons & _JOURNAL_LOST or has_moved):
+        return UNKNOWN_EFFECT
+    if status == "invalid" or reasons & _POLICY_UNUSABLE:
+        return INVALID
+    return UNFINISHED
+
+
+# Command
 
 def _refusal(reason: str) -> Json:
     return {"status": "invalid", "reasons": [reason], "result": None, "escalations": [],
@@ -226,13 +259,15 @@ def _run(arguments: list[str], stdout: BinaryIO, stderr: TextIO, clock: Clock) -
     except Stop as stop:
         _print(stdout, _refusal(stop.reason))
         return INVALID
-    now = clock()
-    answer, wants_record = _operate(options, parts, now, may_write=False)
-    head, warned = answer["head"], answer["escalations"]
-    _escalate(stdout, stderr, warned)
-    if wants_record:
-        answer, _ = _operate(options, parts, now, may_write=True)
-        _escalate(stdout, stderr, [row for row in answer["escalations"] if row not in warned])
+    now, warnings = clock(), _Warnings(stdout, stderr)
+
+    def policy() -> Any:
+        return _read_policy(options.policy)
+
+    first = _operate(options, parts, now, warnings, may_write=False, policy=policy)
+    answer, head = first.answer, first.answer["head"]
+    if first.wants_record:
+        answer = _operate(options, parts, now, warnings, may_write=True, policy=policy).answer
     _print(stdout, answer)
     return _exit_code(options.name, answer, head)
 
