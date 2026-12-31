@@ -53,6 +53,7 @@ review: Any = project.review
 command: Any = load_module("retro_review_command", "retro-review.py")
 
 import retro_assessment as assessment  # noqa: E402
+import retro_events  # noqa: E402
 import retro_journal  # noqa: E402
 import retro_observer  # noqa: E402
 import retro_triage as triage  # noqa: E402
@@ -158,6 +159,40 @@ class CommandCase(project.ReviewCase):
 
 
 class OperationTests(CommandCase):
+    def test_audit_report_shows_whether_a_lost_withdrawal_was_saved(self) -> None:
+        """The same answer can be given again, so a repeat would withdraw that one as well."""
+        real = retro_journal.Journal.append
+        for is_saved in (True, False):
+            with self.subTest(is_saved=is_saved):
+                self.judged()
+                given = {"audit_id": "audit-1", "confirmed_by": "owner-1", "answer":
+                         self.audit_answer(self.done("draw_audit", audit_id="audit-1",
+                                                     reviewer=project.worker("auditor")))}
+                self.done("record_audit", **given)
+                withdrawal = {"audit_id": "audit-1", "confirmed_by": "owner-1",
+                              "withdrawn": content_id(given["answer"])}
+
+                def lose(journal: Any, *arguments: Any, **options: Any) -> Json:
+                    if is_saved:
+                        real(journal, *arguments, **options)
+                    return {"status": "journal_unavailable"}
+
+                with mock.patch.object(retro_journal.Journal, "append", lose):
+                    lost = self.run_command("record_audit", head=self.head(), **withdrawal)
+                called = project.later(self.minute)
+                self.assertEqual(lost.code, UNKNOWN_EFFECT)
+                if is_saved:
+                    self.done("record_audit", **given)
+                report = self.run_command("audit_report", audit_id="audit-1").record
+                self.assertEqual([(row["answer_digest"], row["recorded_at"] >= called)
+                                  for row in report["result"]["withdrawn"]],
+                                 [(withdrawal["withdrawn"], True)] if is_saved else [])
+                again = self.run_command("record_audit", head=report["head"]["value"],
+                                         **withdrawal)
+                self.assertEqual(again.summary(), (FINISHED, "done", []))
+                self.assertEqual(len(self.run_command("audit_report", audit_id="audit-1").record[
+                    "result"]["withdrawn"]), 2 if is_saved else 1)
+
     def audit_answer(self, drawn: Json) -> Json:
         packet = drawn["packets"][0]
         return {"schema_version": 1, "kind": "audit_reassessment", "case": packet["case"],
@@ -624,6 +659,230 @@ class EscalationTests(CommandCase):
 
     def done_harm(self) -> None:
         self.done("settle_trial", **self.harmful())
+
+    def at_question(self, number: int, act: Callable[[], Any]) -> Any:
+        """Act when the command reads the policy file for the given time.
+
+        The first run reads it once. The run that saves reads it at its start and then before each
+        record, so the third reading comes before the first record and the fourth before the second.
+        The look for escalations uses the policy of the reading before it.
+        """
+        real, asked = command._read_policy, []
+
+        def read(path: str) -> Any:
+            asked.append(path)
+            if len(asked) == number:
+                act()
+            return real(path)
+
+        return mock.patch.object(command, "_read_policy", read)
+
+    def failing(self, source: Any, name: str) -> tuple[Callable[[str], None], Any]:
+        """Return a switch and a patch. After the switch the next reading gives this status."""
+        real, waiting = getattr(source, name), []
+
+        def read(*arguments: Any, **options: Any) -> Any:
+            return {"status": waiting.pop()} if waiting else real(*arguments, **options)
+
+        return waiting.append, mock.patch.object(source, name, read)
+
+    def test_no_record_follows_a_look_that_ended_early(self) -> None:
+        """The first or the second record of a call waits, whatever ends the look before it."""
+        policy_file, key = self.policy_file, self.key("finding-1")
+
+        def now() -> str:
+            return project.later(self.minute)
+
+        def changed(**changes: Any) -> Callable[[], Any]:
+            return lambda: self.write("policy.json", {**self.policy, **changes})
+
+        def refuse_file() -> None:
+            policy_file.unlink()
+            policy_file.symlink_to(self.private / "input.json")
+
+        def decide(status: str, **changes: Any) -> None:
+            answer = self.plain.conclude(now=now(), **key, **changes)
+            self.assertEqual(answer["status"], status)
+
+        def decide_twice() -> None:
+            decide("done", duration_ms=5)
+            decide("conflict")
+
+        lose_journal, journal = self.failing(retro_journal.Journal, "records")
+        lose_registry, registry = self.failing(retro_events.Registry, "snapshot")
+        for status, reason, first, second, act in (
+                ("inconclusive", "journal_unavailable", 3, 3,
+                 lambda: lose_journal("journal_unavailable")),
+                ("inconclusive", "journal_damaged", 3, 3,
+                 lambda: lose_journal("journal_damaged")),
+                ("inconclusive", "registry_damaged", 1, 3,
+                 lambda: lose_registry("registry_damaged")),
+                ("refused", "policy_missing", 1, 3, policy_file.unlink),
+                ("refused", "policy_disabled", 1, 3, changed(enabled=False)),
+                ("inconclusive", "policy_invalid", 2, 3, changed(kind="other")),
+                ("inconclusive", "policy_unavailable", 2, 3, refuse_file),
+                ("inconclusive", "policy_changed", 1, 3, changed(revision=2)),
+                ("refused", "stale_head", 3, 3, lambda: self.done(
+                    "route", now=now(), notices=[project.make_notice()])),
+                ("refused", "key_conflicted", 3, 3, decide_twice),
+                ("unchanged", None, 0, 0, lambda: decide("done"))):
+            for number, code in ((3, first), (4, second)):
+                with self.subTest(reason=reason, number=number):
+                    self.at_stage("settled")
+                    self.policy = project.make_policy(self.base)
+                    policy_file.unlink(missing_ok=True)
+                    head, output, saved = self.head(), io.BytesIO(), []
+                    self.write("policy.json", self.policy)
+                    with journal, registry, self.at_question(number, act), \
+                            self.watched(output, saved):
+                        answer = self.start(self.arguments("conclude", key, head))
+                    self.assertEqual(answer.summary(),
+                                     (code, status, [] if reason is None else [reason]))
+                    if reason not in (None, "key_conflicted"):  # Nobody else has decided.
+                        self.assertEqual((len(self.records("trial_recomputation")),
+                                          self.records("review_decision")), (number - 3, []))
+                    if reason not in ("journal_unavailable", "journal_damaged"):
+                        self.assertEqual(answer.record["head"],
+                                         {"value": self.head(), "reason": None})
+
+    def test_late_loss_is_not_skipped_by_a_look_that_ended_early(self) -> None:
+        loss = "candidate_loss_stated"
+        scope = {"scope_id": "scope-1", "inventory": ["task-1"], "managed": False, "receipts": [],
+                 "acceptance": {"state": "accepted", "evidence_digest": sha("acceptance")}}
+        for operation, parts, kind, source, name, reason, code in (
+                ("conclude", self.key("finding-1"), "review_decision", retro_journal.Journal,
+                 "records", "journal_unavailable", UNKNOWN_EFFECT),
+                ("summarize", scope, "review_summary", retro_events.Registry, "snapshot",
+                 "registry_damaged", UNKNOWN_EFFECT)):
+            with self.subTest(operation):
+                late = self.harmful()
+                if operation == "summarize":
+                    self.done("conclude", **self.key("finding-1"))
+                lose, source_patch = self.failing(source, name)
+
+                def act() -> None:
+                    self.done("settle_trial", now=project.later(100), **late)
+                    lose(reason)
+
+                with source_patch, self.at_question(3, act):
+                    answer = self.start(self.arguments(operation, parts), project.later(100))
+                self.assertEqual(answer.summary(), (code, "inconclusive", [reason]))
+                self.assertEqual(self.records(kind)[1 if operation == "conclude" else 0:], [])
+                again = self.run_command(operation, now=project.later(101), **parts)
+                self.assertEqual((again.code, again.record["status"]), (ESCALATED, "done"))
+                self.escalation(again, loss)
+
+    def test_loss_that_only_the_run_that_saves_has_read_is_printed(self) -> None:
+        """The loss comes after the first run, and the look cannot read the journal."""
+        late = self.harmful()
+        lose, journal = self.failing(retro_journal.Journal, "records")
+        arguments = self.arguments("conclude", self.key("finding-1"))
+        with journal, self.at_question(3, lambda: lose("journal_unavailable")), \
+                self.at_question(2, lambda: self.done(
+                    "settle_trial", now=project.later(100), **late)):
+            answer = self.start(arguments, project.later(100))
+        self.assertEqual(answer.summary(), (UNKNOWN_EFFECT, "inconclusive", ["journal_unavailable"]))
+        self.assertEqual([line["reason"] for line in answer.lines[:-1]], ["candidate_loss_stated"])
+        self.assertEqual(self.records("review_decision"), [])
+
+    def test_equal_call_of_another_caller_ends_as_unchanged(self) -> None:
+        for moment in ("before the look", "right before the record"):
+            with self.subTest(moment):
+                self.at_stage("cohort")
+                self.write("policy.json", self.policy)
+                parts, saved = self.intake_parts(), []
+
+                def act(*arguments: Any) -> None:
+                    if not saved:
+                        saved.append(True)
+                        self.done("intake", now=project.later(self.minute), **parts)
+
+                patch = self.at_question(3, act) if moment == "before the look" \
+                    else self.watched(io.BytesIO(), [], act)
+                with patch:
+                    answer = self.start(self.arguments("intake", parts, self.head()))
+                self.assertEqual(answer.summary(), (FINISHED, "unchanged", []))
+                self.assertEqual(answer.record["result"], self.plain.intake(
+                    now=project.later(self.minute), **parts)["result"])
+                self.assertEqual(len(self.records("review_input")), 1)
+
+    def test_conflict_that_another_caller_has_saved_stays_the_answer(self) -> None:
+        self.at_stage("empty")
+        self.write("policy.json", self.policy)
+        cohort, now = project.make_cohort(), project.later(self.minute)
+
+        def act() -> None:
+            self.done("record_cohort", now=now, cohort=project.make_cohort(stop_rule="Stop."))
+            self.assertEqual(self.do("record_cohort", now=now, cohort=cohort)["status"], "conflict")
+
+        with self.at_question(3, act):
+            answer = self.start(self.arguments("record_cohort", {"cohort": cohort}))
+        self.assertEqual(answer.summary(), (UNFINISHED, "conflict", ["record_conflict"]))
+        self.assertEqual((len(self.records("review_cohort")), len(self.records("conflict"))),
+                         (1, 1))
+
+    def test_policy_that_disappears_after_a_record_was_permitted_is_an_unknown_effect(self) -> None:
+        """The operation reads again after another record, and then finds no policy."""
+        self.at_stage("cohort")
+        self.write("policy.json", self.policy)
+        routed = []
+
+        def act(kind: str) -> None:
+            if not routed:
+                routed.append(True)
+                self.done("route", now=project.later(self.minute), notices=[project.make_notice()])
+                self.policy_file.unlink()
+
+        with self.watched(io.BytesIO(), [], act):
+            answer = self.start(self.arguments("intake", self.intake_parts()))
+        self.assertEqual(answer.summary(), (UNKNOWN_EFFECT, "refused", ["policy_missing"]))
+        self.assertEqual(self.records("review_input"), [])
+
+    def test_look_and_record_use_one_reading_of_the_policy(self) -> None:
+        other = project.make_policy(
+            self.base, revision=2, escalation={"owner": "owner-2", "route": "desk-9"})
+        plain = self.policy
+        for given, summary, routes in (
+                ((plain, plain, plain, other), (ESCALATED, "done", []), ["desk-1"]),
+                ((plain, plain, other, plain), (UNFINISHED, "inconclusive", ["policy_changed"]),
+                 ["desk-1", "desk-9"])):
+            with self.subTest(summary=summary):
+                self.at_stage("cohort")
+                arguments, left = self.arguments("intake", self.critical()), list(given)
+                with mock.patch.object(command, "_read_policy", lambda path: left.pop(0)):
+                    answer = self.start(arguments)
+                self.assertEqual((answer.summary(), len(left)), (summary, 1))
+                self.assertEqual([line["route"] for line in answer.lines[:-1]], routes)
+                self.assertEqual(len(self.records("review_input")), summary[0] == ESCALATED)
+
+    def test_escalation_of_the_run_that_saves_is_a_line_too(self) -> None:
+        """The registry fails only for this run, which then names another reason."""
+        self.at_stage("cohort")
+        self.write("policy.json", self.policy)
+        failed = []
+        with self.at_question(2, lambda: failed.append(True)), mock.patch.object(
+                retro_events.Registry, "snapshot", self.fail_after(failed)):
+            answer = self.start(self.arguments("intake", self.critical()))
+        self.assertEqual((answer.code, answer.record["status"]), (UNFINISHED, "inconclusive"))
+        self.assertEqual([line["reason"] for line in answer.lines[:-1]],
+                         ["critical_risk", "critical_before_closure"])
+        self.assertEqual(answer.lines[1:-1], answer.record["escalations"])
+        self.assertEqual(self.records("review_input"), [])
+
+    def fail_after(self, failed: list[bool]) -> Callable[[Any], Json]:
+        real = retro_events.Registry.snapshot
+        return lambda registry: {"status": "registry_damaged"} if failed else real(registry)
+
+    def test_line_that_was_not_printed_does_not_count_as_shown(self) -> None:
+        output, note = io.BytesIO(), io.StringIO()
+        warnings = command._Warnings(output, note)
+        row = {"reason": "critical_risk"}
+        with mock.patch.object(warnings, "stdout", OutputTests.broken(self, 0)), \
+                self.assertRaises(command.OutputFailed):
+            warnings.show([row])
+        warnings.show([row])
+        warnings.show([row])
+        self.assertEqual(output.getvalue(), canonical_bytes(row) + b"\n")
 
     def test_reading_operation_names_a_lost_journal_as_a_gap(self) -> None:
         """It cannot have written, so its effect is known."""
@@ -1211,6 +1470,237 @@ class ShapeTests(CommandCase):
             "interrupted": {**lists, "inventory": None}}))
 
 
+class ValueTests(CommandCase):
+    """The values that the guide allows. Each statement has accepted and refused ones."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.shapes = flat(section(GUIDE.read_text(encoding="utf-8"), "## Shapes of the inputs"))
+
+    def stated(self, *texts: str) -> None:
+        for text in texts:
+            with self.subTest(text):
+                self.assertIn(text, self.shapes)
+
+    def judge(self, stage: str, operation: str, parts: Json, accepted: bool,
+              refusal: tuple[int, str] = (INVALID, "input_invalid")) -> None:
+        """Run an operation at a stage and compare its first reason."""
+        self.at_stage(stage)
+        answer = self.run_command(operation, **copy.deepcopy(parts))
+        found = (answer.code, (answer.record["reasons"] or [None])[0])
+        self.assertEqual(found, (FINISHED, None) if accepted else refusal)
+
+    def cohorts(self, name: str, good: tuple[Any, ...], bad: tuple[Any, ...]) -> None:
+        for value in (*good, *bad):
+            with self.subTest(name, value=str(value)[:20]):
+                changes = {"budget": {**project.money(5), "amount": value}} \
+                    if name == "amount" else {name: value}
+                self.judge("empty", "record_cohort", {"cohort": project.make_cohort(**changes)},
+                           value in good)
+
+    def observations(self, name: str, good: tuple[Any, ...], bad: tuple[Any, ...]) -> None:
+        for value in (*good, *bad):
+            with self.subTest(name, value=str(value)[:30]):
+                self.judge("cohort", "intake", self.intake_parts(
+                    project.observation(**{name: value})), value in good)
+
+    def hypotheses(self, changes: Json, refusal: str | None) -> None:
+        with self.subTest(changes=str(changes)[:60]):
+            self.at_stage("disclosed")
+            hypothesis = project.make_hypothesis(self.kept["seal"], **changes)
+            self.judge("disclosed", "propose", {**self.key("finding-1"), "hypothesis": hypothesis},
+                       refusal is None, (INVALID if refusal == "input_invalid" else UNFINISHED,
+                                         refusal or ""))
+
+    def test_values_that_every_part_shares(self) -> None:
+        self.stated('`"5.0"`, `"5.50"`, `"05"` and `".5"` are refused',
+                    "1 to 256 characters without a space, a slash, a backslash or a control character",
+                    "64 characters", "in lower case", "No other time zone", "whole numbers, not text",
+                    "Only `inputs` of an observation can repeat one", "are texts too")
+        self.cohorts("amount", ("5", "5.5", "0.5"),
+                     ("5.0", "5.50", "05", "5.", ".5", "+5", "-5", "1e1", 5))
+        self.cohorts("metric", ("kosten_€", "a" * 256, "a.b:c"),
+                     ("cost per result", "a/b", "a\\b", "a\tb", "a" * 257, ""))
+        self.cohorts("frozen_at", ("2030-01-01T00:00:00Z",),
+                     ("2030-01-01T00:00:00+00:00", "2030-01-01", "2030-01-01 00:00:00Z"))
+        self.cohorts("revision", (1, 2), (0, "3"))
+        self.cohorts("stop_rule", ("Stop.",), ("", "  ", 5))
+        self.cohorts("members", (["a", "b"],), (["a", "a"], []))
+        self.observations("inputs", ([sha("a"), sha("a")], []), ([sha("a").upper()], ["a"]))
+        self.observations("evidence_digests", ([sha("a"), sha("b")],), ([sha("a"), sha("a")],))
+        for reason, accepted in (("not_run", True), ("not run", False), (None, False)):
+            self.judge("cohort", "intake", self.intake_parts({
+                **project.observation(), "value": {"value": None, "reason": reason}}), accepted)
+
+    def test_values_of_a_cohort_and_an_observation(self) -> None:
+        self.stated("The lower amount comes first", "no end is further from it than `noise`",
+                    "`role:phase:obligation_id`", "`obligation-` and the `content_id`",
+                    "not `event`", "`safeguard:`", "`decision_digest`")
+        self.cohorts("range", (project.known(["9", "11"]), project.known(["10", "12"])),
+                     (project.known(["11", "9"]), project.known(["11", "12"]),
+                      project.known(["9", "13"]), project.known(["9"])))
+        coverage = project.make_sources()["coverage"]
+        row = coverage["expected"][0]
+        parts = [row[name] for name in ("role", "phase", "obligation_id")]
+        names = [item["safeguard_id"] for item in
+                 review.read_coverage(coverage)["value"]["safeguards"]]
+        self.assertIn(":".join(parts), names)
+        self.observations("depends_on", ([":".join(parts)], []),
+                          ([parts[2]], ["safeguard:" + ":".join(parts)]))
+        self.assertEqual(review.records._safeguard_id({**row, "obligation_id": "a:b"}),
+                         f"obligation-{content_id([*parts[:2], 'a:b'])}")
+        self.observations("finding_id", ("finding-2",), ("event", "safeguard:x"))
+
+    def test_forecast_link_names_a_saved_decision(self) -> None:
+        self.at_stage("settled")
+        digest = self.run_command("conclude", **self.key("finding-1")).record["result"][
+            "decision_digest"]
+        parts = self.intake_parts(task="task-2", draft_digest=None)
+        unknown = self.silent_command("intake", **{**parts, "forecast_link": sha("other")})
+        self.assertEqual(unknown.summary(), (UNFINISHED, "refused", ["forecast_unknown"]))
+        self.assertEqual(self.run_command("intake", **{**parts, "forecast_link": digest}).summary(),
+                         (FINISHED, "done", []))
+
+    def test_values_of_a_hypothesis(self) -> None:
+        self.stated("both `warm` and `cold`", "starts at 1 again", "At least one name")
+
+        def test(**predictions: tuple[str, str]) -> Json:
+            return {"tests": [{"test_id": "test-1", "cost": project.money(2), "predictions": {
+                role: {name: pair[index] for name, pair in predictions.items()}
+                for index, role in enumerate(("author", "rival"))}}]}
+
+        apart, same, none = ("lower", "unchanged"), ("lower", "lower"), "no_distinguishing_test"
+        excluded = {**project.make_hypothesis({})["checks"], "cache": "excluded"}
+        self.hypotheses(test(warm=same, cold=apart), None)
+        self.hypotheses(test(cold=apart), none)
+        self.hypotheses(test(warm=same, cold=same, load=apart), none)
+        self.hypotheses({**test(load=apart), "checks": excluded}, None)
+        self.hypotheses(test(warm=same, cold=("lower", "none")), "input_invalid")
+        self.hypotheses({"safeguards": []}, "input_invalid")
+        self.hypotheses({"cap": project.money(1)}, none)
+        self.hypotheses({"revision": 2}, "stale_revision")
+        self.at_stage("proposed")
+        seal, before = self.next_input(), project.read_tree(self.base)
+        for revision, summary in ((2, (UNFINISHED, "refused", ["stale_revision"])),
+                                  (1, (FINISHED, "done", []))):
+            project.write_tree(self.base, before)
+            self.assertEqual(self.run_command(
+                "propose", **self.key("finding-1", revision=2),
+                hypothesis=project.make_hypothesis(seal, revision=revision)).summary(), summary)
+
+    def test_values_of_a_trial(self) -> None:
+        self.stated("`authority.digest`", "`authorization_missing`", "`authorization_differs`",
+                    "`project_differs`", "`trial_id`, `plan_digest` and `cap` of the plan")
+        trial = self.at_stage("proposed") and self.trial_parts()
+        plan, grant = trial["plan"], trial["grant"]
+        for changes, refusal in (
+                ({}, None), ({"grant": {**grant, "cap": project.money(4)}}, "grant_mismatch"),
+                ({"grant": {**grant, "expires_at": project.later(1)}}, "grant_expired"),
+                ({"grant": {**grant, "operator": "critic"}}, "operator_not_separate"),
+                ({"role": "second"}, "input_invalid"),
+                ({"plan": {**plan, "variants": {**plan["variants"], "control": {
+                    **plan["variants"]["control"], "settings": {"effort": 3}}}}}, "input_invalid")):
+            with self.subTest(refusal=refusal):
+                self.judge("proposed", "reserve_trial", {**trial, **changes}, refusal is None,
+                           (INVALID if refusal == "input_invalid" else UNFINISHED, refusal or ""))
+        frozen = project.make_request()["plan"]
+        for stated, gaps in (
+                ({}, {"authorization_missing"}),
+                ({"authorization_digest": sha("other")}, {"authorization_differs"}),
+                ({"authorization_digest": frozen["authority"]["digest"],
+                  "project_id": "project-9"}, {"project_differs"}),
+                ({"authorization_digest": frozen["authority"]["digest"],
+                  "project_id": frozen["project_id"]}, set())):
+            with self.subTest(gaps=gaps):
+                self.at_stage("proposed")
+                self.run_trial({**trial, **stated}, self.settlement_parts(trial))
+                decision = self.run_command("conclude", **self.key("finding-1")).record["result"][
+                    "decision"]
+                self.assertEqual({gap for gap in decision["gaps"] if gap.startswith(
+                    ("authorization_", "project_"))}, gaps)
+
+    def test_accepted_debt_names_the_trial_the_amount_and_evidence(self) -> None:
+        self.stated("`trial_id`, `debt` and `evidence_digest`", "exactly the `debt` of `status`",
+                    "With null as its digest")
+        [example] = re.findall(r'"accepted_debts": (\[.*?\])\n```', section(
+            GUIDE.read_text(encoding="utf-8"), "### Accepted debt"), re.DOTALL)
+        [entry] = json.loads(example)
+        self.at_stage("started")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=7))
+        [row] = self.run_command("status").record["result"]["debts"]
+        self.assertEqual((row["debt"], row["accepted"]), (entry["debt"], False))
+        entry["trial_id"] = row["trial_id"]
+        for changes, accepted in (({}, True), ({"debt": project.money(3)}, False),
+                                  ({"evidence_digest": None}, False)):
+            with self.subTest(changes=changes):
+                self.policy["trial_budget"] = project.make_budget(
+                    revision=2, accepted_debts=[{**entry, **changes}])
+                [row] = self.run_command("status").record["result"]["debts"]
+                self.assertIs(row["accepted"], accepted)
+        for wrong in ({"debt": "2"}, {"reason": "approved"}):
+            self.policy["trial_budget"]["accepted_debts"] = [{**entry, **wrong}]
+            self.assertEqual(self.run_command("status").summary(),
+                             (INVALID, "inconclusive", ["policy_invalid"]))
+
+    def test_values_of_a_decision_and_a_summary(self) -> None:
+        self.stated("A whole number or null", "`accepted` and `terminal` need an evidence digest")
+        for changes, accepted in (({"duration_ms": 5}, True), ({"duration_ms": None}, True),
+                                  ({"duration_ms": -1}, False), ({"duration_ms": "5"}, False),
+                                  ({"used_inputs": [sha("a")]}, True),
+                                  ({"used_inputs": ["a"]}, False), ({"remedy": "no"}, False)):
+            with self.subTest(changes=changes):
+                self.judge("settled", "conclude", {**self.key("finding-1"), **changes}, accepted)
+        for state, digest, reason in (("accepted", sha("a"), None), ("accepted", None, "input_invalid"),
+                                      ("open", None, "acceptance_missing"), ("no", None, "input_invalid")):
+            with self.subTest(state=state, digest=digest):
+                self.at_stage("settled")
+                self.run_command("conclude", **self.key("finding-1"))
+                answer = self.run_command(
+                    "summarize", scope_id="scope-1", inventory=["task-1"], managed=False,
+                    receipts=[], acceptance={"state": state, "evidence_digest": digest})
+                self.assertEqual(answer.record["reasons"], [] if reason is None else [reason])
+
+    def test_values_of_an_audit_and_a_settlement(self) -> None:
+        self.stated("only ASCII characters", "from 1 to 5", "at least 1", "is free text",
+                    "Only the owner")
+        for changes, accepted in (
+                ({}, True), ({"seed": 0}, True), ({"seed": -1}, False), ({"sample_size": 0}, False),
+                ({"audit_id": "prüfung"}, False), ({"depths": [1, 2, 3]}, False),
+                ({"end": project.later(10)}, False)):
+            with self.subTest(changes=changes):
+                self.judge("cohort", "freeze_audit", {"plan": project.make_audit_plan(**changes)},
+                           accepted)
+        for depth, accepted in (({"value": 5, "reason": None}, True), ({"value": 6, "reason": None}, False),
+                                ({"value": None, "reason": "not_judged"}, True)):
+            with self.subTest(depth=depth):
+                OperationTests.judged(self)
+                drawn = self.done("draw_audit", audit_id="audit-1",
+                                  reviewer=project.worker("auditor"))
+                answer = self.run_command("record_audit", audit_id="audit-1", confirmed_by="owner-1",
+                                          answer={**OperationTests.audit_answer(self, drawn),
+                                                  "depth": depth})
+                self.assertEqual(answer.record["status"], "done" if accepted else "invalid")
+        self.at_stage("started")
+        trial = project.trial_name(self.kept["trial"]["plan"])
+        for reason, accepted in (("Nobody knows.", True), (" ", False)):
+            self.judge("started", "settle_trial", {
+                "trial_id": trial, "outcome": "unresolved", "reason": reason,
+                "evidence_digest": None}, accepted)
+        for reason, accepted in (("stopped", True), ("Nobody knows.", False)):
+            self.judge("started", "settle_trial", {
+                "trial_id": trial, "outcome": "settled", "reason": reason, "expenses": [],
+                "shared_expenses": [], "evidence_digest": sha("a"),
+                "experiment": {"value": None, "reason": reason}}, accepted)
+        self.at_stage("sealed")
+        self.run_command("seal", **self.key(), seal={**self.kept["seal"], "objection": "Other."})
+        [conflict] = self.run_command("status").record["result"]["conflicts"]
+        for name, summary in (("coordinator", (UNFINISHED, "refused", ["authority_missing"])),
+                              ("owner-1", (FINISHED, "done", []))):
+            self.assertEqual(self.run_command(
+                "reconcile", **conflict, evidence_digest=sha("ruling"),
+                reconciled_by=name).summary(), summary)
+
+
 class ObserverTests(CommandCase):
     """The ways on that the workflow names for an event that the observer has leased."""
 
@@ -1305,6 +1795,47 @@ class ObserverTests(CommandCase):
         self.assertEqual(row["state"], "done")
 
 
+    def test_unresolved_trial_holds_the_event_until_somebody_knows_the_outcome(self) -> None:
+        self.leave_unresolved()
+        # The lists of open findings are empty, so the workflow also looks at the trials.
+        result = self.run_command("status").record["result"]
+        self.assertEqual((result["undecided"], result["undecided_results"]), ([], []))
+        self.assertEqual([row["state"] for row in result["trials"]], ["unresolved"])
+        self.assertEqual(self.expire()["held"], [self.event["event"]])
+        self.assertEqual(self.run_command(
+            "settle_trial", trial_id=self.trial, outcome="settled", reason="nothing_ran",
+            evidence_digest=sha("proof"), expenses=[], shared_expenses=[],
+            experiment={"value": None, "reason": "nothing_ran"}).code, FINISHED)
+        self.assertEqual(self.settle_effect(), (0, "settled"))
+        self.expire()
+        self.claim()
+        result = self.write("result.json", {"decision": "missing_data"})
+        code, _, saved = self.observe("save-result", **self.held, result=result)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.observe("acknowledge", **self.held,
+                                      result_digest=saved["result_digest"])[:2],
+                         (0, "acknowledged"))
+
+    def test_observer_accepts_a_result_beside_an_open_effect(self) -> None:
+        """So only the order of the workflow keeps the event open."""
+        self.leave_unresolved()
+        result = self.write("result.json", {"decision": "unresolved_investigation"})
+        self.assertEqual(self.observe("save-result", **self.held, result=result)[0], 0)
+        [event] = [row for row in self.registry()["events"]
+                   if row["event_id"] == self.event["event"]]
+        self.assertIsNone(event["effects"][0]["settled_at"])
+
+    def leave_unresolved(self) -> None:
+        self.assertEqual(self.run_command(
+            "start_trial", **self.start_parts(self.kept["trial"])).code, FINISHED)
+        self.assertEqual(self.run_command(
+            "settle_trial", trial_id=self.trial, outcome="unresolved", reason="Nobody knows.",
+            evidence_digest=None).code, FINISHED)
+        decided = self.run_command("conclude", **self.key("finding-1"))
+        self.assertEqual(decided.record["result"]["decision"]["status"],
+                         "unresolved_investigation")
+
+
 # Texts
 
 SHAPES = ("rebuttal", "hypothesis", "trial", "settle", "nothing-ran", "release", "notices",
@@ -1386,6 +1917,15 @@ class WorkflowTests(TextCase):
         self.assert_named(guard, "A stop after `claim`", "(../docs/FINALIZATION-EVENTS.md#start)",
                           "If the repeat gives `stale_head`", "`unchanged` means", "`done` that")
         self.assert_named(self.text, "It cannot be renewed")
+
+    def test_result_is_saved_only_for_a_finished_review(self) -> None:
+        step = flat(section(self.text, "## Step 5 — Conclude and hand over"))
+        places = [step.find(text) for text in (
+            "`reserved`, `started`, `unresolved` or `conflicted`", "an effect of this event",
+            'Save no result and go through "End early with a claimed event"', "no such gap is open",
+            "`save-result`", "`acknowledge`", "also beside an open effect")]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
 
     def test_limits_of_the_workflow_are_stated(self) -> None:
         self.assert_named(
@@ -1514,6 +2054,19 @@ class GuideTests(TextCase):
                           "The command has no verifier of economic evidence", "`missing_data`")
         self.assert_named(section(self.text, "## Roles"), "`critic_not_independent`",
                           "until the roles are restored", "a new input with another critic")
+
+    def test_look_before_a_record_is_stated(self) -> None:
+        self.assert_named(section(self.text, "## Command"), "policy, journal and registry",
+                          "only if this look also got as far as a record",
+                          "the answer of the look is the answer of the call",
+                          "An earlier record of the same call stays")
+        self.assertNotIn("The look before a record covers", self.text)
+
+    def test_withdrawal_after_code_3_is_an_exception(self) -> None:
+        after = flat(section(self.text, "### After exit code 3"))
+        self.assertLess(after.find("withdrawal of an audit answer"), after.find("1. Repeat"))
+        self.assert_named(after, "Run `audit-report` first", "`answer_digest`", "`recorded_at`",
+                          "Do not repeat it", "with the head of this `audit-report`")
 
     def test_approvals_limits_and_rollback_are_stated(self) -> None:
         self.assert_named(section(self.text, "## Required approvals"), "live critic session",
