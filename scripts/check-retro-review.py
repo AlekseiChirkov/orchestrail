@@ -2259,5 +2259,54 @@ class InputTests(ReviewCase):
         self.assertEqual((lower(0), lower(8)), ("confirmed", "rejected"))
 
 
+
+class RepeatTests(ReviewCase):
+    """A repeated call answers only for the state that its first run has seen."""
+
+    def test_repeat_with_a_head_before_a_foreign_record_is_stale(self) -> None:
+        self.at_stage("cohort")
+        self.done("route", notices=[make_notice()])
+        self.refused("record_cohort", "stale_head", expected_head=None, cohort=make_cohort())
+        self.unchanged("record_cohort", cohort=make_cohort())
+
+    def test_repeated_reservation_or_start_with_a_changed_closure_is_inconclusive(self) -> None:
+        for stage, operation in (("reserved", "reserve_trial"), ("started", "start_trial")):
+            with self.subTest(operation):
+                trial = self.at_stage(stage)["trial"]
+                parts = trial if stage == "reserved" else self.start_parts(trial)
+                self.register(proof(corrections=(closures.correction("defect"),)))
+                self.silent(operation, "inconclusive", "inputs_changed", **parts)
+
+    def test_repeated_reservation_with_another_role_is_inconclusive(self) -> None:
+        trial = self.at_stage("reserved")["trial"]
+        self.silent("reserve_trial", "inconclusive", "inputs_changed",
+                    **{**trial, "role": "replication"})
+
+    def test_debt_without_evidence_is_not_shown_as_accepted(self) -> None:
+        self.at_stage("started")
+        self.done("settle_trial", **self.settlement_parts(self.kept["trial"], amount=8))
+        self.policy["trial_budget"] = make_budget(revision=2, accepted_debts=[{
+            "trial_id": trial_name(self.kept["trial"]["plan"]), "debt": money(3),
+            "evidence_digest": None}])
+        self.assertEqual([row["accepted"] for row in self.done("status")["debts"]], [False])
+
+
+class VerdictTests(ReviewCase):
+    def verdict(self, costs: Callable[[Json], Any], **changes: Any) -> Json:
+        plan = series.make_plan("single_factor", 2)
+        return review.recompute(series.make_request(plan, costs, **changes), accept)
+
+    def test_saving_of_only_some_blocks_is_undecided(self) -> None:
+        found = self.verdict(lambda row: 9 if row["arm_id"] == "arm-a"
+                             else 4 if series.block_number(row) == 1 else 12)
+        self.assertEqual(found["verdict"], "undecided")
+
+    def test_saving_with_another_reason_against_it_is_undecided(self) -> None:
+        found = self.verdict(lambda row: 9 if row["arm_id"] == "arm-a" else 5, investment="1000")
+        self.assertEqual(found["verdict"], "undecided")
+        self.assertFalse({"stage_not_confirmatory", "recomputation_absent"}.issuperset(
+            found["reasons"]))
+
+
 if __name__ == "__main__":
     unittest.main()
