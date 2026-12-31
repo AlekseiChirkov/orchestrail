@@ -20,7 +20,11 @@ Limits, because the record cannot show it or no rule decides with it:
 - The name of a setting is an opaque ID. The part before its first `:` shows that it
   varies a field of the cell key, so another spelling such as `cache-policy` is not
   recognised.
-- A repeat request that is older than the plan is not refused.
+- A repeat request that is older than the plan is not refused here. The view withholds support
+  for it.
+- `frozen_at` is taken as stated. Nothing here can know when a plan was really frozen.
+  `frozen_digest` shows whether two plans differ in more than their revision and authority.
+- `limits.max_attempts` is recorded and not enforced.
 """
 from __future__ import annotations
 
@@ -95,6 +99,8 @@ _PLAN_SETS = (("arms",), ("arms", "permissions"), ("contrast", "required_arms"),
               ("blocks",), ("blocks", "units"), ("blocks", "units", "tasks"), ("controls",),
               ("economics", "adverse"), ("safeguards",), ("authority", "operations"),
               ("environment", "snapshots"), ("holdout", "prior_uses"))
+# A correction may change only these fields. All others are frozen for the whole series.
+_REVISED_FIELDS = ("revision", "authority")
 
 
 def _refuse(condition: bool, reason: str) -> None:
@@ -506,6 +512,20 @@ def validate_plan(plan: Any) -> Json:
 def plan_digest(plan: Any) -> str:
     """Return the digest of a valid plan for any order of its unordered lists."""
     return contract.content_id(validate_plan(plan), set_paths=_PLAN_SETS)
+
+
+def frozen_digest(plan: Any) -> str:
+    """Return the digest of what every revision of a series must keep.
+
+    That is the valid plan without its revision and authority, for any order of its unordered
+    lists and any notation of the same frozen time.
+    """
+    content = {name: value for name, value in validate_plan(plan).items()
+               if name not in _REVISED_FIELDS}
+    whole, fraction = contract._instant(plan["frozen_at"])
+    content["frozen_at"] = f"{whole}.{fraction}Z" if fraction else f"{whole}Z"
+    return contract.content_id(content, set_paths=[
+        path for path in _PLAN_SETS if path[0] not in _REVISED_FIELDS])
 
 
 # Register and order

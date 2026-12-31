@@ -57,8 +57,8 @@ EXIT_CODES = {
     **dict.fromkeys(("arguments_rejected", "input_unavailable", "input_rejected", "work_limit",
                      "authority_rejected", "authority_expired", "continuation_rejected",
                      "work_stopped", "reports_rejected", "predecessor_missing",
-                     "predecessor_rejected", "replication_removed", "replication_finding_lost",
-                     "revision_conflict"), 2),
+                     "predecessor_rejected", "plan_changed", "replication_removed",
+                     "replication_finding_lost", "revision_conflict"), 2),
     **dict.fromkeys(("module_unavailable", "publication_failed", "output_failed",
                      "unexpected_failure"), 3)}
 OPERATIONS = ("plan", "size", "evaluate")
@@ -367,7 +367,11 @@ def _encoded(document: Json) -> bytes:
 
 
 def _predecessor(directory: int, report: Json) -> str | None:
-    """Follow the links to the first revision and compare the last one with the new report."""
+    """Follow the links to the first revision and return the digest of the last one.
+
+    All of them need the frozen plan of the new report. Its replications are compared with those
+    of the last one.
+    """
     first: str | None = None
     expected: str | None = None
     for revision in range(report["revision"] - 1, 0, -1):
@@ -380,10 +384,18 @@ def _predecessor(directory: int, report: Json) -> str | None:
             document = _load_revision(data, report, revision)
             expected = document["predecessor_sha256"]
             _require((expected is None) is (revision == 1))
+        if not _has_same_plan(document["report"], report):
+            raise Stop("plan_changed")
         if first is None:
             first = digest
             _require_kept(document["report"], report)
     return first
+
+
+def _has_same_plan(older: Json, newer: Json) -> bool:
+    """Tell whether two revisions have one frozen content and one frozen time."""
+    return (older["frozen_digest"] == newer["frozen_digest"]
+            and contract._instant(older["frozen_at"]) == contract._instant(newer["frozen_at"]))
 
 
 def _require_kept(older: Json, newer: Json) -> None:

@@ -46,6 +46,13 @@ Every operation takes three private files. `evaluate` also takes a directory:
 define every field. [The view](../scripts/economics_view.py) describes the request with all
 its records.
 
+Freeze the plan before the first work. `frozen_at` is this time, and no record of the work may be
+older. That includes costs, measures, decisions, coverage records, nonstarts, the start of a
+compared work, the end of a follow-up and a request for a repeat. One older record gives the flag
+`work_before_plan`, and the series has no support. A time exactly at `frozen_at` is allowed. These
+costs may be older than the plan: one-time expenses, which are the investment, an expense with a
+share for every registered assignment, and the calibration.
+
 **Authority.** The plan and the document name each other. `authority.digest` in the plan is the
 SHA-256 of the canonical document. `plan_digest` in the document is the digest of the plan
 while `authority.digest` consists of 64 zeros. ID, operations, budget and expiry are equal in
@@ -402,6 +409,7 @@ The command prints one canonical JSON record and a newline.
 | `reports_rejected` | The directory is absent, not private, reached through a link or was moved |
 | `predecessor_missing` | An earlier revision is not in the directory |
 | `predecessor_rejected` | An earlier revision was changed, or its link does not fit |
+| `plan_changed` | An earlier revision has another `frozen_digest` or `frozen_at` |
 | `replication_removed` | A replication of the predecessor is not listed any more |
 | `replication_finding_lost` | A finished replication became null, lost an adverse finding or names another candidate |
 | `revision_conflict` | Other bytes, a link or another object has the name of this revision, or this revision is absent while a later one exists |
@@ -414,14 +422,25 @@ The command prints one canonical JSON record and a newline.
 project and series and by this number. It holds the report and, in `predecessor_sha256`, the
 SHA-256 of the file before it. The message on standard error is `saved` or `existing` with the
 name and the digest of the file. A saved revision is never changed. Every correction is the
-next revision, with its own plan and authority. An unfavorable replication stays in every later
-revision with the same ID and all its adverse findings, also when a value became unknown.
+next revision, with its own authority and the same frozen plan. An unfavorable
+replication stays in every later revision with the same ID and all its adverse findings, also
+when a value became unknown.
 
 A finished trial keeps the names and roles of its arms. A failure that moves to another arm or
 role is a lost finding, and so is a failure of a renamed arm. Use the original names. Every
 adverse reason must stay, also when the trial became worse. So a trial that changes from a missing
 saving to missing accepted results is refused with `replication_finding_lost`. Keep the earlier
 report of this trial in the request. It already speaks against the candidate.
+
+**Frozen plan.** A correction adds or corrects evidence and never the plan. It keeps the first
+`frozen_at` and every other field, only `revision` and `authority` are new. The report shows
+`frozen_at` and `frozen_digest`, the digest of the plan without `revision` and `authority`. The
+order of a list without a meaning and another notation of the same time do not change it. Any
+other change is refused with `plan_changed`, also of a budget, of an unknown value or of a control.
+It needs a new series that is frozen before its own work. You can still change a draft before
+you save its first revision, for example its blocks after `size`. Then set `frozen_at` again. A
+request for a repeat names the digest of the complete plan. Give it the digest of the new
+revision and keep its `requested_at`.
 
 **When a repeat does not help.** Some causes of `publication_failed` stay, and the call ends
 with 3 every time: on macOS a directory with an extended access list or a file system without
@@ -514,6 +533,16 @@ before you rely on a replication.
 - The command does not compare `spent` with the expenses of the ledger.
 - It does not compare the findings of the series itself with those of the predecessor. Only
   replications are compared. Other values can change, and the older file still shows them.
+- It cannot know when a plan was really frozen. A plan with other content and the old date is found
+  only by the verifier of the authority or by a comparison of `frozen_digest`. Without an earlier
+  saved revision nothing here compares it. The command does not compare the frozen content of
+  a replication with that in the predecessor either.
+- `limits.max_attempts` is recorded and not enforced. Nothing counts the attempts.
+- Outcomes, deliveries, harms, critical failures and exposures have no time of their own, so an
+  early one is not found by itself. The purpose and the shares of an old expense are taken as
+  stated.
+- The check of a saved report requires `work_before_plan` only where the follow-up or the cutoff
+  shows it. The report does not hold the times of the records.
 - It cannot find a record, an expense or a replication that a first revision leaves out.
 - The check of a saved report derives the tasks of every block again from their assignments,
   results and costs. It cannot see that two tasks with equal values were swapped between two

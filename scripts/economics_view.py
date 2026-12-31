@@ -36,6 +36,13 @@ How records count:
   a verified nonstart or an outcome that says "not started". The flag is `outcome_differs`.
 - The follow-up has its longest frozen length after the frozen plan and after the last of these
   records about a started assignment. Without a time in any of them it is incomplete.
+- An observation before `frozen_at` has the flag `work_before_plan` and withholds support,
+  because its result could have shaped the plan. All records of the work count, also one that
+  shows no work, and beside them each nonstart, end of a follow-up, start of a compared work
+  and repeat request. A time exactly at `frozen_at` is allowed. Costs of the whole trial may be
+  older: every one-time expense, and an expense with a share for every registered assignment.
+  The calibration may be older too. Outcomes, deliveries, harms, critical failures and
+  exposures have no time of their own, so nothing here says that they are late enough.
 - Two assignments of the compared arms are a pair when they have the same task, input and
   repetition. Arms with other tasks have no pair, which fails only the gate `obligations`.
 - An unknown outcome of an arm that no safeguard compares has the flag `outcome_unknown`, and
@@ -67,10 +74,18 @@ Limits:
   of harmed blocks and on the selected size, so they can also end a call later. There is no
   smaller result for a request that is too large.
 - A record that the caller leaves out is not discovered, except where an assignment has none.
+- The view cannot know when a plan was really frozen. A plan with other content and the old
+  `frozen_at` is found only by the verifier of the authority, or by a comparison of
+  `frozen_digest`, which names the plan without `revision` and `authority`. The purpose and the
+  shares of an old expense are taken as stated.
+- `limits.max_attempts` is recorded and not enforced.
 - The check of a finished report derives every gate, sum and rate again that the report has
   the inputs for. These values it takes as stated, because no other part shows them:
-  - digests of the inputs, evidence and authorities, `revision`, IDs of controls,
-    effects, realized expenses and audit levels, basis and unit of the audit
+  - digests of the inputs, evidence, frozen content and authorities, `revision`, IDs of
+    controls, effects, realized expenses and audit levels, basis and unit of the audit
+  - `frozen_at` and the flag `work_before_plan`, because the times of the records are no part of
+    the report. The flag is required when the follow-up ends before `frozen_at`, or the cutoff is
+    before it and a decision or a nonstart counts. A complete follow-up needs its length after it
   - draws, and what only they give: bounds, noise and the successes of a size
   - families of the history, except that a passed gate `holdout` excludes the own family
   - terms of the plan: minimum of blocks, reserve, forecast, effect, cost and budget of a size,
@@ -93,6 +108,7 @@ Limits:
     repeats, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
     flags of refused statements, of other contradictions and of a follow-up that is too short
+    after the last work
 - `comparison` holds the frozen terms that decide support, and `comparison_digest` names them.
   A replication counts only with an equal digest. All other choices of a plan are free, also
   the ordinary release of its control, which `portability` shows for each replication as
@@ -110,7 +126,7 @@ Limits:
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 import copy
 from datetime import datetime, timedelta
 from fractions import Fraction
@@ -532,7 +548,8 @@ def _check_replication(item: Json) -> None:
              "a replication contradicts its report")
     _require(plan is None or report["plan_digest"] == protocol.plan_digest(plan),
              "a replication reports another plan")
-    _require(plan is None or _subject(plan).items() <= report["facts"]["subject"].items(),
+    _require(plan is None or (_subject(plan).items() <= report["facts"]["subject"].items()
+                              and _frozen(plan).items() <= report.items()),
              "a replication contradicts its plan")
     _require(contract._instant(item["registered_at"]) <= contract._instant(report["cutoff"]),
              "a replication was registered after its result")
@@ -598,10 +615,9 @@ def _moment(timestamp: str) -> Fraction:
     return seconds + Fraction(f"0.{fraction or 0}")
 
 
-def _follow_up_length(plan: Json) -> Fraction:
-    """Return the longest frozen follow-up in seconds."""
-    lengths = [plan["follow_up"]["duration_ms"],
-               *(item["follow_up_ms"] for item in plan["safeguards"])]
+def _follow_up_length(terms: Json) -> Fraction:
+    """Return the longest frozen follow-up of a comparison in seconds."""
+    lengths = [terms["follow_up_ms"], *(item["follow_up_ms"] for item in terms["safeguards"])]
     return Fraction(max(lengths), 1000)
 
 
@@ -611,7 +627,7 @@ _GROUPS = ("outcomes", "deliveries", "events", "critical_failures", "exposure", 
            "comparisons", "audit")
 # Every reason beside missing and extra IDs that makes the evidence incomplete
 _FLAGS = {"ledger_incomplete", "outcome_differs", "outcome_unknown", "harm_unknown",
-          "repeat_refused", "follow_up_incomplete", "authority_unverified",
+          "repeat_refused", "follow_up_incomplete", "work_before_plan", "authority_unverified",
           *(f"{name}_unverified" for name in _GROUPS)}
 
 
@@ -718,6 +734,26 @@ def _work_records(request: Json, rows: Json) -> dict[str, list[_Sign]]:
     return found
 
 
+def _is_trial_cost(row: Json, registered: set[str]) -> bool:
+    """Tell whether an expense belongs to the whole trial and not to the work of some results."""
+    shares = {share["assignment_id"] for share in row["allocations"]["value"] or []}
+    return row["purpose"] == "one_time" or registered <= shares
+
+
+def _observed_times(request: Json, rows: Json, registered: set[str]) -> Iterator[str | None]:
+    """Yield the time of every observation except the costs of the whole trial."""
+    given = request["ledger_input"]
+    own = [row for row in given["expenses"] if not _is_trial_cost(row, registered)]
+    work = _work_records({**request, "ledger_input": {**given, "expenses": own}}, rows)
+    yield from (time for signs in work.values() for _, _, time in signs)
+    # These records show no work or have a time of another kind.
+    yield from (row["observed_at"] for row in given["nonstarts"])
+    yield from (row["follow_up_end"]["value"] for row in request["outcomes"]["rows"])
+    yield from (row["requested_at"] for row in request["repeats"])
+    baselines = [row["comparison"]["baseline"] for row in request["coverage"]["comparisons"]]
+    yield from (item["work_started_at"] for item in baselines if item is not None)
+
+
 # Assignments of the plan
 
 def _cell_digest(cell: Json) -> str:
@@ -736,6 +772,11 @@ def _comparison(plan: Json) -> Json:
             "safeguards": sorted(plan["safeguards"], key=lambda item: item["safeguard_id"]),
             "max_mean_delay_ms": plan["limits"]["max_mean_delay_ms"],
             "follow_up_ms": plan["follow_up"]["duration_ms"]}
+
+
+def _frozen(plan: Json) -> Json:
+    """Return what the report shows of the frozen content, which every revision keeps."""
+    return {"frozen_at": plan["frozen_at"], "frozen_digest": protocol.frozen_digest(plan)}
 
 
 def _subject(plan: Json) -> Json:
@@ -826,6 +867,10 @@ class _Evidence:
         self.amounts = _Amounts(self.ledger)
         self.entries = self.amounts.entries
         self.work = _work_records(request, trial.rows)
+        registered = {row["assignment_id"] for row in trial.register["rows"]}
+        frozen = _moment(trial.plan["frozen_at"])
+        self.is_older = any(time is not None and _moment(time) < frozen for time in
+                            _observed_times(request, trial.rows, registered))
         self.pairs = self._pairs(request["coverage"]["comparisons"])
         self.exclusions += [_exclusion("assignment", name, ["not_registered"])
                             for name in sorted(self.extra)]
@@ -957,6 +1002,7 @@ class _Evidence:
             "outcome_differs": any(map(self._differs, self.outcomes)),
             "harm_unknown": bool(self.unknown_harm()),
             "repeat_refused": bool(self.trial.refused),
+            "work_before_plan": self.is_older,
             "follow_up_incomplete": not self._is_followed(follow_up["value"])})
 
     def _differs(self, row: Json) -> bool:
@@ -979,7 +1025,8 @@ class _Evidence:
         times = [[time for _, _, time in self.work[name] if time is not None]
                  for name, entry in self.entries.items() if entry["cost_state"] != "verified_zero"]
         begin = max(map(_moment, (self.trial.plan["frozen_at"], *chain(*times))))
-        return all(times) and _moment(end) - begin >= _follow_up_length(self.trial.plan)
+        return all(times) and _moment(end) - begin >= _follow_up_length(
+            _comparison(self.trial.plan))
 
     def unknown_harm(self) -> list[Json]:
         """Name every safeguard and arm with a missing or unknown count of harm."""
@@ -1103,21 +1150,14 @@ def _without_order(value: Any) -> Any:
     return value
 
 
-def _without_times(value: Any, cutoff: Fraction, deadlines: list[Fraction]) -> Any:
-    """Keep of an observation time only what decides.
-
-    That is whether it is after the cutoff and how many follow-ups still fit after it.
-    """
+def _without_times(value: Any, deciding: Callable[[Fraction], Json]) -> Any:
+    """Keep of an observation time only what decides."""
     if isinstance(value, dict):
-        return {key: _deciding(_moment(item), cutoff, deadlines) if key == "observed_at"
-                else _without_times(item, cutoff, deadlines) for key, item in value.items()}
+        return {key: deciding(_moment(item)) if key == "observed_at"
+                else _without_times(item, deciding) for key, item in value.items()}
     if isinstance(value, list):
-        return [_without_times(item, cutoff, deadlines) for item in value]
+        return [_without_times(item, deciding) for item in value]
     return value
-
-
-def _deciding(moment: Fraction, cutoff: Fraction, deadlines: list[Fraction]) -> Json:
-    return {"is_late": moment > cutoff, "follow_ups": sum(moment <= item for item in deadlines)}
 
 
 def _input_digest(request: Json) -> str:
@@ -1137,15 +1177,21 @@ def _input_digest(request: Json) -> str:
     replications = [{**item, "plan": _digested(item["plan"], protocol.plan_digest),
                      "report": _digested(item["report"], contract.content_id)}
                     for item in request["replications"]]
-    length = _follow_up_length(request["plan"])
+    length = _follow_up_length(_comparison(request["plan"]))
     ends = {row["follow_up_end"]["value"] for row in request["outcomes"]["rows"]} - {None}
     deadlines = [_moment(end) - length for end in ends]
+    frozen, cutoff = _moment(request["plan"]["frozen_at"]), _moment(given["cutoff"])
+
+    def deciding(moment: Fraction) -> Json:
+        """Compare a time with the plan, the cutoff and the last start of every follow-up."""
+        return {"is_early": moment < frozen, "is_late": moment > cutoff,
+                "follow_ups": sum(moment <= item for item in deadlines)}
+
     # The register digest covers the plan, and the plan binds the calibration table.
     return cast(str, contract.content_id({
         **_without_order({**whole, "records": records, "comparisons": comparisons,
                           "replications": replications,
-                          "ledger_input": _without_times(given, _moment(given["cutoff"]),
-                                                         deadlines)}),
+                          "ledger_input": _without_times(given, deciding)}),
         "channel": request["channel"]}))
 
 
@@ -1317,7 +1363,7 @@ def build_report(request: Any, verify: Any) -> Json:
     report = {
         "schema_version": 1, "kind": "economics_report",
         **{name: trial.plan[name] for name in _OWN_FIELDS},
-        "plan_digest": trial.register["plan_digest"],
+        "plan_digest": trial.register["plan_digest"], **_frozen(trial.plan),
         "register_digest": request["register_digest"], "input_digest": judged["input_digest"],
         "cutoff": evidence.cutoff, "basis": trial.basis[0], "unit": trial.basis[1],
         "comparison": _comparison(trial.plan), "comparison_digest": subject["comparison_digest"],
@@ -1574,6 +1620,7 @@ def _report_shape() -> dict[str, Schema]:
     return {
         "schema_version": _version, "kind": _choice("economics_report"), "series_id": _ID,
         "project_id": _ID, "revision": _POSITIVE, "stage": _ID, "plan_digest": _DIGEST,
+        "frozen_at": _TIME, "frozen_digest": _DIGEST,
         "register_digest": _DIGEST, "input_digest": _DIGEST, "cutoff": _TIME, "basis": _ID,
         "unit": _ID, "comparison": _COMPARISON, "comparison_digest": _DIGEST,
         "populations": {
@@ -1713,6 +1760,7 @@ def _check_evidence(shown: _Shown) -> None:
     _require("follow_up_incomplete" in flags
              or end is not None and _moment(end) <= _moment(report["cutoff"]),
              "a follow-up without its end")
+    _check_frozen_time(shown, end)
     names, extra = set(shown.names), sorted(evidence["extra_ids"])
     _require(set(evidence["missing_ids"]) <= names and not names & set(extra)
              and sorted(exclusions["assignment"]) == extra, "the IDs contradict the exclusions")
@@ -1721,6 +1769,22 @@ def _check_evidence(shown: _Shown) -> None:
     _require(set(exclusions["repeat"]) <= {block["block_id"] for block in shown.blocks}
              and names >= {row[name] for row in report["populations"]["repeats"]
                            for name in ("assignment_id", "repeat_of")}, "an unknown repeat")
+
+
+def _check_frozen_time(shown: _Shown, end: str | None) -> None:
+    """Compare the frozen time with the follow-up and with the decisions up to the cutoff."""
+    report, flags = shown.report, shown.flags
+    frozen = _moment(report["frozen_at"])
+    # Only a decision or a nonstart up to the cutoff leaves evidence or a verified zero.
+    is_seen = any(row["cost_state"] == "verified_zero"
+                  or any(settled["evidence"] for settled in row["decisions"].values())
+                  for row in report["ledger"]["rows"])
+    is_older = (end is not None and _moment(end) < frozen
+                or is_seen and _moment(report["cutoff"]) < frozen)
+    _require("work_before_plan" in flags or not is_older, "work before the plan without its flag")
+    _require("follow_up_incomplete" in flags or end is not None
+             and _moment(end) - frozen >= _follow_up_length(report["comparison"]),
+             "a follow-up without its length")
 
 
 def _check_harm_blocks(shown: _Shown) -> None:
