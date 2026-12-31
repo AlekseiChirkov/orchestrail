@@ -1,0 +1,19 @@
+scripts/retro_summary.py
+  s_63be9490b4856b::t_eaf6d80741fa64 27-28,30-31,41-42,448-454,456,507,509,513-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8c32351a86574db2af577b90c7e6b12274340da",
+  "prompts": {},
+  "sessions": {
+    "s_63be9490b4856b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05620526-951e-4952-9c48-b24ab075539c",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aleksei <50975295+AlekseiChirkov@users.noreply.github.com>"
+    }
+  }
+}
