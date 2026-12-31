@@ -509,6 +509,9 @@ the weights and the minimum of blocks before you rely on a replication.
 - The check of a saved report derives the tasks of every block again from their assignments,
   results and costs. It cannot see that two tasks with equal values were swapped between two
   blocks.
+- The check of a saved report requires the loss of every arm that a hard safeguard shows, and
+  refuses a loss under a soft one. It has no plan, so it cannot see that a report shows a hard
+  safeguard as soft. Such a report has another `comparison_digest`.
 - The follow-up starts after the last recorded work, and the cutoff of a coverage record counts
   as work. A coverage record whose cutoff is the end of the study leaves no time for the
   follow-up, and the report has the flag `follow_up_incomplete`. Check coverage soon after the

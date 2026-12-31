@@ -69,14 +69,16 @@ Limits:
 - A record that the caller leaves out is not discovered, except where an assignment has none.
 - The check of a finished report derives every gate, sum and rate again that the report has
   the inputs for. These values it takes as stated, because no other part shows them:
-  - digests of the inputs, evidence and authorities, `revision`, IDs of controls, safeguards,
+  - digests of the inputs, evidence and authorities, `revision`, IDs of controls,
     effects, realized expenses and audit levels, basis and unit of the audit
   - draws, and what only they give: bounds, noise and the successes of a size
   - families of the history, except that a passed gate `holdout` excludes the own family
   - terms of the plan: minimum of blocks, reserve, forecast, effect, cost and budget of a size,
-    release of the control and family of a holdout, and of each safeguard whether it is hard,
-    its outcome, unit and follow-up. The plan of a replication must agree with all of these
-    that its report has in `comparison` or in the subject of its facts
+    release of the control and family of a holdout
+  - the terms in `comparison`, when all parts that use them and both digests agree. A report
+    can show a hard safeguard as soft and leave out its losses. It then has another
+    `comparison_digest` and is no replication of the first comparison. With its plan, a
+    replication that changes a term, its control or its holdout family is refused
   - gaps of the calibration beside its quantiles, and whether its table has all minima
   - the block of a task, when two tasks have the same assignments, results and costs
   - position and assigned cache of an exposure, and equal mandatory inputs of the arms
@@ -84,10 +86,11 @@ Limits:
     per start
   - gaps and conflicts of the ledger, a one-time expense that two arms share, critical events,
     missing assignments and joint keys of the cells
-  - harmed blocks of an arm that no limit uses, an unknown count for such an arm in a block
-    with confirmed harm, and whether a safeguard is hard
+  - the number of harmed blocks of an arm that no limit uses. Under a hard safeguard its loss
+    shows whether the number is above the permitted share
+  - the number of blocks with an unknown count, for an arm that `unknown_harm` names
   - reasons of an unknown amount, an exclusion, a comparison or a control, and the number of
-    repeats, safeguards, tasks, levels and realized entries
+    repeats, tasks, levels and realized entries
   - the gates `admission`, `release` and `holdout`, verification of a replication, and the
     flags of refused statements, of other contradictions and of a follow-up that is too short
 - `comparison` holds the frozen terms that decide support, and `comparison_digest` names them.
@@ -336,6 +339,25 @@ def _most_harm(arm: Json) -> Fraction:
 def _permitted_harm(claim: str, control: Json) -> Fraction:
     """Return the share of harmed blocks that a hard safeguard permits an arm."""
     return _most_harm(control) if claim == planning._COMPARATIVE else Fraction(0)
+
+
+def _hard_losses(harm: list[Json], safeguards: list[Json], roles: list[Json],
+                 control: str) -> list[Json]:
+    """Name every arm with a confirmed loss under a hard safeguard.
+
+    An absolute claim permits no harm. A comparative one permits the share that the control
+    may have at most, so it can never blame the control. An unknown count is no loss here,
+    but `unknown_harm` names it and it withholds support.
+    """
+    claims = {item["safeguard_id"]: item["claim"] for item in safeguards if item["hard"]}
+    losses = []
+    for row in harm:
+        name, arms = row["safeguard_id"], {arm["arm_id"]: arm for arm in row["arms"]}
+        if name in claims:
+            permitted = _permitted_harm(claims[name], arms[control])
+            losses += [{**role, "safeguard_id": name} for role in roles
+                       if _least_harm(arms[role["arm_id"]]) > permitted]
+    return sorted(losses, key=canonical_json)
 
 
 def _harm_state(control: Json, candidate: Json) -> str:
@@ -982,22 +1004,8 @@ class _Evidence:
                 for name in sorted({name for name, _ in counts})]
 
     def hard_losses(self) -> list[Json]:
-        """Name every arm with a confirmed loss under a hard safeguard.
-
-        An absolute claim permits no harm. A comparative one permits the share that the
-        control may have at most, so it can never blame the control. An unknown count is no
-        loss here, but `unknown_harm` names it and it withholds support.
-        """
-        claims = {item["safeguard_id"]: item["claim"] for item in self.trial.plan["safeguards"]
-                  if item["hard"]}
-        losses = []
-        for row in self.harm:
-            name, arms = row["safeguard_id"], {arm["arm_id"]: arm for arm in row["arms"]}
-            if name in claims:
-                permitted = _permitted_harm(claims[name], arms[self.trial.control])
-                losses += [{**role, "safeguard_id": name} for role in self.trial.role_rows()
-                           if _least_harm(arms[role["arm_id"]]) > permitted]
-        return sorted(losses, key=canonical_json)
+        return _hard_losses(self.harm, self.trial.plan["safeguards"], self.trial.role_rows(),
+                            self.trial.control)
 
 
 # Table, statistics and planning
@@ -1752,12 +1760,11 @@ def _check_harm(shown: _Shown) -> None:
     _require(all(count["value"] in (None, harm[name][arm]["harmed"])
                  for name, row in safeguards.items() for arm, count in row["events"].items()),
              "a harm count contradicts its limit")
-    for loss in report["facts"]["hard_losses"]:
-        name = loss["safeguard_id"]
-        _require(name in safeguards, "a loss of an unknown safeguard")
-        permitted = _permitted_harm(safeguards[name]["claim"],
-                                    harm[name][shown.compared["control"]])
-        _require(_least_harm(harm[name][loss["arm_id"]]) > permitted, "a loss without its harm")
+    losses = report["facts"]["hard_losses"]
+    expected = _hard_losses(report["safeguards"]["harm"]["safeguards"], _shown_safeguards(shown),
+                            shown.roles, shown.compared["control"])
+    _require(all(loss in expected for loss in losses), "a loss without its harm")
+    _same(losses, expected, "a harm without its loss")
 
 
 # Relations of the ledger
