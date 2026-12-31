@@ -4634,26 +4634,77 @@ class TakeoverTests(DisputeTests, RivalTests):
                      **self.trial_parts(task="own task", role="replication"))
 
     def test_equal_repeat_is_unchanged_and_other_content_is_a_conflict(self) -> None:
-        for change in ("role", "grant"):
-            with self.subTest(change):
+        grant = self.at_stage("reserved")["trial"]["grant"]
+        for name, change in {"role": {"role": "replication"}, "task": {"project_id": "project-2"},
+                             "grant": {"grant": {**grant, "grant_id": "grant-2"}}}.items():
+            with self.subTest(name):
                 self.hand_over()
                 trial, head = self.kept["trial"], self.head()
                 self.done("reserve_trial", expected_head=head, **trial)
                 self.unchanged("reserve_trial", expected_head=head, **trial)
-                other = {**trial, **({"role": "replication"} if change == "role" else {
-                    "grant": {**trial["grant"], "grant_id": "grant-2"}})}
-                answer = self.do("reserve_trial", **other)
+                answer = self.do("reserve_trial", **{**trial, **change})
                 self.assertEqual((answer["status"], answer["reasons"]),
                                  ("conflict", ["record_conflict"]))
                 self.refused("reserve_trial", "key_conflicted", **trial)
+                self.refused("conclude", "key_conflicted", **self.key("finding-1"))
                 [conflict] = self.done("status")["conflicts"]
-                self.assertEqual(conflict["record_kind"], "trial_reservation")
+                self.assertEqual((conflict["record_kind"], conflict["key"]),
+                                 ("trial_reservation", event_name()))
                 self.done("reconcile", **conflict, evidence_digest=sha("ruling"),
                           reconciled_by="owner-1")
                 self.unchanged("reserve_trial", **trial)
                 self.assertEqual(len(self.records("trial_reservation")), 1)
         self.policy["revision"] = 2
         self.silent("reserve_trial", "inconclusive", "policy_changed", **trial)
+
+    def test_accepted_trial_belongs_to_one_finding(self) -> None:
+        self.at_stage("cohort")
+        found = self.done("intake", **self.intake_parts(observation(), observation("finding-2")))
+        seal = make_seal(found["packet_digest"])
+        self.done("seal", **self.key(), seal=seal)
+        self.done("disclose", **self.key(), draft=DRAFT)
+        for name in ("finding-1", "finding-2"):
+            self.done("propose", **self.key(name), hypothesis=make_hypothesis(seal))
+        trial = self.trial_parts(hypothesis=make_hypothesis(seal))
+        self.take_reserved(trial)
+        self.done("reserve_trial", **trial)
+        answer = self.do("reserve_trial", **{**trial, "finding_id": "finding-2"})
+        self.assertEqual((answer["status"], answer["reasons"]), ("conflict", ["record_conflict"]))
+
+    def test_equal_repeat_is_inconclusive_when_authority_or_inputs_have_changed(self) -> None:
+        now = "2030-04-01T00:00:00Z"
+        row = self.hand_over()
+        trial = self.kept["trial"]
+        self.done("reserve_trial", **trial)
+        saved = read_tree(self.base)
+        self.silent("reserve_trial", "inconclusive", "grant_expired", now=now, **trial)
+        self.register(proof(corrections=(closures.correction("defect"),)))
+        self.silent("reserve_trial", "inconclusive", "inputs_changed", **trial)
+
+        write_tree(self.base, saved)
+        self.policy["roles"]["author"] = worker("operator-1")
+        self.silent("reserve_trial", "inconclusive", "policy_changed", **trial)
+        self.policy = make_policy(self.base, trial_budget=self.policy["trial_budget"])
+        self.refused("reserve_trial", "operator_not_separate", **{
+            **trial, "grant": {**trial["grant"], "operator": "critic"}})
+        self.confirm({**row, "plan_digest": sha("another plan")})
+        self.refused("reserve_trial", "grant_expired", "plan_mismatch", now=now, **trial)
+        self.confirm({**row, "state": "started"})
+        self.refused("reserve_trial", "grant_expired", "trial_started", now=now, **trial)
+
+    def test_saved_grant_names_the_only_operator_of_an_accepted_trial(self) -> None:
+        for operator, status in (("operator-1", "conditional_success"),
+                                 ("operator-2", "missing_data")):
+            with self.subTest(operator):
+                row = self.hand_over()
+                trial = self.kept["trial"]
+                self.done("reserve_trial", **trial)
+                parts = self.settlement_parts(trial, operator=operator)
+                self.confirm(self.run_elsewhere(row, parts)[1])
+                self.done("settle_trial", **parts)
+                decision = self.conclude()["decision"]
+                self.assertEqual((decision["status"], "grant_mismatch" in decision["gaps"]),
+                                 (status, operator == "operator-2"))
 
     def test_rival_that_changes_the_row_makes_the_call_refuse(self) -> None:
         row = self.hand_over()
