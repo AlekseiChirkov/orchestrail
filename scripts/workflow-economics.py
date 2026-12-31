@@ -7,7 +7,7 @@ it as a private revision that is linked to its predecessor. The command runs no 
 `--reports` it writes nothing.
 
 Every operation needs an authority document and a statement that work may continue. Both are
-read again directly before a revision is saved or returned. The digests prove equal bytes and
+read again directly before any result is saved or returned. The digests prove equal bytes and
 never who wrote them, so a result grants nothing.
 
 The report asks whether the evidence outside of the request is genuine. This command can check
@@ -21,13 +21,14 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import errno
 import fcntl
 import hashlib
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 from typing import Any, BinaryIO, NoReturn, TextIO, cast
@@ -219,20 +220,51 @@ def _load_plan(plan: Any) -> Json:
     return checked
 
 
-def _plan(arguments: argparse.Namespace, clock: Clock) -> bytes:
-    plan = _load_plan(_read_document(arguments.input, INPUT_LIMIT, "input_rejected"))
-    _permit(arguments, plan, clock)
-    return canonical_json(protocol.build_register(plan))
-
-
-def _size(arguments: argparse.Namespace, clock: Clock) -> bytes:
+def _read_request(arguments: argparse.Namespace) -> tuple[Json, Json]:
+    """Return the input of an operation and its valid plan."""
     request = _read_document(arguments.input, INPUT_LIMIT, "input_rejected")
+    if arguments.operation == "plan":
+        return request, _load_plan(request)
+    fields, kind = {"size": (_SIZING_FIELDS, "economics_sizing_request"),
+                    "evaluate": (view._REQUEST_FIELDS, "economics_request")}[arguments.operation]
     with _rejecting("input_rejected"):
-        view._check_kind(request, _SIZING_FIELDS, "economics_sizing_request")
-    plan = _load_plan(request["plan"])
-    _permit(arguments, plan, clock)
+        view._check_kind(request, fields, kind)
+    return request, _load_plan(request["plan"])
+
+
+def _calculate(operation: str, request: Json, plan: Json) -> Json:
     with _rejecting("input_rejected"):
-        return canonical_json(_sizing(plan, request["calibration"], request["investment"]))
+        if operation == "plan":
+            return cast(Json, protocol.build_register(plan))
+        if operation == "size":
+            return _sizing(plan, request["calibration"], request["investment"])
+        return _report(request)
+
+
+def _operate(arguments: argparse.Namespace, clock: Clock, stderr: TextIO) -> bytes:
+    """Run any operation. This is the only way to a result, and it checks permission twice."""
+    request, plan = _read_request(arguments)
+    is_report = arguments.operation == "evaluate"
+    _permit(arguments, plan, clock, frozenset(decision.FAILURE_REASONS if is_report else ()))
+    path = getattr(arguments, "reports", None)
+    with nullcontext() if path is None else _open_reports(path) as directory:
+        record = _calculate(arguments.operation, request, plan)
+        answer = canonical_json(record)
+
+        def permit() -> None:
+            _permit(arguments, plan, clock, frozenset(record["reasons"] if is_report else ()))
+
+        if directory is None:
+            permit()
+            return answer
+
+        def permit_save() -> None:
+            permit()
+            _check_reports(directory, path)
+
+        name, digest, is_new = _save(directory, record, permit_save)
+    _note(stderr, f"{'saved' if is_new else 'existing'} {name} {digest}")
+    return answer
 
 
 def _sizing(plan: Json, table: Any, investment: Any) -> Json:
@@ -260,35 +292,11 @@ def _sizing(plan: Json, table: Any, investment: Any) -> Json:
             "calibration": calibration, "simulated": simulated, "selection": selection}
 
 
-def _evaluate(arguments: argparse.Namespace, clock: Clock, stderr: TextIO) -> bytes:
-    request = _read_document(arguments.input, INPUT_LIMIT, "input_rejected")
-    with _rejecting("input_rejected"):
-        view._check_kind(request, view._REQUEST_FIELDS, "economics_request")
-    plan = _load_plan(request["plan"])
-    _permit(arguments, plan, clock, frozenset(decision.FAILURE_REASONS))
-    if arguments.reports is None:
-        report = _report(request)
-        _permit(arguments, plan, clock, frozenset(report["reasons"]))
-        return canonical_json(report)
-    with _open_reports(arguments.reports) as directory:
-        report = _report(request)
-
-        def permit() -> None:
-            _permit(arguments, plan, clock, frozenset(report["reasons"]))
-            _check_reports(directory, arguments.reports)
-
-        name, digest, is_new = _save(directory, report, permit)
-    _note(stderr, f"{'saved' if is_new else 'existing'} {name} {digest}")
-    return canonical_json(report)
-
-
 def _report(request: Json) -> Json:
     """Build the report. Nothing here can prove any evidence except the checked authority."""
     authority = request["plan"]["authority"]
-    with _rejecting("input_rejected"):
-        report: Json = golden_report.absolute_savings_view(
-            request, lambda record: record == authority)
-    return report
+    return cast(Json, golden_report.absolute_savings_view(
+        request, lambda record: record == authority))
 
 
 # Revisions
@@ -333,7 +341,8 @@ def _read_saved(directory: int, name: str) -> bytes | None:
     except FileNotFoundError:
         return None
     except OSError as error:
-        _require(error.errno not in (errno.ELOOP, errno.EACCES))
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        _require(stat.S_ISREG(info.st_mode) and error.errno != errno.EACCES)
         raise
     try:
         return _read_descriptor(descriptor, REVISION_LIMIT)
@@ -398,14 +407,26 @@ def _has_lost(older: Json, newer: Json) -> bool:
 
 
 def _findings(report: Json) -> set[tuple[str, ...]]:
-    """Return every adverse statement of a trial and what it means for the candidate."""
+    """Return every adverse statement of a trial and what it means for the candidate.
+
+    A failure belongs to the name and the role of its arm. A finished trial keeps both.
+    """
     adverse = {*decision.FAILURE_REASONS, *decision._CANDIDATE_WORSE, *decision._NO_SAVING}
     return {*(("series", reason) for reason in adverse & set(report["reasons"])),
-            *((arm["arm_id"], reason) for arm in report["failed_arms"]
+            *((arm["arm_id"], arm["role"], reason) for arm in report["failed_arms"]
               for reason in arm["reasons"]),
             *([("failed",)] if decision._reasons_against_candidate(report) else []),
             *([("claimed",)] if decision._arm_failures(report)
               | decision._adverse_reasons(report) else [])}
+
+
+def _check_latest(directory: int, report: Json) -> None:
+    """Refuse a new file while a later revision exists, because an older one was removed."""
+    key = _file_name(report, 0).split(".")[0]
+    pattern = re.compile(rf"{key}\.r([1-9][0-9]*)\.json")
+    numbers = [int(match[1]) for match in map(pattern.fullmatch, os.listdir(directory)) if match]
+    if any(number > report["revision"] for number in numbers):
+        raise Stop("revision_conflict")
 
 
 def _is_saved(directory: int, name: str, data: bytes) -> bool:
@@ -440,6 +461,8 @@ def _save(directory: int, report: Json, permit: Callable[[], None]) -> tuple[str
             raise Stop("work_limit")
         name = _file_name(report, report["revision"])
         is_new = not _is_saved(directory, name, data)
+        if is_new:
+            _check_latest(directory, report)
         permit()
         if is_new:
             try:
@@ -478,10 +501,7 @@ def _note(stderr: TextIO, text: str) -> None:
 def _run(arguments: list[str], clock: Clock, stderr: TextIO) -> bytes:
     if not IS_COMPLETE:
         raise Stop("module_unavailable")
-    options = _parse_arguments(arguments)
-    if options.operation == "evaluate":
-        return _evaluate(options, clock, stderr)
-    return {"plan": _plan, "size": _size}[options.operation](options, clock)
+    return _operate(_parse_arguments(arguments), clock, stderr)
 
 
 def main(arguments: list[str], stdout: BinaryIO, stderr: TextIO, clock: Clock) -> int:

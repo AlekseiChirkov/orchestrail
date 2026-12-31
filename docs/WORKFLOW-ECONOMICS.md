@@ -61,8 +61,8 @@ authority (`budget_spent`) stops all three operations. There is one exception: a
 report, because a failure must stay on record. This holds for a stated stop only. An expired,
 revoked or foreign authority saves nothing, whatever the report shows.
 
-Authority and continuation are read again directly before a result is saved or returned, also
-for a retry.
+Every operation reads authority and continuation again directly before it saves or returns a
+result, also for a retry.
 
 ## Example
 
@@ -387,6 +387,7 @@ The command prints one canonical JSON record and a newline.
 | 0 | A finished record with any outcome, also `failure` |
 | 2 | Refused input. The output is an `economics_refusal` with one `reason`, and `stops` has the reasons against further work. Nothing was saved |
 | 3 | No answer, and the effect is unknown. There is no output. Repeat the same call: it reads the saved file first |
+| 130 | You interrupted the command. Treat it like 3 |
 
 | Code | Cause |
 |---|---|
@@ -403,7 +404,7 @@ The command prints one canonical JSON record and a newline.
 | `predecessor_rejected` | An earlier revision was changed, or its link does not fit |
 | `replication_removed` | A replication of the predecessor is not listed any more |
 | `replication_finding_lost` | A finished replication became null, lost an adverse finding or names another candidate |
-| `revision_conflict` | Other bytes, a link or another object has the name of this revision |
+| `revision_conflict` | Other bytes, a link or another object has the name of this revision, or this revision is absent while a later one exists |
 | `module_unavailable` | Exit 3: a part of the command is missing |
 | `publication_failed` | Exit 3: the save failed. The revision is absent or complete |
 | `output_failed` | Exit 3: the answer was lost. The revision may be saved |
@@ -415,6 +416,21 @@ SHA-256 of the file before it. The message on standard error is `saved` or `exis
 name and the digest of the file. A saved revision is never changed. Every correction is the
 next revision, with its own plan and authority. An unfavorable replication stays in every later
 revision with the same ID and all its adverse findings, also when a value became unknown.
+
+A finished trial keeps the names and roles of its arms. A failure that moves to another arm or
+role is a lost finding, and so is a failure of a renamed arm. Use the original names. Every
+adverse reason must stay, also when the trial became worse. So a trial that changes from a missing
+saving to missing accepted results is refused with `replication_finding_lost`. Keep the earlier
+report of this trial in the request. It already speaks against the candidate.
+
+**When a repeat does not help.** Some causes of `publication_failed` stay, and the call ends
+with 3 every time: on macOS a directory with an extended access list or a file system without
+clones, such as HFS+, on Linux a file system without unnamed files. Use another directory. A
+removed revision is not replaced while a later one exists. Restore the original file from a
+backup.
+
+**Interrupt.** An interrupted call ends with exit code 130. If it comes while the modules load, a
+traceback can show paths of the installation.
 
 ## Formulas
 
