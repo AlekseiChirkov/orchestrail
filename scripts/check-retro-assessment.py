@@ -415,11 +415,25 @@ class PacketTests(AssessmentCase):
                 self.assert_refused(self.packet, make_input(
                     observations=[observation(**{name: MARKER})]))
 
-    def test_reason_of_an_unknown_value_is_a_code(self) -> None:
-        self.assert_refused(self.packet, make_input(
-            observations=[observation(value=unknown(MARKER))]))
-        cohort = make_cohort(noise=unknown(MARKER))
-        self.assert_refused(self.packet, make_input(cohort), cohort)
+    def test_name_that_is_no_code_is_replaced_and_never_withholds_the_packet(self) -> None:
+        plain = self.packet(make_input())["withheld"]
+        for gaps, shown in (([MARKER], ["unnamed_gap"]), (["usage.missing", "Usage", "x" * 65],
+                                                          ["unnamed_gap"]),
+                            (["usage_missing", MARKER], ["unnamed_gap", "usage_missing"])):
+            with self.subTest(gaps=gaps):
+                packet = self.packet(make_input(evidence={"state": "incomplete", "gaps": gaps}))
+                self.assertEqual(packet["evidence"]["gaps"], shown)
+                self.assertEqual(packet["withheld"], sorted([*plain, "evidence.gaps.name"]))
+        packet = self.packet(make_input(observations=[observation(value=unknown(MARKER))]))
+        self.assertEqual(packet["observations"][0]["value"], unknown("unnamed_reason"))
+        self.assertEqual(packet["withheld"], sorted([*plain, "observations.value.reason"]))
+        for name in ("reference", "range", "noise"):
+            with self.subTest(name):
+                cohort = make_cohort(**{name: unknown(MARKER)})
+                packet = self.packet(make_input(cohort), cohort)
+                self.assertEqual(packet["cohort"]["value"][name], unknown("unnamed_reason"))
+                self.assertEqual(packet["withheld"], sorted([*plain, f"cohort.{name}.reason"]))
+                self.assertNotIn(MARKER, json.dumps(packet))
 
     def test_renamed_or_reordered_label_gives_an_equal_packet(self) -> None:
         rows = [observation("control", value=known("9")), observation("candidate"),
@@ -555,6 +569,10 @@ class SealTests(AssessmentCase):
         self.assertEqual(together["reasons"], ["critic_not_independent", "exposure_declared",
                                                "packet_differs", "role_unknown"])
 
+    def test_exposure_may_name_a_withheld_field(self) -> None:
+        result = self.check(make_seal(exposure=["cohort.members", "Draft"]))
+        self.assertEqual(result["reasons"], ["exposure_declared"])
+
     def test_empty_or_malformed_seal_is_refused(self) -> None:
         for changes in ({"objection": ""}, {"objection": " \n"}, {"objection": None},
                         {"exposure": None}, {"exposure": ["draft", "draft"]}, {"judgment": {}},
@@ -611,6 +629,10 @@ class SealTests(AssessmentCase):
         for name in ("judgment", "objection"):
             self.assert_refused(assessment.check_rebuttal, {**rebuttal, name: seal[name]}, seal)
         self.assert_refused(assessment.check_rebuttal, make_rebuttal(text=" "), seal)
+        for evidence in ([MARKER], [sha("cold run"), sha("cold run")], None):
+            with self.subTest(evidence=evidence):
+                self.assert_refused(assessment.check_rebuttal,
+                                    make_rebuttal(evidence_digests=evidence), seal)
         self.assert_exact_fields(lambda value: assessment.check_rebuttal(value, seal), rebuttal)
         self.assert_survives_junk(lambda value: assessment.check_rebuttal(value, seal), rebuttal)
         self.assert_survives_junk(lambda value: assessment.check_rebuttal(rebuttal, value), seal)
@@ -688,10 +710,19 @@ class HypothesisTests(AssessmentCase):
 
     def test_rival_equal_to_the_mechanism_is_no_rival(self) -> None:
         hypothesis = make_hypothesis()
-        for rival in (hypothesis["mechanism"], f" {hypothesis['mechanism'].upper()} "):
+        for rival in (hypothesis["mechanism"], f" {hypothesis['mechanism'].upper()} ",
+                      "The shorter  instruction needs\nfewer tokens",
+                      "The shorter instruction \u2014 needs, fewer tokens!"):
             with self.subTest(rival):
                 self.assert_reasons(check_hypothesis(make_hypothesis(rival=rival)),
                                     "rival_not_distinct")
+
+    def test_rival_that_differs_in_a_word_or_sign_is_distinct(self) -> None:
+        for mechanism, rival in (("It needs fewer tokens.", "It needs few tokens."),
+                                 ("Cost < 5", "Cost > 5")):
+            with self.subTest(rival):
+                self.assert_reasons(check_hypothesis(
+                    make_hypothesis(mechanism=mechanism, rival=rival)))
 
     def test_cheapest_affordable_distinguishing_test_is_selected(self) -> None:
         equal = {"other-model": "lower"}
@@ -805,6 +836,13 @@ class GeneralityTests(AssessmentCase):
             with self.subTest(name):
                 self.assertEqual(self.claim(**options), refused)
 
+    def test_unknown_first_task_proves_no_untouched_task(self) -> None:
+        first = {"project_id": "project-a", "authorization_digest": None, "inputs": []}
+        other = {**first, "inputs": [sha("task b")]}
+        self.assertEqual(
+            assessment.check_claim(first, other, used_inputs=[], across_projects=False),
+            {"supported": False, "reasons": ["untouched_task_missing"]})
+
     def test_claim_across_projects_needs_a_second_authorized_project(self) -> None:
         self.assertEqual(self.claim(across_projects=True), {"supported": True, "reasons": []})
         for name, task in (("no authorization", {"authorization_digest": None}),
@@ -839,6 +877,15 @@ class GeneralityTests(AssessmentCase):
                         assessment.check_generality(make_subject("a", **first),
                                                     make_subject("b", **other), across),
                         {"supported": False, "reasons": [reason], "gaps": []})
+
+    def test_trial_without_named_evidence_is_not_independent(self) -> None:
+        full, empty = [make_subject(name) for name in "ab"], [
+            make_subject(name, evidence_ids=[]) for name in "ab"]
+        for first, other in ((empty[0], full[1]), (full[0], empty[1]), tuple(empty)):
+            for across in (False, True):
+                with self.subTest(first=first["evidence_ids"], other=other["evidence_ids"]):
+                    self.assertEqual(assessment.check_generality(first, other, across), {
+                        "supported": False, "reasons": ["evidence_missing"], "gaps": []})
 
     def test_later_trial_may_name_the_family_and_have_more_cells(self) -> None:
         other = make_subject("b", earlier_families=["family-a"],
@@ -958,6 +1005,63 @@ class ConclusionTests(AssessmentCase):
                                        safeguards=[safeguard(state="lost")])
                 self.assertNotIn(result["status"], POSITIVE)
 
+    def test_lost_mandatory_safeguard_is_named_in_every_status(self) -> None:
+        lost = {"safeguards": [safeguard(state="lost")], "positive_allowed": False}
+        rejected = original(result=make_result(verdict="rejected"))
+        for status, changes in (
+                ("local_problem", {"nature": "problem", "cause": "reproduced", "trials": []}),
+                ("ineffective_remedy", {"nature": "problem", "remedy": True,
+                                        "trials": [rejected]}),
+                ("refuted", {"nature": "claim", "trials": [rejected]}),
+                ("unresolved_investigation", {"nature": "problem", "depth": 5}),
+                ("unresolved_investigation", {"nature": "claim", "depth": 5})):
+            with self.subTest(status=status, nature=changes["nature"]):
+                result = self.conclude(**lost, **changes)
+                self.assertEqual(result["status"], status)
+                self.assertIn("mandatory_safeguard_lost", result["gaps"])
+        for changes in ({"nature": "claim"}, {"nature": "saving"}):
+            result = self.conclude(**lost, **changes)
+            self.assertIn("mandatory_safeguard_lost", result["reasons"])
+            self.assertNotIn("mandatory_safeguard_lost", result["gaps"])
+
+    def test_unproven_mandatory_safeguard_permits_nothing(self) -> None:
+        for state, digest in (("unknown", sha("proof")), ("unknown", None), ("met", None),
+                              ("not_applicable", None)):
+            rows = [safeguard("tests"),
+                    {**safeguard(state=state), "evidence_digest": digest}]
+            with self.subTest(state=state, proven=digest is not None):
+                for trials in ([original()], [original(), replication()]):
+                    self.assert_conclusion(self.conclude(trials=trials, safeguards=rows),
+                                           "missing_data", "safeguard_unproven")
+                self.assertIn("safeguard_unproven", self.conclude(
+                    nature="problem", cause="reproduced", trials=[], safeguards=rows)["gaps"])
+                self.assert_refused(self.conclude, depth=1, trials=[], safeguards=rows)
+                optional = [{**row, "mandatory": False} for row in rows]
+                self.assertEqual(self.conclude(safeguards=optional)["status"],
+                                 "conditional_success")
+        unproven_loss = [{**safeguard(state="lost"), "evidence_digest": None}]
+        result = self.conclude(safeguards=unproven_loss)
+        self.assert_conclusion(result, "refuted", "mandatory_safeguard_lost")
+        self.assertEqual(result["gaps"], ["safeguard_unproven"])
+
+    def test_critical_depth_that_permits_a_positive_result_is_refused(self) -> None:
+        for cause in ("reproduced", "unknown"):
+            with self.subTest(cause):
+                self.assert_refused(self.conclude, depth=5, cause=cause)
+        self.assert_conclusion(self.conclude(depth=5, cause="reproduced", positive_allowed=False),
+                               "missing_data", "positive_not_allowed")
+
+    def test_unknown_cause_below_the_critical_depth_opens_nothing(self) -> None:
+        for depth in (2, 3, 4):
+            with self.subTest(depth):
+                self.assertEqual(self.conclude(depth=depth)["status"], "conditional_success")
+
+    def test_rejected_verdict_stays_visible_behind_an_open_trial(self) -> None:
+        result = self.conclude(original(result=make_result(verdict="rejected")),
+                               replication(state="conflicted", result=None))
+        self.assert_conclusion(result, "unresolved_investigation", "trial_conflicted")
+        self.assertEqual(result["gaps"], ["verdict_rejected"])
+
     def test_open_trial_or_unknown_cause_stays_unresolved(self) -> None:
         for state in ("reserved", "started", "unresolved", "conflicted"):
             for role in (original, replication):
@@ -969,10 +1073,12 @@ class ConclusionTests(AssessmentCase):
                                            "unresolved_investigation", f"trial_{state}")
         for cause in ("unknown", "suspected"):
             with self.subTest(cause):
-                self.assert_conclusion(self.conclude(depth=5, cause=cause, nature="problem"),
+                self.assert_conclusion(self.conclude(depth=5, cause=cause, nature="problem",
+                                                     positive_allowed=False),
                                        "unresolved_investigation", "cause_not_reproduced")
         self.assert_conclusion(
-            self.conclude(original(state="started", result=None), depth=5),
+            self.conclude(original(state="started", result=None), depth=5,
+                          positive_allowed=False),
             "unresolved_investigation", "trial_started", "cause_not_reproduced")
 
     def test_rejected_verdict_needs_a_complete_recomputed_result(self) -> None:
@@ -1059,6 +1165,19 @@ class ConclusionTests(AssessmentCase):
             self.assertEqual(result["status"], "unresolved_investigation")
             self.assertEqual(result["escalations"], expected)
 
+    def test_stated_loss_of_a_released_trial_still_escalates(self) -> None:
+        released = replication(state="released", result=make_result(
+            "b", stated_losses=[{"arm_id": "B"}]))
+        result = self.conclude(original(), released)
+        self.assert_conclusion(result, "missing_data", "candidate_loss_stated")
+        self.assertEqual([row["trial_id"] for row in result["escalations"]], ["trial-b"])
+
+    def test_reason_of_a_result_in_another_spelling_is_kept(self) -> None:
+        result = self.conclude(original(result=make_result(
+            verdict="undecided", reasons=["Usage.missing"], stated_losses=[{"arm_id": "B"}])))
+        self.assertIn("Usage.missing", result["reasons"])
+        self.assertEqual(len(result["escalations"]), 1)
+
     def test_single_factor_trial_gives_a_conditional_claim(self) -> None:
         reasons = ["stage_not_confirmatory", "recomputation_absent"]
         result = self.conclude(original(result=make_result(reasons=reasons, broad=False)))
@@ -1134,7 +1253,59 @@ class ConclusionTests(AssessmentCase):
         used = replication("c", inputs=[sha("task a")])
         for trials in ([original(), used, replication()], [replication(), used, original()]):
             result = self.conclude(trials=trials)
-            self.assertEqual((result["status"], result["gaps"]), ("replicated_practice", []))
+            self.assertEqual((result["status"], result["gaps"]),
+                             ("replicated_practice", ["untouched_task_missing"]))
+
+    def test_task_or_holdout_of_any_other_trial_is_used(self) -> None:
+        same_task = {"inputs": [sha("task b")]}
+        same_family = make_subject("c", holdout_family="family-b")
+        for gap, later in (
+                ("untouched_task_missing", replication("c", **same_task)),
+                ("holdout_used", replication("c", result=make_result("c", subject=same_family)))):
+            for verdict in ("undecided", "confirmed"):
+                result = make_result("b", verdict)
+                for state in ({"result": result}, {"result": {**result, "complete": False}}):
+                    trials = [original(), replication(**state), later]
+                    for rows in (trials, trials[::-1]):
+                        with self.subTest(gap=gap, verdict=verdict, complete=state):
+                            concluded = self.conclude(trials=rows)
+                            self.assertEqual(concluded["status"], "conditional_success")
+                            self.assertIn(gap, concluded["gaps"])
+        lost = replication(result=None)
+        for other, status in ((lost, "conditional_success"),
+                              ({**lost, "state": "released"}, "replicated_practice"),
+                              ({**lost, "inputs": []}, "conditional_success")):
+            with self.subTest(state=other["state"], inputs=len(other["inputs"])):
+                self.assertEqual(self.conclude(original(), other, replication(
+                    "c", **same_task))["status"], status)
+
+    def test_unknown_holdouts_are_not_called_equal(self) -> None:
+        result = self.conclude(original(), *(replication(name, result=make_result(
+            name, "undecided", subject=None)) for name in "bc"))
+        self.assertEqual((result["status"], result["gaps"]),
+                         ("conditional_success", ["replication_unconfirmed"]))
+
+    def test_refused_replication_stays_visible_beside_a_supporting_one(self) -> None:
+        for across, status in ((False, "replicated_practice"), (True, "supported_candidate")):
+            for other in (replication(result=make_result("b", "undecided")),
+                          replication(result=None)):
+                with self.subTest(across=across, result=other["result"] is not None):
+                    result = self.conclude(original(), other, replication("c"),
+                                           across_projects=across)
+                    self.assertEqual((result["status"], result["gaps"]),
+                                     (status, ["replication_unconfirmed"]))
+
+    def test_gap_is_closed_by_a_supporting_replication_without_it(self) -> None:
+        def with_control(name: str, control: str) -> Json:
+            subject = make_subject(name, control_digest=sha(control))
+            return replication(name, result=make_result(name, subject=subject))
+
+        for controls, gaps in ((("x", "control"), []), (("control", "x"), []),
+                               (("x", "y"), ["control_differs"])):
+            with self.subTest(controls):
+                result = self.conclude(original(), *map(with_control, "bc", controls))
+                self.assertEqual((result["status"], result["gaps"]),
+                                 ("replicated_practice", gaps))
 
     def test_other_control_is_named_as_a_gap(self) -> None:
         other = make_result("b", subject=make_subject("b", control_digest=sha("x")))
@@ -1158,7 +1329,7 @@ class ConclusionTests(AssessmentCase):
                 safeguards=[safeguard(state="lost" if lost else "met")],
                 **[{}, {"closure": "unknown"}, {"provisional": True}, {"evidence": "unknown"},
                    {"seal": None}, {"positive_allowed": False}][sound])
-            if lost:
+            if lost or depth == 5:
                 facts["positive_allowed"] = False
             if depth == 1 and (lost or sound in (1, 3)):
                 continue
